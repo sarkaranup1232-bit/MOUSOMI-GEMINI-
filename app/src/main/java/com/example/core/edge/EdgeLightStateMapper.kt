@@ -57,6 +57,9 @@ object EdgeLightStateMapper {
     edgeActivationSignal: EdgeActivationSignal = EdgeActivationSignal(),
     isOverlayHost: Boolean = false,
     isAssistantSession: Boolean = false,
+    allowIdleAmbient: Boolean = true,
+    isNavigationActive: Boolean = false,
+    floatingAlertActive: Boolean = false,
   ): EdgeLightRenderParams {
     val visualState =
       when {
@@ -91,11 +94,15 @@ object EdgeLightStateMapper {
       assistantSessionPhase != AssistantSessionPhase.INACTIVE &&
         assistantSessionPhase != AssistantSessionPhase.PAUSED &&
         assistantSessionPhase != AssistantSessionPhase.STOPPING
+    val hasActiveStreamOrScreen =
+      screenShareStatus != ScreenShareStatus.STOPPED ||
+        voiceState is VoiceState.Listening ||
+        voiceState is VoiceState.Speaking
 
     val shouldShow =
       when {
         forcePreview -> config.enabled || config.assistantEdgeGlowEnabled
-        notificationAlertActive -> true
+        notificationAlertActive || floatingAlertActive -> true
         isAssistantSession -> {
           val standalone =
             config.enabled &&
@@ -109,23 +116,30 @@ object EdgeLightStateMapper {
           standalone || assistantGlow
         }
         isOverlayHost -> {
+          val paused =
+            assistantSessionPhase == AssistantSessionPhase.PAUSED ||
+              assistantSessionPhase == AssistantSessionPhase.STOPPING
           val standaloneSystemBorderLight =
             config.enabled &&
               config.systemOverlayEnabled &&
               scheduled &&
-              assistantSessionPhase != AssistantSessionPhase.PAUSED &&
-              assistantSessionPhase != AssistantSessionPhase.STOPPING
+              !paused &&
+              (allowIdleAmbient || sessionActiveForGlow || isNavigationActive || hasActiveStreamOrScreen)
           val assistantSessionGlow =
             config.assistantEdgeGlowEnabled && (config.enabled || sessionActiveForGlow) && sessionActiveForGlow
-          standaloneSystemBorderLight || assistantSessionGlow
+          standaloneSystemBorderLight || assistantSessionGlow || isNavigationActive
         }
+        !allowIdleAmbient ->
+          config.enabled &&
+            scheduled &&
+            (isNavigationActive || sessionActiveForGlow || hasActiveStreamOrScreen)
         else -> config.enabled && scheduled
       }
 
     val effectivePreset =
       when {
         forcePreview -> config.preset
-        notificationAlertActive -> EdgeLightPreset.NOTIFICATION_ALERT
+        notificationAlertActive || floatingAlertActive -> EdgeLightPreset.NOTIFICATION_ALERT
         visualState == EdgeLightVisualState.LISTENING -> EdgeLightPreset.VOICE_LISTENING
         visualState == EdgeLightVisualState.SEARCHING -> EdgeLightPreset.LIVE_SEARCH
         visualState == EdgeLightVisualState.RESEARCHING -> EdgeLightPreset.DEEP_RESEARCH
@@ -143,6 +157,7 @@ object EdgeLightStateMapper {
       visualState == EdgeLightVisualState.IDLE &&
         !forcePreview &&
         !notificationAlertActive &&
+        !floatingAlertActive &&
         !sessionActiveForGlow
 
     val effectiveBrightness =

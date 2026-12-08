@@ -209,14 +209,16 @@ class ExampleRobolectricTest {
       }
     }
 
-    composeRule.onNodeWithText("The mic is yours,").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithText("HACKER").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithText("Spark a story idea from my experiences").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithText("Create engaging video captions").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithText("Make a cutout phone wallpaper").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Hello,", substring = true).performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Anup").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Help me\nlearn").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Get\nideas").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Plan\nsomething").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("talk_live_pill").assertIsDisplayed()
+    composeRule.onNodeWithText("Ask Gemini").assertIsDisplayed()
 
     vm.onAttachSampleImage()
-    composeRule.onNodeWithTag("suggestion_row_wallpaper").performClick()
+    composeRule.onNodeWithTag("suggestion_row_plan").performClick()
     composeRule.onNodeWithTag("send_message_button").performClick()
     composeRule.waitUntil(timeoutMillis = 5_000) {
       composeRule.onAllNodesWithText("Gemini 2.5 Flash • 22 tok").fetchSemanticsNodes().isNotEmpty()

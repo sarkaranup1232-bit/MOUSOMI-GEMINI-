@@ -193,6 +193,7 @@ class OverlayMediaPickerActivity : ComponentActivity() {
   @Inject lateinit var tempMediaCacheManager: TempMediaCacheManager
 
   private var launchedPicker: Boolean = false
+  private var requestedMode: String = MODE_IMAGE_AND_VIDEO
 
   private val pickMediaLauncher =
     registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -202,27 +203,38 @@ class OverlayMediaPickerActivity : ComponentActivity() {
         return@registerForActivityResult
       }
       lifecycleScope.launch {
-        val copied = tempMediaCacheManager.copyUriToTempFile(uri.toString(), extensionHint = "jpg")
+        val detectedMime = contentResolver.getType(uri).orEmpty()
+        val isVideo =
+          detectedMime.startsWith("video/", ignoreCase = true) ||
+            requestedMode == MODE_VIDEO
+        val extHint = if (isVideo) "mp4" else "jpg"
+        val resolvedMime =
+          detectedMime.ifBlank { if (isVideo) "video/mp4" else "image/jpeg" }
+        val copied = tempMediaCacheManager.copyUriToTempFile(uri.toString(), extensionHint = extHint)
         val item =
           copied.fold(
             onSuccess = { tmp ->
               FloatingAttachmentItem(
                 uriString = tmp.file.toURI().toString(),
                 filePath = tmp.file.absolutePath,
-                label = tmp.displayName,
+                label = tmp.displayName.ifBlank { if (isVideo) "Selected Video" else "Image" },
                 isFromScreenSelection = false,
+                isVideo = isVideo,
+                mimeType = resolvedMime,
               )
             },
             onFailure = {
               FloatingAttachmentItem(
                 uriString = uri.toString(),
                 filePath = null,
-                label = "Image",
+                label = if (isVideo) "Selected Video" else "Image",
                 isFromScreenSelection = false,
+                isVideo = isVideo,
+                mimeType = resolvedMime,
               )
             },
           )
-        floatingSessionStore.attachImage(item, openPreviewIfFirst = true)
+        floatingSessionStore.attachImage(item, openPreviewIfFirst = !isVideo)
         reopenOverlayPanel()
         finishQuietly()
       }
@@ -230,10 +242,17 @@ class OverlayMediaPickerActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    requestedMode = intent?.getStringExtra(EXTRA_MEDIA_MODE) ?: MODE_IMAGE_AND_VIDEO
     launchedPicker = savedInstanceState?.getBoolean(KEY_LAUNCHED_PICKER) == true
     if (!launchedPicker) {
       launchedPicker = true
-      pickMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+      val mediaType =
+        when (requestedMode) {
+          MODE_VIDEO -> ActivityResultContracts.PickVisualMedia.VideoOnly
+          MODE_IMAGE -> ActivityResultContracts.PickVisualMedia.ImageOnly
+          else -> ActivityResultContracts.PickVisualMedia.ImageAndVideo
+        }
+      pickMediaLauncher.launch(PickVisualMediaRequest(mediaType))
     }
   }
 
@@ -260,10 +279,21 @@ class OverlayMediaPickerActivity : ComponentActivity() {
 
   companion object {
     private const val KEY_LAUNCHED_PICKER = "key_launched_picker"
+    const val EXTRA_MEDIA_MODE = "extra_media_mode"
+    const val MODE_IMAGE = "IMAGE"
+    const val MODE_VIDEO = "VIDEO"
+    const val MODE_IMAGE_AND_VIDEO = "IMAGE_AND_VIDEO"
 
     fun buildIntent(context: Context): Intent =
       Intent(context, OverlayMediaPickerActivity::class.java).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        putExtra(EXTRA_MEDIA_MODE, MODE_IMAGE_AND_VIDEO)
+      }
+
+    fun buildVideoIntent(context: Context): Intent =
+      Intent(context, OverlayMediaPickerActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        putExtra(EXTRA_MEDIA_MODE, MODE_VIDEO)
       }
   }
 }

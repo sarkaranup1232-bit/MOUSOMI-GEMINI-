@@ -78,6 +78,7 @@ fun ControlCenterScreen(
   onOpenFullPermissionCenter: () -> Unit = {},
   onTriggerEmergencyStop: () -> Unit = {},
   onLaunchFloatingControlBar: () -> Unit = {},
+  onLaunchFloatingAlertAgent: () -> Unit = {},
   onOpenAccessibilitySetup: () -> Unit = {},
   onOpenMemoryManager: () -> Unit = {},
 ) {
@@ -173,6 +174,7 @@ fun ControlCenterScreen(
                 onOpenDrawingStudio()
               },
               onLaunchFloatingControlBar = onLaunchFloatingControlBar,
+              onLaunchFloatingAlertAgent = onLaunchFloatingAlertAgent,
             )
           }
           1 -> {
@@ -200,6 +202,7 @@ fun ControlCenterScreen(
               onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
               onRequestAssistantRole = onRequestAssistantRole,
               onOpenAccessibilitySetup = onOpenAccessibilitySetup,
+              onLaunchFloatingAlertAgent = onLaunchFloatingAlertAgent,
             )
           }
           else -> {

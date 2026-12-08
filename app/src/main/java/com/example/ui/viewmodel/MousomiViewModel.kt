@@ -303,19 +303,22 @@ class MousomiViewModel @Inject constructor(
   val defaultSuggestions: List<SuggestionItem> =
     listOf(
       SuggestionItem(
-        id = "story",
-        promptText = "Spark a story idea from my experiences",
+        id = "learn",
+        promptText = "Help me learn a new topic step by step",
         iconType = SuggestionIconType.PENCIL,
+        displayLabel = "Help me\nlearn",
       ),
       SuggestionItem(
-        id = "captions",
-        promptText = "Create engaging video captions",
+        id = "ideas",
+        promptText = "Help me brainstorm creative ideas",
         iconType = SuggestionIconType.VIDEO_CAPTIONS,
+        displayLabel = "Get\nideas",
       ),
       SuggestionItem(
-        id = "wallpaper",
-        promptText = "Make a cutout phone wallpaper",
+        id = "plan",
+        promptText = "Help me plan a clear schedule and action steps",
         iconType = SuggestionIconType.WALLPAPER_SPARKLES,
+        displayLabel = "Plan\nsomething",
       ),
     )
 
@@ -3816,9 +3819,63 @@ class MousomiViewModel @Inject constructor(
           isLiveVoicePaused = false,
           isLiveVoiceMuted = false,
           isUsingGeminiLiveSocket = false,
+          isLiveVideoCameraEnabled = false,
+          liveCapturedPhotoPaths = emptyList(),
+          liveSelectedPhotoIndex = -1,
           liveAssistantTranscript = "",
         )
       }
+    }
+  }
+
+  fun onToggleLiveVideoCamera(enabled: Boolean? = null) {
+    _uiState.update { current ->
+      val next = enabled ?: !current.isLiveVideoCameraEnabled
+      current.copy(isLiveVideoCameraEnabled = next)
+    }
+  }
+
+  fun onSelectLiveCapturedPhoto(index: Int) {
+    val paths = _uiState.value.liveCapturedPhotoPaths
+    if (paths.isEmpty()) return
+    val safeIdx = index.coerceIn(0, paths.lastIndex)
+    _uiState.update { it.copy(liveSelectedPhotoIndex = safeIdx) }
+  }
+
+  fun onCycleNextLiveCapturedPhoto() {
+    val paths = _uiState.value.liveCapturedPhotoPaths
+    if (paths.isEmpty()) return
+    val nextIdx = (_uiState.value.liveSelectedPhotoIndex + 1) % paths.size
+    _uiState.update { it.copy(liveSelectedPhotoIndex = nextIdx) }
+  }
+
+  fun onAnalyzeLiveCameraPhoto(file: File, customPrompt: String = "") {
+    if (!file.exists()) return
+    val path = file.absolutePath
+    _uiState.update { current ->
+      val updated = (current.liveCapturedPhotoPaths + path).distinct().takeLast(12)
+      current.copy(
+        liveCapturedPhotoPaths = updated,
+        liveSelectedPhotoIndex = updated.lastIndex,
+      )
+    }
+    val photoNumber = _uiState.value.liveCapturedPhotoPaths.size
+    val prompt =
+      customPrompt.trim().ifBlank {
+        if (photoNumber > 1) {
+          "Look at Photo $photoNumber from Live Camera. Describe clearly what is visible now and what changed compared to earlier photos."
+        } else {
+          "Look at this Live Camera photo and describe clearly what you see, including any text or notable objects."
+        }
+      }
+    val uriString = Uri.fromFile(file).toString()
+    liveSessionTurnsCount += 1
+    viewModelScope.launch {
+      executePrompt(
+        conversationId = _uiState.value.activeConversationId,
+        prompt = prompt,
+        attachments = listOf(AttachmentPreview.PickedPhotoUri(uriString)),
+      )
     }
   }
 
@@ -3876,18 +3933,33 @@ class MousomiViewModel @Inject constructor(
     if (cmd != null && handleRoutedAgentCommand(clean, cmd)) {
       return
     }
+    val lower = clean.lowercase()
+    val state = _uiState.value
+    val activeLivePhotoPath =
+      state.liveCapturedPhotoPaths.getOrNull(state.liveSelectedPhotoIndex)
+        ?: state.liveCapturedPhotoPaths.lastOrNull()
+    if (lower.contains("next photo") && state.liveCapturedPhotoPaths.size > 1) {
+      onCycleNextLiveCapturedPhoto()
+    }
     val screenShareActive =
-      _uiState.value.screenShareStatus != ScreenShareStatus.STOPPED &&
-        _uiState.value.screenShareStatus != ScreenShareStatus.REQUESTING_CONSENT
-    if (!screenShareActive && _uiState.value.isUsingGeminiLiveSocket && geminiLiveVoiceEngine != null) {
+      state.screenShareStatus != ScreenShareStatus.STOPPED &&
+        state.screenShareStatus != ScreenShareStatus.REQUESTING_CONSENT
+    if (!screenShareActive && activeLivePhotoPath == null && state.isUsingGeminiLiveSocket && geminiLiveVoiceEngine != null) {
       geminiLiveVoiceEngine.sendFollowUpText(clean)
       return
     }
+    val livePhotoAttachment =
+      activeLivePhotoPath?.let { p ->
+        val f = File(p)
+        if (f.exists()) listOf(AttachmentPreview.PickedPhotoUri(Uri.fromFile(f).toString()))
+        else emptyList()
+      } ?: emptyList()
+    val combinedAttachments = (state.pendingAttachments + livePhotoAttachment).distinct()
     viewModelScope.launch {
       executePrompt(
-        conversationId = _uiState.value.activeConversationId,
+        conversationId = state.activeConversationId,
         prompt = clean,
-        attachments = _uiState.value.pendingAttachments,
+        attachments = combinedAttachments,
       )
     }
   }

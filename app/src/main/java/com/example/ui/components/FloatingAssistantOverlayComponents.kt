@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.outlined.StopScreenShare
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -55,9 +56,13 @@ import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -91,6 +96,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -108,6 +114,7 @@ import com.example.core.voice.LiveVoiceSessionStatus
 import com.example.core.voice.VoiceState
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.EdgeLightConfig
+import com.example.domain.model.SearchResultItem
 import com.example.domain.model.VoiceAudioMetrics
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LiquidGlassBorder
@@ -120,10 +127,8 @@ import java.io.File
 import kotlin.math.sin
 
 /**
- * Compact translucent Liquid Glass Floating Control Bar rendered above other apps.
- * Matches the neon cyan-to-violet bordered floating control pill with:
- * `<` collapse/expand, Draw/Annotate, `[o]` Screen Selection, `||` Pause/Resume, solid Red Stop,
- * plus a dark duration timer (`00:00:24`) & Assistant Profile trigger row underneath.
+ * Compact matte dark Gemini Floating Control Bar rendered above other apps, aligned with
+ * the reference recording: [Expand | Pencil | Screen Select | Pause || | Stop ■] + timer pill.
  */
 @Composable
 fun FloatingControlBar(
@@ -141,11 +146,11 @@ fun FloatingControlBar(
   isDrawActive: Boolean = false,
   onDrawClick: () -> Unit = onScreenSelectionClick,
 ) {
-  val borderBrush =
-    if (isPaused) {
-      Brush.horizontalGradient(listOf(WarmAmber.copy(alpha = 0.75f), NeonPurple.copy(alpha = 0.55f)))
-    } else {
-      Brush.horizontalGradient(listOf(NeonCyan, ElectricBlue, NeonViolet, NeonPurple))
+  val borderColor =
+    when {
+      isPaused -> WarmAmber.copy(alpha = 0.65f)
+      isBusyOrListening -> Color(0xFFA8C7FA).copy(alpha = 0.45f)
+      else -> Color.White.copy(alpha = 0.14f)
     }
 
   Column(
@@ -155,9 +160,9 @@ fun FloatingControlBar(
   ) {
     Surface(
       shape = RoundedCornerShape(28.dp),
-      color = Color(0xFF0A0F1E).copy(alpha = 0.88f),
-      border = BorderStroke(if (isBusyOrListening && !isPaused) 1.7.dp else 1.35.dp, borderBrush),
-      shadowElevation = 18.dp,
+      color = Color(0xFF1C1D20).copy(alpha = 0.94f),
+      border = BorderStroke(1.dp, borderColor),
+      shadowElevation = 14.dp,
       modifier = Modifier.testTag("floating_control_bar"),
     ) {
       Row(
@@ -546,7 +551,13 @@ fun FloatingChatPanelCard(
   isScreenShareActive: Boolean = false,
   onShareScreenWithLive: () -> Unit = onStartScreenSelection,
   onStartLiveVoice: () -> Unit = onToggleVoice,
+  isDeepSearchEnabled: Boolean = false,
+  onToggleDeepSearch: () -> Unit = {},
+  onAttachVideo: () -> Unit = {},
+  onStopGeneration: () -> Unit = {},
+  sources: List<SearchResultItem> = emptyList(),
 ) {
+  val uriHandler = LocalUriHandler.current
   val isBusy =
     responseState is AiResponseState.Loading ||
       responseState is AiResponseState.Thinking ||
@@ -558,6 +569,15 @@ fun FloatingChatPanelCard(
       voiceState is VoiceState.Listening
   val hasContentToSend = promptText.isNotBlank() || pendingAttachments.isNotEmpty()
   val listState = rememberLazyListState()
+  val showCompactJustASec =
+    isBusy && turns.lastOrNull()?.let { !it.isUser && it.text.isBlank() } == true
+
+  val geminiSheetColor = Color(0xFF1E1F20).copy(alpha = 0.96f)
+  val geminiPillColor = Color(0xFF282A2C).copy(alpha = 0.94f)
+  val geminiBorderColor = Color.White.copy(alpha = 0.09f)
+  val geminiBlueAccent = Color(0xFFA8C7FA)
+  val geminiTextPrimary = Color(0xFFE3E3E3)
+  val geminiTextMuted = Color(0xFF9AA0A6)
 
   LaunchedEffect(turns.size, turns.lastOrNull()?.text?.length) {
     if (turns.isNotEmpty()) {
@@ -566,64 +586,199 @@ fun FloatingChatPanelCard(
   }
 
   Column(
-    modifier = modifier.fillMaxWidth().widthIn(max = 430.dp),
+    modifier = modifier.fillMaxWidth().widthIn(max = 460.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    // Centered "Share screen with Live >" floating pill above composer (matches reference)
-    Surface(
-      onClick = onShareScreenWithLive,
-      shape = RoundedCornerShape(24.dp),
-      color = Color(0xFF070C1A).copy(alpha = 0.88f),
-      border =
-        BorderStroke(
-          width = 1.15.dp,
-          brush =
-            Brush.horizontalGradient(
-              if (isScreenShareActive) listOf(NeonCyan, ElectricBlue, NeonCyan)
-              else listOf(Color.White.copy(alpha = 0.35f), NeonCyan.copy(alpha = 0.55f), NeonViolet.copy(alpha = 0.45f))
-            ),
-        ),
-      shadowElevation = 14.dp,
-      modifier = Modifier.testTag("share_screen_with_live_pill"),
-    ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    // Centered [✨ Minimise] pill when thinking or displaying Deep Search sources (matches reference video 00:12-00:15)
+    if (isBusy || sources.isNotEmpty()) {
+      Surface(
+        onClick = onMinimizePanel,
+        shape = CircleShape,
+        color = geminiSheetColor,
+        border = BorderStroke(1.dp, geminiBorderColor),
+        shadowElevation = 8.dp,
+        modifier = Modifier.testTag("floating_minimise_pill"),
       ) {
-        Icon(
-          imageVector = Icons.Outlined.CenterFocusWeak,
-          contentDescription = null,
-          tint = if (isScreenShareActive) NeonCyan else Color.White,
-          modifier = Modifier.size(18.dp),
-        )
-        Text(
-          text = if (isScreenShareActive) "Sharing screen with Live" else "Share screen with Live",
-          color = Color.White,
-          fontSize = 13.5.sp,
-          fontWeight = FontWeight.Medium,
-        )
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-          contentDescription = null,
-          tint = Color.White.copy(alpha = 0.85f),
-          modifier = Modifier.size(18.dp),
-        )
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          GeminiFourPointSparkle(size = 14.dp, animated = isBusy)
+          Text(
+            text = "Minimise",
+            color = geminiTextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+          )
+        }
       }
     }
 
+    // Compact "Just a sec..." loading state matching frame 00:12
+    if (showCompactJustASec) {
+      Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = geminiSheetColor,
+        border = BorderStroke(1.dp, geminiBorderColor),
+        shadowElevation = 14.dp,
+        modifier = Modifier.fillMaxWidth().testTag("floating_just_a_sec_pill"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = if (isDeepSearchEnabled) "Deep Searching..." else "Just a sec...",
+            color = geminiTextMuted,
+            fontSize = 15.sp,
+          )
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp)) {
+            CircularProgressIndicator(
+              color = Color(0xFF4285F4),
+              trackColor = Color.White.copy(alpha = 0.12f),
+              strokeWidth = 2.4.dp,
+              modifier = Modifier.size(38.dp),
+            )
+            Surface(
+              onClick = onStopGeneration,
+              shape = CircleShape,
+              color = Color(0xFF004A77),
+              modifier = Modifier.size(30.dp).testTag("floating_stop_generation_button"),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.Stop,
+                  contentDescription = "Stop",
+                  tint = Color(0xFFC2E7FF),
+                  modifier = Modifier.size(14.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Left-aligned action pills row above composer: Share screen with Live + Deep Search + Video
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Surface(
+        onClick = onShareScreenWithLive,
+        shape = CircleShape,
+        color = geminiPillColor,
+        border =
+          BorderStroke(
+            width = 1.dp,
+            color = if (isScreenShareActive) geminiBlueAccent else geminiBorderColor,
+          ),
+        shadowElevation = 6.dp,
+        modifier = Modifier.testTag("share_screen_with_live_pill"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.CenterFocusWeak,
+            contentDescription = null,
+            tint = if (isScreenShareActive) geminiBlueAccent else geminiTextPrimary,
+            modifier = Modifier.size(17.dp),
+          )
+          Text(
+            text = if (isScreenShareActive) "Sharing screen with Live" else "Share screen with Live",
+            color = geminiTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+          )
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = geminiTextMuted,
+            modifier = Modifier.size(17.dp),
+          )
+        }
+      }
+
+      Surface(
+        onClick = onToggleDeepSearch,
+        shape = CircleShape,
+        color = if (isDeepSearchEnabled) Color(0xFF004A77) else geminiPillColor,
+        border =
+          BorderStroke(
+            width = 1.dp,
+            color = if (isDeepSearchEnabled) geminiBlueAccent else geminiBorderColor,
+          ),
+        shadowElevation = 6.dp,
+        modifier = Modifier.testTag("floating_deep_search_pill"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.TravelExplore,
+            contentDescription = "Deep Search",
+            tint = if (isDeepSearchEnabled) Color(0xFFC2E7FF) else geminiTextPrimary,
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = "Deep Search",
+            color = if (isDeepSearchEnabled) Color(0xFFC2E7FF) else geminiTextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+          )
+        }
+      }
+
+      Surface(
+        onClick = onAttachVideo,
+        shape = CircleShape,
+        color = geminiPillColor,
+        border = BorderStroke(1.dp, geminiBorderColor),
+        shadowElevation = 6.dp,
+        modifier = Modifier.testTag("floating_video_picker_button"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.VideoLibrary,
+            contentDescription = "Analyze Video",
+            tint = geminiTextPrimary,
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = "Video",
+            color = geminiTextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+          )
+        }
+      }
+    }
+
+    // Main Matte Dark Gemini Sheet Card
     Surface(
       shape = RoundedCornerShape(28.dp),
-      color = Color(0xFF0A1020).copy(alpha = 0.92f),
+      color = geminiSheetColor,
       border =
         BorderStroke(
-          width = 1.8.dp,
-          brush =
-            if (isMicActive || isBusy) Brush.horizontalGradient(MousomiDesignTokens.GoogleNeonSpectrum)
-            else Brush.horizontalGradient(listOf(NeonCyan, ElectricBlue, NeonViolet, NeonPurple)),
+          width = 1.dp,
+          color =
+            if (isMicActive || isBusy) geminiBlueAccent.copy(alpha = 0.45f)
+            else geminiBorderColor,
         ),
-      shadowElevation = 22.dp,
+      shadowElevation = 18.dp,
       modifier =
         Modifier
           .fillMaxWidth()
@@ -637,460 +792,558 @@ fun FloatingChatPanelCard(
           )
           .testTag("floating_chat_panel"),
     ) {
-    Column(
-      modifier = Modifier.padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      // Top Panel Header
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+      Column(
+        modifier = Modifier.padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        // Slim Gemini Header Row
         Row(
+          modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.weight(1f),
+          horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          GeminiFourPointSparkle(size = 20.dp, animated = !isPaused)
-          Column {
-            Text(
-              text = "Mousomi Assistant",
-              color = Color.White,
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.SemiBold,
-            )
-            val statusSub =
-              when {
-                isPaused || liveStatus == LiveVoiceSessionStatus.Paused -> "Paused"
-                liveStatus == LiveVoiceSessionStatus.Connecting -> "Connecting Gemini Live…"
-                liveStatus == LiveVoiceSessionStatus.Active -> "Live Audio Active"
-                liveStatus is LiveVoiceSessionStatus.Reconnecting -> "Reconnecting Live…"
-                voiceState is VoiceState.Listening -> "Listening…"
-                isBusy -> activeModelLabel.ifBlank { "Thinking…" }
-                activeModelLabel.isNotBlank() -> activeModelLabel
-                else -> "Ready over current app"
-              }
-            Text(
-              text = statusSub,
-              color = if (isPaused) WarmAmber else NeonCyan,
-              fontSize = 11.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            GeminiFourPointSparkle(size = 18.dp, animated = !isPaused)
+            Column {
+              Text(
+                text = if (isDeepSearchEnabled) "Gemini Deep Search" else "Gemini",
+                color = geminiTextPrimary,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+              )
+              val statusSub =
+                when {
+                  isPaused || liveStatus == LiveVoiceSessionStatus.Paused -> "Paused"
+                  liveStatus == LiveVoiceSessionStatus.Connecting -> "Connecting Gemini Live…"
+                  liveStatus == LiveVoiceSessionStatus.Active -> "Live Audio Active"
+                  liveStatus is LiveVoiceSessionStatus.Reconnecting -> "Reconnecting Live…"
+                  voiceState is VoiceState.Listening -> "Listening…"
+                  isBusy -> activeModelLabel.ifBlank { "Thinking…" }
+                  activeModelLabel.isNotBlank() -> activeModelLabel
+                  else -> "Live screen & voice agent"
+                }
+              Text(
+                text = statusSub,
+                color = if (isPaused) WarmAmber else geminiBlueAccent,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
-        }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          if (turns.isNotEmpty()) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            if (turns.isNotEmpty()) {
+              IconButton(
+                onClick = onClearHistory,
+                modifier = Modifier.size(38.dp).testTag("floating_panel_clear_chat"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.DeleteSweep,
+                  contentDescription = "Clear conversation history",
+                  tint = geminiTextMuted,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
             IconButton(
-              onClick = onClearHistory,
-              modifier = Modifier.size(40.dp).testTag("floating_panel_clear_chat"),
+              onClick = onStartScreenSelection,
+              modifier = Modifier.size(38.dp).testTag("floating_panel_screen_select"),
             ) {
               Icon(
-                imageVector = Icons.Outlined.DeleteSweep,
-                contentDescription = "Clear conversation history",
-                tint = Color.White.copy(alpha = 0.72f),
+                imageVector = Icons.Outlined.CenterFocusWeak,
+                contentDescription = "Select screen region",
+                tint = geminiBlueAccent,
                 modifier = Modifier.size(18.dp),
               )
             }
-          }
-          IconButton(
-            onClick = onStartScreenSelection,
-            modifier = Modifier.size(40.dp).testTag("floating_panel_screen_select"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.CenterFocusWeak,
-              contentDescription = "Select screen region",
-              tint = NeonCyan,
-              modifier = Modifier.size(19.dp),
-            )
-          }
-          IconButton(
-            onClick = onTogglePause,
-            modifier = Modifier.size(40.dp).testTag("floating_panel_pause"),
-          ) {
-            Icon(
-              imageVector = if (isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-              contentDescription = if (isPaused) "Resume Assistant" else "Pause Assistant",
-              tint = if (isPaused) WarmAmber else Color.White.copy(alpha = 0.86f),
-              modifier = Modifier.size(18.dp),
-            )
-          }
-          IconButton(
-            onClick = onExpandApp,
-            modifier = Modifier.size(40.dp).testTag("floating_panel_expand_app"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.OpenInFull,
-              contentDescription = "Open Full Mousomi App",
-              tint = Color.White,
-              modifier = Modifier.size(18.dp),
-            )
-          }
-          IconButton(
-            onClick = onMinimizePanel,
-            modifier = Modifier.size(40.dp).testTag("floating_panel_minimize"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.KeyboardArrowDown,
-              contentDescription = "Minimize panel",
-              tint = Color.White.copy(alpha = 0.88f),
-              modifier = Modifier.size(21.dp),
-            )
-          }
-        }
-      }
-
-      if (!statusBanner.isNullOrBlank()) {
-        Text(
-          text = statusBanner,
-          color = WarmAmber,
-          fontSize = 11.5.sp,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
-      if (liveUserTranscript.isNotBlank() && isMicActive) {
-        Text(
-          text = "You: $liveUserTranscript",
-          color = NeonCyan.copy(alpha = 0.92f),
-          fontSize = 11.5.sp,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
-      // Expanded Attachment Image Preview (Pre-send inspection)
-      AnimatedVisibility(
-        visible = previewingAttachment != null,
-        enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically(),
-      ) {
-        val previewItem = previewingAttachment
-        if (previewItem != null) {
-          Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = Color.Black.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth().testTag("floating_attachment_preview_card"),
-          ) {
-            Column(
-              modifier = Modifier.padding(10.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+            IconButton(
+              onClick = onTogglePause,
+              modifier = Modifier.size(38.dp).testTag("floating_panel_pause"),
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Text(
-                  text = "Preview • ${previewItem.label}",
-                  color = Color.White,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.Medium,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  TextButton(
-                    onClick = { onRemoveAttachment(previewItem.uriString) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                  ) {
-                    Text("Remove", color = Color(0xFFFCA5A5), fontSize = 11.5.sp)
-                  }
-                  TextButton(
-                    onClick = { onOpenAttachmentPreview(null) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                  ) {
-                    Text("Done", color = NeonCyan, fontSize = 11.5.sp)
-                  }
-                }
-              }
-              AsyncImage(
-                model = attachmentImageModel(previewItem),
-                contentDescription = "Selected image preview",
-                contentScale = ContentScale.Fit,
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 90.dp, max = 160.dp)
-                    .clip(RoundedCornerShape(12.dp)),
+              Icon(
+                imageVector = if (isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                contentDescription = if (isPaused) "Resume Assistant" else "Pause Assistant",
+                tint = if (isPaused) WarmAmber else geminiTextMuted,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+            IconButton(
+              onClick = onExpandApp,
+              modifier = Modifier.size(38.dp).testTag("floating_panel_expand_app"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.OpenInFull,
+                contentDescription = "Open Full Mousomi App",
+                tint = geminiTextPrimary,
+                modifier = Modifier.size(17.dp),
+              )
+            }
+            IconButton(
+              onClick = onMinimizePanel,
+              modifier = Modifier.size(38.dp).testTag("floating_panel_minimize"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = "Minimize panel",
+                tint = geminiTextPrimary,
+                modifier = Modifier.size(20.dp),
               )
             }
           }
         }
-      }
 
-      // Scrollable Conversation History
-      if (turns.isNotEmpty() && previewingAttachment == null) {
-        LazyColumn(
-          state = listState,
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .weight(1f, fill = false)
-              .heightIn(max = (maxCardHeightDp - 190).coerceIn(88, 220).dp)
-              .testTag("floating_conversation_history"),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          items(turns, key = { it.id }) { turn ->
-            FloatingConversationBubble(turn = turn)
-          }
+        if (!statusBanner.isNullOrBlank()) {
+          Text(
+            text = statusBanner,
+            color = WarmAmber,
+            fontSize = 11.5.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
-      }
 
-      // Pending Attached Image Chips & Multimodal Quick Prompts (reference video strip)
-      if (pendingAttachments.isNotEmpty()) {
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (liveUserTranscript.isNotBlank() && isMicActive) {
+          Text(
+            text = "You: $liveUserTranscript",
+            color = geminiBlueAccent,
+            fontSize = 11.5.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        // Expanded Attachment Image Preview (Pre-send inspection)
+        AnimatedVisibility(
+          visible = previewingAttachment != null,
+          enter = fadeIn() + expandVertically(),
+          exit = fadeOut() + shrinkVertically(),
         ) {
-          pendingAttachments.forEachIndexed { idx, att ->
-            Box(modifier = Modifier.size(58.dp)) {
-              Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color.Black.copy(alpha = 0.4f),
-                border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.6f)),
-                modifier =
-                  Modifier
-                    .size(54.dp)
-                    .align(Alignment.BottomStart)
-                    .clickable { onOpenAttachmentPreview(att) }
-                    .testTag("floating_preview_attachment_$idx"),
+          val previewItem = previewingAttachment
+          if (previewItem != null) {
+            Surface(
+              shape = RoundedCornerShape(18.dp),
+              color = geminiPillColor,
+              border = BorderStroke(1.dp, geminiBorderColor),
+              modifier = Modifier.fillMaxWidth().testTag("floating_attachment_preview_card"),
+            ) {
+              Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                AsyncImage(
-                  model = attachmentImageModel(att),
-                  contentDescription = "Attached ${att.label}, tap to preview",
-                  contentScale = ContentScale.Crop,
+                Row(
                   modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = "Preview • ${previewItem.label}",
+                    color = geminiTextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                  )
+                  Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                      onClick = { onRemoveAttachment(previewItem.uriString) },
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                      Text("Remove", color = Color(0xFFFCA5A5), fontSize = 11.5.sp)
+                    }
+                    TextButton(
+                      onClick = { onOpenAttachmentPreview(null) },
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                      Text("Done", color = geminiBlueAccent, fontSize = 11.5.sp)
+                    }
+                  }
+                }
+                AsyncImage(
+                  model = attachmentImageModel(previewItem),
+                  contentDescription = "Selected media preview",
+                  contentScale = ContentScale.Fit,
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 90.dp, max = 160.dp)
+                      .clip(RoundedCornerShape(12.dp)),
                 )
               }
+            }
+          }
+        }
+
+        // Scrollable Conversation History
+        if (turns.isNotEmpty() && previewingAttachment == null) {
+          LazyColumn(
+            state = listState,
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = (maxCardHeightDp - 200).coerceIn(90, 240).dp)
+                .testTag("floating_conversation_history"),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            items(turns, key = { it.id }) { turn ->
+              FloatingConversationBubble(turn = turn)
+            }
+          }
+        }
+
+        // Verified Deep Search Sources Strip
+        if (sources.isNotEmpty()) {
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .testTag("floating_sources_strip"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            sources.take(5).forEach { src ->
               Surface(
-                onClick = { onRemoveAttachment(att.uriString) },
-                shape = CircleShape,
-                color = Color(0xFF0F172A),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
-                modifier =
-                  Modifier
-                    .size(22.dp)
-                    .align(Alignment.TopEnd)
-                    .testTag("floating_remove_attachment_$idx"),
+                onClick = { runCatching { uriHandler.openUri(src.url) } },
+                shape = RoundedCornerShape(12.dp),
+                color = geminiPillColor,
+                border = BorderStroke(1.dp, geminiBorderColor),
               ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Remove image",
-                    tint = Color.White,
-                    modifier = Modifier.size(13.dp),
+                Column(
+                  modifier = Modifier.widthIn(min = 120.dp, max = 190.dp).padding(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                  Text(
+                    text = src.title.ifBlank { src.sourceDomain },
+                    color = geminiTextPrimary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = src.sourceDomain.ifBlank { src.publisher },
+                    color = geminiBlueAccent,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
             }
           }
-
-          Surface(
-            onClick = {
-              if (!isBusy) onSendPrompt("Explain what is shown in this selected image.")
-            },
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.1f),
-            border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
-            modifier = Modifier.testTag("floating_chip_explain"),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-              GeminiFourPointSparkle(size = 14.dp, animated = false)
-              Text("Explain selection", color = Color.White, fontSize = 12.sp)
-            }
-          }
-
-          Surface(
-            onClick = {
-              if (!isBusy) onSendPrompt("Extract all readable text and details from this image.")
-            },
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.1f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-            modifier = Modifier.testTag("floating_chip_extract"),
-          ) {
-            Text(
-              text = "Extract text",
-              color = Color.White,
-              fontSize = 12.sp,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-          }
-
-          if (pendingAttachments.any { it.isFromScreenSelection }) {
-            Surface(
-              onClick = onStartScreenSelection,
-              shape = CircleShape,
-              color = Color.White.copy(alpha = 0.08f),
-              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-              modifier = Modifier.testTag("floating_chip_retake"),
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Icon(Icons.Outlined.Crop, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Text("Reselect", color = Color.White, fontSize = 12.sp)
-              }
-            }
-          }
-        }
-      }
-
-      if (isMicActive || liveStatus == LiveVoiceSessionStatus.Paused) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End,
-        ) {
-          Surface(
-            onClick = onEndLive,
-            shape = CircleShape,
-            color = Color(0xFF991B1B).copy(alpha = 0.9f),
-            border = BorderStroke(1.dp, Color(0xFFEF4444)),
-            modifier = Modifier.testTag("floating_end_live"),
-          ) {
-            Text(
-              text = "End Live",
-              color = Color.White,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Medium,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            )
-          }
-        }
-      }
-
-      // Composer Row: [+] [Ask Mousomi…] [Solid Electric Blue Mic] [Send or Three-Bar Live]
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Surface(
-          onClick = onAttachImage,
-          shape = CircleShape,
-          color = Color.White.copy(alpha = 0.08f),
-          border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.16f)),
-          modifier = Modifier.size(44.dp).testTag("floating_attach_image_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Rounded.Add,
-              contentDescription = "Attach image",
-              tint = Color.White,
-              modifier = Modifier.size(22.dp),
-            )
-          }
         }
 
-        OutlinedTextField(
-          value = promptText,
-          onValueChange = onPromptChanged,
-          placeholder = {
-            Text(
-              text = if (pendingAttachments.isNotEmpty()) "Ask about selection…" else "Ask Mousomi…",
-              color = Color.White.copy(alpha = 0.62f),
-              fontSize = 14.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          },
-          singleLine = true,
-          shape = RoundedCornerShape(22.dp),
-          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-          keyboardActions =
-            KeyboardActions(
-              onSend = {
-                if (!isBusy && hasContentToSend) {
-                  onSendPrompt(promptText)
+        // Pending Attached Image/Video Chips & Quick Actions (matches reference video 00:09)
+        if (pendingAttachments.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            pendingAttachments.forEachIndexed { idx, att ->
+              Box(modifier = Modifier.size(58.dp)) {
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = geminiPillColor,
+                  border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                  modifier =
+                    Modifier
+                      .size(54.dp)
+                      .align(Alignment.BottomStart)
+                      .clickable { onOpenAttachmentPreview(att) }
+                      .testTag("floating_preview_attachment_$idx"),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    AsyncImage(
+                      model = attachmentImageModel(att),
+                      contentDescription = "Attached ${att.label}, tap to preview",
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (att.isVideo) {
+                      Box(
+                        modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        Icon(
+                          imageVector = Icons.Outlined.PlayCircle,
+                          contentDescription = "Video attachment",
+                          tint = Color.White,
+                          modifier = Modifier.size(20.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+                Surface(
+                  onClick = { onRemoveAttachment(att.uriString) },
+                  shape = CircleShape,
+                  color = Color(0xFF1E1F20),
+                  border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                  modifier =
+                    Modifier
+                      .size(22.dp)
+                      .align(Alignment.TopEnd)
+                      .testTag("floating_remove_attachment_$idx"),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector = Icons.Rounded.Close,
+                      contentDescription = "Remove attachment",
+                      tint = Color.White,
+                      modifier = Modifier.size(13.dp),
+                    )
+                  }
                 }
               }
-            ),
-          colors =
-            OutlinedTextFieldDefaults.colors(
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White,
-              cursorColor = NeonCyan,
-              focusedBorderColor = Color.Transparent,
-              unfocusedBorderColor = Color.Transparent,
-              focusedContainerColor = Color.Transparent,
-              unfocusedContainerColor = Color.Transparent,
-            ),
-          modifier = Modifier.weight(1f).testTag("floating_prompt_input"),
-        )
+            }
 
-        Surface(
-          onClick = onToggleVoice,
-          shape = CircleShape,
-          color = if (isMicActive) NeonCyan else ElectricBlue,
-          modifier = Modifier.size(44.dp).testTag("floating_mic_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = if (isMicActive) Icons.Outlined.MicOff else Icons.Outlined.Mic,
-              contentDescription = if (isMicActive) "Pause Voice Input" else "Start Voice Input",
-              tint = if (isMicActive) Color.Black else Color.White,
-              modifier = Modifier.size(21.dp),
-            )
-          }
-        }
-
-        if (hasContentToSend || isBusy) {
-          Surface(
-            onClick = { if (!isBusy && hasContentToSend) onSendPrompt(promptText) },
-            shape = CircleShape,
-            color = ElectricBlue,
-            modifier = Modifier.size(44.dp).testTag("floating_send_button"),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              if (isBusy) {
-                CircularProgressIndicator(
-                  color = Color.White,
-                  strokeWidth = 2.dp,
-                  modifier = Modifier.size(18.dp),
+            if (pendingAttachments.any { it.isVideo }) {
+              Surface(
+                onClick = {
+                  if (!isBusy) onSendPrompt("Analyze this video frame by frame and summarize key events.")
+                },
+                shape = CircleShape,
+                color = Color(0xFF004A77),
+                modifier = Modifier.testTag("floating_chip_analyze_video"),
+              ) {
+                Text(
+                  text = "Analyze Video",
+                  color = Color(0xFFC2E7FF),
+                  fontSize = 12.sp,
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
-              } else {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Rounded.Send,
-                  contentDescription = "Send prompt",
-                  tint = Color.White,
-                  modifier = Modifier.size(19.dp),
+              }
+            } else {
+              Surface(
+                onClick = {
+                  if (!isBusy) onSendPrompt("Edit this image: ")
+                },
+                shape = CircleShape,
+                color = geminiPillColor,
+                border = BorderStroke(1.dp, geminiBorderColor),
+                modifier = Modifier.testTag("floating_chip_edit_images"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(14.dp))
+                  Text("Edit images", color = geminiTextPrimary, fontSize = 12.sp)
+                }
+              }
+
+              Surface(
+                onClick = {
+                  if (!isBusy) onSendPrompt("Explain what is shown in this selected image.")
+                },
+                shape = CircleShape,
+                color = geminiPillColor,
+                border = BorderStroke(1.dp, geminiBorderColor),
+                modifier = Modifier.testTag("floating_chip_explain"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  GeminiFourPointSparkle(size = 14.dp, animated = false)
+                  Text("Explain selection", color = geminiTextPrimary, fontSize = 12.sp)
+                }
+              }
+
+              Surface(
+                onClick = {
+                  if (!isBusy) onSendPrompt("Extract all readable text and details from this image.")
+                },
+                shape = CircleShape,
+                color = geminiPillColor,
+                border = BorderStroke(1.dp, geminiBorderColor),
+                modifier = Modifier.testTag("floating_chip_extract"),
+              ) {
+                Text(
+                  text = "Extract text",
+                  color = geminiTextPrimary,
+                  fontSize = 12.sp,
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
               }
             }
+
+            if (pendingAttachments.any { it.isFromScreenSelection }) {
+              Surface(
+                onClick = onStartScreenSelection,
+                shape = CircleShape,
+                color = geminiPillColor,
+                border = BorderStroke(1.dp, geminiBorderColor),
+                modifier = Modifier.testTag("floating_chip_retake"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(Icons.Outlined.Crop, contentDescription = null, tint = geminiTextPrimary, modifier = Modifier.size(14.dp))
+                  Text("Reselect", color = geminiTextPrimary, fontSize = 12.sp)
+                }
+              }
+            }
           }
-        } else {
+        }
+
+        if (isMicActive || liveStatus == LiveVoiceSessionStatus.Paused) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+          ) {
+            Surface(
+              onClick = onEndLive,
+              shape = CircleShape,
+              color = Color(0xFF991B1B).copy(alpha = 0.9f),
+              border = BorderStroke(1.dp, Color(0xFFEF4444)),
+              modifier = Modifier.testTag("floating_end_live"),
+            ) {
+              Text(
+                text = "End Live",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+              )
+            }
+          }
+        }
+
+        // Composer Row: [+] [Ask Gemini] [Mic] [Send ↑ / Gemini Live]
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
           Surface(
-            onClick = onStartLiveVoice,
+            onClick = onAttachImage,
             shape = CircleShape,
-            color = if (liveStatus == LiveVoiceSessionStatus.Active) NeonCyan else Color.White.copy(alpha = 0.09f),
-            border =
-              BorderStroke(
-                width = 0.9.dp,
-                color = if (liveStatus == LiveVoiceSessionStatus.Active) NeonCyan else Color.White.copy(alpha = 0.16f),
-              ),
-            modifier = Modifier.size(44.dp).testTag("floating_live_button"),
+            color = geminiPillColor,
+            border = BorderStroke(0.9.dp, geminiBorderColor),
+            modifier = Modifier.size(44.dp).testTag("floating_attach_image_button"),
           ) {
             Box(contentAlignment = Alignment.Center) {
-              GeminiLiveWaveformIcon(
-                tint = if (liveStatus == LiveVoiceSessionStatus.Active) Color.Black else Color.White,
-                size = 21.dp,
+              Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Attach photo or media",
+                tint = geminiTextPrimary,
+                modifier = Modifier.size(22.dp),
               )
+            }
+          }
+
+          OutlinedTextField(
+            value = promptText,
+            onValueChange = onPromptChanged,
+            placeholder = {
+              Text(
+                text =
+                  when {
+                    isDeepSearchEnabled -> "Deep Search with Gemini..."
+                    pendingAttachments.any { it.isVideo } -> "Ask Gemini about video..."
+                    pendingAttachments.isNotEmpty() -> "Ask Gemini about selection…"
+                    else -> "Ask Gemini"
+                  },
+                color = geminiTextMuted,
+                fontSize = 14.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(22.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions =
+              KeyboardActions(
+                onSend = {
+                  if (!isBusy && hasContentToSend) {
+                    onSendPrompt(promptText)
+                  }
+                }
+              ),
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedTextColor = geminiTextPrimary,
+                unfocusedTextColor = geminiTextPrimary,
+                cursorColor = geminiBlueAccent,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+              ),
+            modifier = Modifier.weight(1f).testTag("floating_prompt_input"),
+          )
+
+          Surface(
+            onClick = onToggleVoice,
+            shape = CircleShape,
+            color = if (isMicActive) Color(0xFF004A77) else Color.Transparent,
+            modifier = Modifier.size(44.dp).testTag("floating_mic_button"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = if (isMicActive) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+                contentDescription = if (isMicActive) "Pause Voice Input" else "Start Voice Input",
+                tint = if (isMicActive) Color(0xFFC2E7FF) else geminiTextPrimary,
+                modifier = Modifier.size(21.dp),
+              )
+            }
+          }
+
+          if (hasContentToSend || isBusy) {
+            Surface(
+              onClick = { if (!isBusy && hasContentToSend) onSendPrompt(promptText) },
+              shape = CircleShape,
+              color = geminiBlueAccent,
+              modifier = Modifier.size(44.dp).testTag("floating_send_button"),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                if (isBusy) {
+                  CircularProgressIndicator(
+                    color = Color(0xFF062E6F),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp),
+                  )
+                } else {
+                  Icon(
+                    imageVector = Icons.Rounded.ArrowUpward,
+                    contentDescription = "Send prompt",
+                    tint = Color(0xFF062E6F),
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
+            }
+          } else {
+            Surface(
+              onClick = onStartLiveVoice,
+              shape = CircleShape,
+              color =
+                if (liveStatus == LiveVoiceSessionStatus.Active) geminiBlueAccent
+                else Color(0xFF004A77),
+              modifier = Modifier.size(44.dp).testTag("floating_live_button"),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                GeminiLiveWaveformIcon(
+                  tint =
+                    if (liveStatus == LiveVoiceSessionStatus.Active) Color(0xFF062E6F)
+                    else Color(0xFFC2E7FF),
+                  size = 21.dp,
+                )
+              }
             }
           }
         }
       }
     }
-  }
   }
 }
 
@@ -1101,26 +1354,24 @@ private fun FloatingConversationBubble(turn: FloatingChatTurn) {
     horizontalArrangement = if (turn.isUser) Arrangement.End else Arrangement.Start,
   ) {
     Surface(
-      shape = RoundedCornerShape(16.dp),
+      shape = RoundedCornerShape(18.dp),
       color =
-        if (turn.isUser) ElectricBlue.copy(alpha = 0.28f)
-        else Color.White.copy(alpha = 0.08f),
+        if (turn.isUser) Color(0xFF282A2C)
+        else Color.Transparent,
       border =
-        BorderStroke(
-          width = 0.8.dp,
-          color = if (turn.isUser) ElectricBlue.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
-        ),
-      modifier = Modifier.widthIn(max = 310.dp),
+        if (turn.isUser) BorderStroke(0.8.dp, Color.White.copy(alpha = 0.08f))
+        else null,
+      modifier = Modifier.widthIn(max = 360.dp),
     ) {
       Column(
-        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         if (!turn.isUser && turn.modelLabel.isNotBlank()) {
           Text(
             text = turn.modelLabel,
-            color = NeonCyan.copy(alpha = 0.85f),
-            fontSize = 10.sp,
+            color = Color(0xFFA8C7FA),
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.Medium,
           )
         }
@@ -1129,21 +1380,28 @@ private fun FloatingConversationBubble(turn: FloatingChatTurn) {
             turn.attachmentUris.take(3).forEach { uriStr ->
               AsyncImage(
                 model = Uri.parse(uriStr),
-                contentDescription = "Sent image attachment",
+                contentDescription = "Sent media attachment",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)),
               )
             }
           }
         }
-        val body =
-          if (!turn.isUser && turn.text.isBlank()) "Thinking…" else turn.text
-        Text(
-          text = body,
-          color = Color.White.copy(alpha = 0.94f),
-          style = MaterialTheme.typography.bodySmall,
-          lineHeight = 17.sp,
-        )
+        val body = if (!turn.isUser && turn.text.isBlank()) "Just a sec..." else turn.text
+        if (turn.isUser) {
+          Text(
+            text = body,
+            color = Color(0xFFE3E3E3),
+            style = MaterialTheme.typography.bodySmall,
+            lineHeight = 17.sp,
+          )
+        } else {
+          MarkdownMessageContent(
+            markdown = body,
+            textColor = Color(0xFFE3E3E3),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
+          )
+        }
       }
     }
   }

@@ -50,12 +50,13 @@ fun MarkdownMessageContent(
   markdown: String,
   textColor: Color,
   modifier: Modifier = Modifier,
+  textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
   val segments = remember(markdown) { splitMarkdownSegments(markdown) }
 
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     segments.forEach { segment ->
       when (segment) {
@@ -64,7 +65,7 @@ fun MarkdownMessageContent(
           Text(
             text = styled,
             color = textColor,
-            style = MaterialTheme.typography.bodyLarge,
+            style = textStyle,
           )
         }
         is MarkdownSegment.CodeBlock -> {

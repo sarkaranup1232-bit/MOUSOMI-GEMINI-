@@ -98,9 +98,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -142,13 +147,17 @@ import com.example.ui.components.AnimatedAIOrb
 import com.example.ui.components.DraggableLiveOrbStage
 import com.example.ui.components.EdgeLightPerimeterOverlay
 import com.example.ui.components.GeminiFourPointSparkle
+import com.example.ui.components.GeminiLiveAuroraWave
+import com.example.ui.components.LiveVideoCameraStage
 import com.example.ui.components.RainbowLiveWaveformDiscButton
 import com.example.ui.components.VoiceWaveform
+import java.io.File
 import com.example.ui.model.AiModelOption
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LocalMousomiColors
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.WarmAmber
 import java.util.Calendar
@@ -601,6 +610,7 @@ fun AttachmentBottomSheet(
   onOpenLens: () -> Unit = {},
   onStartScreenSelection: () -> Unit = {},
   onAttachSamplePreview: () -> Unit,
+  onOpenImageStudio: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val colors = LocalMousomiColors.current
@@ -715,7 +725,12 @@ fun AttachmentBottomSheet(
           onClick = onAttachSamplePreview,
           modifier = Modifier.weight(1f).testTag("attach_sample_button"),
         )
-        Spacer(modifier = Modifier.weight(1f))
+        AttachmentTile(
+          icon = Icons.Outlined.AutoAwesome,
+          label = "Image Studio",
+          onClick = onOpenImageStudio,
+          modifier = Modifier.weight(1f).testTag("attach_image_studio_button"),
+        )
       }
 
       Text(
@@ -1200,13 +1215,60 @@ fun GeminiLiveOverlay(
   isScreenShareActive: Boolean = false,
   onShareScreenWithLive: () -> Unit = {},
   onRequestOverlayPermission: (() -> Unit)? = null,
+  isVideoCameraEnabled: Boolean = false,
+  liveCapturedPhotos: List<String> = emptyList(),
+  liveSelectedPhotoIndex: Int = -1,
+  onToggleVideoCamera: () -> Unit = {},
+  onLiveCameraCapturePhoto: (File) -> Unit = {},
+  onSelectLivePhoto: (Int) -> Unit = {},
+  onOpenLiveLens: () -> Unit = {},
 ) {
   BackHandler(onBack = onClose)
 
   val context = LocalContext.current
   val canDrawOverlays = remember(context) { runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false) }
+  var hasCameraPermission by remember {
+    mutableStateOf(
+      ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+        PackageManager.PERMISSION_GRANTED
+    )
+  }
+  val cameraPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      hasCameraPermission = granted
+      if (granted && !isVideoCameraEnabled) {
+        onToggleVideoCamera()
+      }
+    }
   var followUpText by remember { mutableStateOf("") }
   var showControlsDrawer by remember { mutableStateOf(false) }
+
+  if (isVideoCameraEnabled) {
+    LiveVideoCameraStage(
+      hasCameraPermission = hasCameraPermission,
+      voiceState = voiceState,
+      voiceRmsNormalized = voiceRmsNormalized,
+      isThinking = isThinking,
+      isPaused = isPaused,
+      isMuted = isMuted,
+      isScreenShareActive = isScreenShareActive,
+      liveElapsedSeconds = liveElapsedSeconds,
+      latestAssistantText = latestAssistantText,
+      capturedPhotoPaths = liveCapturedPhotos,
+      selectedPhotoIndex = liveSelectedPhotoIndex,
+      onRequestCameraPermission = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
+      onToggleVideoCamera = onToggleVideoCamera,
+      onCaptureNextPhoto = onLiveCameraCapturePhoto,
+      onSelectCapturedPhoto = onSelectLivePhoto,
+      onShareScreenWithLive = onShareScreenWithLive,
+      onTogglePause = onTogglePause,
+      onToggleMute = onToggleMute,
+      onOpenLiveLens = onOpenLiveLens,
+      onMinimize = onMinimize,
+      onClose = onClose,
+    )
+    return
+  }
 
   val liveAmplitude =
     if (isPaused || isMuted) 0f
@@ -1282,8 +1344,49 @@ fun GeminiLiveOverlay(
         .background(Color.Transparent)
         .testTag("mousomi_live_overlay")
   ) {
+    // Luminous cyan-blue-violet aurora horizon wave along lower third (matching full-screen Live reference)
+    GeminiLiveAuroraWave(
+      amplitude = liveAmplitude,
+      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(270.dp),
+    )
+
     // Full-screen rounded neon Border Light without blocking underlying content with black
     EdgeLightPerimeterOverlay(params = edgeParams)
+
+    val hasLiveTranscriptOrDrawer =
+      showControlsDrawer ||
+        latestAssistantText.isNotBlank() ||
+        (voiceState is VoiceState.Listening && voiceState.partialTranscript.isNotBlank())
+    if (!hasLiveTranscriptOrDrawer) {
+      Column(
+        modifier = Modifier.align(Alignment.Center).padding(bottom = 84.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        GeminiFourPointSparkle(size = 40.dp, animated = !isPaused)
+        Text(
+          text = "Mousomi Live",
+          style =
+            TextStyle(
+              brush = Brush.linearGradient(listOf(NeonCyan, ElectricBlue, NeonPurple)),
+              fontFamily = DisplayFontFamily,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 26.sp,
+            ),
+        )
+        Text(
+          text = authenticStatusLabel,
+          color = Color.White.copy(alpha = 0.78f),
+          style = MaterialTheme.typography.bodyMedium,
+        )
+        VoiceWaveform(
+          isActive = !isPaused && !isMuted && (voiceState is VoiceState.Listening || voiceState is VoiceState.Speaking || isThinking),
+          rmsNormalized = liveAmplitude,
+          accentColor = if (isPaused || isMuted) WarmAmber else NeonCyan,
+          barCount = 14,
+        )
+      }
+    }
 
     // Top minimal bar (status pill, timer, minimize, pause/stop controls)
     Column(
@@ -1499,6 +1602,68 @@ fun GeminiLiveOverlay(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        Surface(
+          onClick = {
+            if (hasCameraPermission) {
+              onToggleVideoCamera()
+            } else {
+              cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+          },
+          shape = RoundedCornerShape(24.dp),
+          color = Color(0xFF141824).copy(alpha = 0.88f),
+          border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.55f)),
+          shadowElevation = 10.dp,
+          modifier = Modifier.testTag("live_video_toggle_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.CameraAlt,
+              contentDescription = "Open Live Video Camera",
+              tint = NeonCyan,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = "Live Video",
+              color = Color.White.copy(alpha = 0.94f),
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
+
+        Surface(
+          onClick = onOpenLiveLens,
+          shape = RoundedCornerShape(24.dp),
+          color = Color(0xFF141824).copy(alpha = 0.88f),
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+          shadowElevation = 10.dp,
+          modifier = Modifier.testTag("live_open_lens_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.CenterFocusWeak,
+              contentDescription = "Open Live Lens",
+              tint = Color.White.copy(alpha = 0.92f),
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = "Live Lens",
+              color = Color.White.copy(alpha = 0.94f),
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
+
         Surface(
           onClick = onShareScreenWithLive,
           shape = RoundedCornerShape(24.dp),

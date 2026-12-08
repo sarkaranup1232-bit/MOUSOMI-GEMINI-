@@ -24,10 +24,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LocalMousomiColors
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonPurple
+import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.SparkleCyan
 import com.example.ui.theme.SparkleGreen
+import com.example.ui.theme.SparkleRed
 import com.example.ui.theme.SparkleYellow
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Draws the pure-black upper canvas smoothly blooming into a deep navy and royal-blue glow
@@ -38,35 +45,38 @@ fun Modifier.geminiBackgroundGlow(): Modifier {
   val colors = LocalMousomiColors.current
   return this.drawBehind {
     drawRect(color = colors.topBackground)
-    // Vertical atmospheric transition from upper negative space to bottom glow
-    drawRect(
-      brush =
-        Brush.verticalGradient(
-          0.00f to colors.topBackground,
-          0.50f to colors.topBackground,
-          0.74f to colors.midGlow.copy(alpha = 0.85f),
-          0.90f to colors.bottomGlow.copy(alpha = 0.92f),
-          1.00f to colors.midGlow,
-        )
-    )
-    // Radial royal-blue focal bloom centered behind the Chat/Task & input dock
-    drawRect(
-      brush =
-        Brush.radialGradient(
-          colors =
-            listOf(
-              colors.bottomGlow.copy(alpha = if (colors.isDark) 0.55f else 0.75f),
-              Color.Transparent,
-            ),
-          center = Offset(size.width * 0.5f, size.height * 0.88f),
-          radius = size.width * 0.95f,
-        )
-    )
+    if (colors.isDark) {
+      // Vertical atmospheric transition from upper negative space to bottom glow
+      drawRect(
+        brush =
+          Brush.verticalGradient(
+            0.00f to colors.topBackground,
+            0.50f to colors.topBackground,
+            0.74f to colors.midGlow.copy(alpha = 0.85f),
+            0.90f to colors.bottomGlow.copy(alpha = 0.92f),
+            1.00f to colors.midGlow,
+          )
+      )
+      // Radial royal-blue focal bloom centered behind the Chat/Task & input dock
+      drawRect(
+        brush =
+          Brush.radialGradient(
+            colors =
+              listOf(
+                colors.bottomGlow.copy(alpha = 0.55f),
+                Color.Transparent,
+              ),
+            center = Offset(size.width * 0.5f, size.height * 0.88f),
+            radius = size.width * 0.95f,
+          )
+      )
+    }
   }
 }
 
 /**
- * Signature Gemini four-point concave sparkle with smooth rounded tips and multi-color gradient.
+ * Signature four-point concave sparkle with smooth rounded tips and balanced 4-lobe multicolor gradient
+ * (red top lobe, golden-yellow left lobe, emerald bottom lobe, electric-blue/cyan right lobe).
  */
 @Composable
 fun GeminiFourPointSparkle(
@@ -134,14 +144,24 @@ fun GeminiFourPointSparkle(
       }
 
     rotate(degrees = if (animated) rotation else 0f, pivot = Offset(cx, cy)) {
-      // Primary vivid royal-blue to cyan base
+      // Primary vivid royal-blue to cyan right-center base
       drawPath(
         path = starPath,
         brush =
           Brush.linearGradient(
-            colors = listOf(Color(0xFF2563EB), Color(0xFF3B82F6), SparkleCyan),
-            start = Offset(cx, cy - r),
-            end = Offset(cx + r, cy + r),
+            colors = listOf(ElectricBlue, Color(0xFF3B82F6), SparkleCyan),
+            start = Offset(cx - r * 0.1f, cy - r * 0.2f),
+            end = Offset(cx + r, cy + r * 0.4f),
+          ),
+      )
+      // Top crimson-red lobe blend
+      drawPath(
+        path = starPath,
+        brush =
+          Brush.radialGradient(
+            colors = listOf(SparkleRed.copy(alpha = 0.96f), SparkleRed.copy(alpha = 0.0f)),
+            center = Offset(cx - r * 0.06f, cy - r * 0.78f),
+            radius = r * 0.86f,
           ),
       )
       // Golden yellow left-lobe blend
@@ -150,21 +170,124 @@ fun GeminiFourPointSparkle(
         brush =
           Brush.radialGradient(
             colors = listOf(SparkleYellow, SparkleYellow.copy(alpha = 0.0f)),
-            center = Offset(cx - r * 0.72f, cy - r * 0.08f),
-            radius = r * 0.85f,
+            center = Offset(cx - r * 0.74f, cy - r * 0.04f),
+            radius = r * 0.88f,
           ),
       )
-      // Emerald green lower-left transition
+      // Emerald green lower lobe transition
       drawPath(
         path = starPath,
         brush =
           Brush.radialGradient(
-            colors = listOf(SparkleGreen.copy(alpha = 0.92f), Color.Transparent),
-            center = Offset(cx - r * 0.28f, cy + r * 0.62f),
-            radius = r * 0.75f,
+            colors = listOf(SparkleGreen.copy(alpha = 0.94f), Color.Transparent),
+            center = Offset(cx - r * 0.18f, cy + r * 0.70f),
+            radius = r * 0.78f,
           ),
       )
     }
+  }
+}
+
+/**
+ * Luminous cyan -> royal blue -> soft violet aurora wave along the lower third of full-screen Live mode,
+ * subtly undulating with live microphone/playback amplitude.
+ */
+@Composable
+fun GeminiLiveAuroraWave(
+  amplitude: Float,
+  modifier: Modifier = Modifier,
+) {
+  val transition = rememberInfiniteTransition(label = "live_aurora_wave")
+  val phase by
+    transition.animateFloat(
+      initialValue = 0f,
+      targetValue = (2f * PI).toFloat(),
+      animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing), RepeatMode.Restart),
+      label = "aurora_phase",
+    )
+
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    if (w < 16f || h < 16f) return@Canvas
+
+    val amp = amplitude.coerceIn(0f, 1f)
+    val baseY = h * 0.64f
+    val waveDepth = (18f + amp * 26f) * density
+
+    // Soft ambient radial glow centered across the horizon
+    drawRect(
+      brush =
+        Brush.radialGradient(
+          colors =
+            listOf(
+              NeonCyan.copy(alpha = 0.22f + amp * 0.14f),
+              ElectricBlue.copy(alpha = 0.18f + amp * 0.10f),
+              NeonViolet.copy(alpha = 0.10f),
+              Color.Transparent,
+            ),
+          center = Offset(w * 0.5f, baseY + waveDepth * 0.6f),
+          radius = w * 0.85f,
+        ),
+      size = size,
+    )
+
+    val auroraPath =
+      Path().apply {
+        moveTo(0f, h)
+        val steps = 36
+        for (i in 0..steps) {
+          val t = i / steps.toFloat()
+          val x = t * w
+          val crest =
+            sin(t * PI * 1.4 + phase.toDouble()).toFloat() * waveDepth * 0.52f +
+              sin(t * PI * 2.8 - phase.toDouble() * 0.7).toFloat() * waveDepth * 0.28f
+          val y = baseY - crest
+          lineTo(x, y)
+        }
+        lineTo(w, h)
+        close()
+      }
+
+    drawPath(
+      path = auroraPath,
+      brush =
+        Brush.verticalGradient(
+          colors =
+            listOf(
+              NeonCyan.copy(alpha = 0.36f + amp * 0.16f),
+              ElectricBlue.copy(alpha = 0.34f + amp * 0.14f),
+              NeonPurple.copy(alpha = 0.20f),
+              Color.Transparent,
+            ),
+          startY = baseY - waveDepth,
+          endY = h,
+        ),
+    )
+
+    // Luminous top horizon crest ribbon
+    val ridgePath =
+      Path().apply {
+        val steps = 36
+        for (i in 0..steps) {
+          val t = i / steps.toFloat()
+          val x = t * w
+          val crest =
+            sin(t * PI * 1.4 + phase.toDouble()).toFloat() * waveDepth * 0.52f +
+              sin(t * PI * 2.8 - phase.toDouble() * 0.7).toFloat() * waveDepth * 0.28f
+          val y = baseY - crest
+          if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+      }
+
+    drawPath(
+      path = ridgePath,
+      brush =
+        Brush.horizontalGradient(
+          listOf(Color.Transparent, NeonCyan.copy(alpha = 0.75f), ElectricBlue, NeonPurple.copy(alpha = 0.75f), Color.Transparent)
+        ),
+      style = Stroke(width = 2.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
   }
 }
 

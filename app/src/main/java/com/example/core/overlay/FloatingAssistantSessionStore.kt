@@ -2,6 +2,7 @@ package com.example.core.overlay
 
 import com.example.core.display.DisplayGeometry
 import com.example.core.screen.AttachedVisualItem
+import com.example.domain.model.SearchResultItem
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -17,6 +18,8 @@ data class FloatingAttachmentItem(
   val filePath: String? = null,
   val label: String = "Image",
   val isFromScreenSelection: Boolean = false,
+  val isVideo: Boolean = false,
+  val mimeType: String = if (isVideo) "video/mp4" else "image/jpeg",
 )
 
 data class FloatingChatTurn(
@@ -42,6 +45,8 @@ data class FloatingAssistantOverlayState(
   val controlBarXFraction: Float = 0.5f,
   val controlBarYFraction: Float = 0.04f,
   val selectionTriggeredFromOverlay: Boolean = false,
+  val isDeepSearchEnabled: Boolean = false,
+  val latestSources: List<SearchResultItem> = emptyList(),
 )
 
 object FloatingControlBarGeometry {
@@ -280,6 +285,18 @@ class FloatingAssistantSessionStore @Inject constructor() {
     _state.update { it.copy(activeModelLabel = label) }
   }
 
+  fun setDeepSearchEnabled(enabled: Boolean) {
+    _state.update { it.copy(isDeepSearchEnabled = enabled) }
+  }
+
+  fun toggleDeepSearch() {
+    _state.update { it.copy(isDeepSearchEnabled = !it.isDeepSearchEnabled) }
+  }
+
+  fun setLatestSources(sources: List<SearchResultItem>) {
+    _state.update { it.copy(latestSources = sources) }
+  }
+
   fun setStatusBanner(message: String?) {
     _state.update { it.copy(statusBanner = message) }
   }
@@ -290,6 +307,7 @@ class FloatingAssistantSessionStore @Inject constructor() {
         turns = emptyList(),
         pendingAttachments = emptyList(),
         previewingAttachment = null,
+        latestSources = emptyList(),
         statusBanner = null,
       )
     }

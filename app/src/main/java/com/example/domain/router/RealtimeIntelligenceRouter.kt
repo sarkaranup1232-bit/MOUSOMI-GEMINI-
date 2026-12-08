@@ -217,7 +217,8 @@ class RealtimeIntelligenceRouter @Inject constructor(
 
     private val deepResearchPhrases =
       listOf(
-        "deep research", "deep reasearch", "research in detail", "comprehensive report", "in-depth research",
+        "deep research", "deep reasearch", "deep search", "deputy search", "deepsearch",
+        "research in detail", "comprehensive report", "in-depth research",
         "in detail research", "detailed research", "literature review", "deep dive",
         "research report", "বিস্তারিত গবেষণা", "গভীর গবেষণা", "gobhir gobeshona",
       )

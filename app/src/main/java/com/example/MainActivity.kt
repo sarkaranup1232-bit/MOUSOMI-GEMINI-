@@ -495,6 +495,16 @@ class MainActivity : ComponentActivity() {
                     )
                   }
                 },
+                onLaunchFloatingAlertAgent = {
+                  if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    startActivity(PermissionCenterHelper.createOverlaySettingsIntent(this@MainActivity))
+                  } else {
+                    ContextCompat.startForegroundService(
+                      this@MainActivity,
+                      MousomiOverlayService.buildShowFloatingAlertIntent(this@MainActivity),
+                    )
+                  }
+                },
                 onOpenOverlaySettings = {
                   startActivity(PermissionCenterHelper.createOverlaySettingsIntent(this@MainActivity))
                 },
@@ -653,6 +663,28 @@ class MainActivity : ComponentActivity() {
             }
           }
 
+          var isRouteNavigating by remember { mutableStateOf(false) }
+          LaunchedEffect(navController) {
+            var initialEntry = true
+            navController.currentBackStackEntryFlow.collect {
+              if (initialEntry) {
+                initialEntry = false
+              } else {
+                isRouteNavigating = true
+                kotlinx.coroutines.delay(1400L)
+                isRouteNavigating = false
+              }
+            }
+          }
+
+          val isOverlayTimeActive =
+            uiState.isGeminiLiveOpen ||
+              uiState.isFloatingLiveModeActive ||
+              uiState.isDrawingOverlayOpen ||
+              uiState.screenSelectionState.isActive
+          val isNavigationGlowActive =
+            isRouteNavigating || uiState.accessibilityState.isWorkflowRunning
+
           val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
           val edgeParams =
             EdgeLightStateMapper.resolve(
@@ -666,6 +698,8 @@ class MainActivity : ComponentActivity() {
               currentHour = currentHour,
               assistantSessionPhase = uiState.assistantSessionPhase,
               edgeActivationSignal = uiState.edgeActivationSignal,
+              allowIdleAmbient = false,
+              isNavigationActive = isNavigationGlowActive || isOverlayTimeActive,
             )
           EdgeLightPerimeterOverlay(params = edgeParams)
         }

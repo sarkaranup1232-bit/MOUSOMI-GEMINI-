@@ -37,17 +37,16 @@ import com.example.ui.theme.NeonViolet
 
 private val SelectionNeonColors =
   intArrayOf(
-    NeonCyan.toArgb(),
-    ElectricBlue.toArgb(),
-    NeonViolet.toArgb(),
-    NeonPurple.toArgb(),
-    NeonMagenta.toArgb(),
-    0xFFFDE68A.toInt(), // Soft Gold accent
-    NeonCyan.toArgb(),
+    0xFF4285F4.toInt(), // Google Blue
+    0xFF34A853.toInt(), // Google Green
+    0xFFFBBC04.toInt(), // Google Yellow
+    0xFFEA4335.toInt(), // Google Red
+    0xFF8AB4F8.toInt(), // Soft Gemini Blue
+    0xFF4285F4.toInt(),
   )
 
 /**
- * Draws the subtle, continuous multicolor neon perimeter edge glow when Live Screen Selection Mode
+ * Draws the subtle, continuous multicolor Gemini perimeter edge glow when Live Screen Selection Mode
  * is active across the screen edges.
  */
 @Composable
@@ -86,7 +85,7 @@ fun SelectionScreenEdgeGlow(
     val w = size.width
     val h = size.height
     if (w < 12f || h < 12f) return@Canvas
-    val strokePx = 4.2f * density
+    val strokePx = 3.5f * density
     val cornerPx = 30f * density
     val shader = SweepGradient(0f, 0f, SelectionNeonColors, null)
     matrix.reset()
@@ -98,17 +97,17 @@ fun SelectionScreenEdgeGlow(
 
     drawIntoCanvas { canvas ->
       val nc = canvas.nativeCanvas
-      val insetOuter = strokePx * 2.2f
+      val insetOuter = strokePx * 2.0f
       rectF.set(insetOuter, insetOuter, w - insetOuter, h - insetOuter)
-      paint.strokeWidth = strokePx * 3.8f
-      paint.alpha = 88
-      paint.maskFilter = BlurMaskFilter(strokePx * 3.0f, BlurMaskFilter.Blur.NORMAL)
+      paint.strokeWidth = strokePx * 3.6f
+      paint.alpha = 72
+      paint.maskFilter = BlurMaskFilter(strokePx * 3.2f, BlurMaskFilter.Blur.NORMAL)
       nc.drawRoundRect(rectF, cornerPx, cornerPx, paint)
 
       val insetInner = strokePx * 0.9f
       rectF.set(insetInner, insetInner, w - insetInner, h - insetInner)
-      paint.strokeWidth = strokePx * 1.15f
-      paint.alpha = 210
+      paint.strokeWidth = strokePx * 0.95f
+      paint.alpha = 155
       paint.maskFilter = null
       nc.drawRoundRect(rectF, cornerPx, cornerPx, paint)
     }
@@ -116,8 +115,9 @@ fun SelectionScreenEdgeGlow(
 }
 
 /**
- * Renders the glowing multicolor continuous neon border + four luminous rounded corner brackets
- * around a snapped selection region inside a [DrawScope].
+ * Renders the Gemini video-style selection frame: soft 4-color Google aura bloom behind the
+ * selection bounds + four crisp luminous rounded white corner L-brackets around a snapped
+ * selection region inside a [DrawScope].
  */
 fun DrawScope.drawNeonSelectionFrame(
   rect: Rect,
@@ -127,18 +127,19 @@ fun DrawScope.drawNeonSelectionFrame(
   paint: Paint,
   shaderMatrix: Matrix,
   nativeRect: RectF,
-  showSideResizePills: Boolean = true,
+  showSideResizePills: Boolean = false,
+  showContinuousFrame: Boolean = false,
 ) {
   if (rect.width < 12f || rect.height < 12f) return
 
   val cx = rect.center.x
   val cy = rect.center.y
-  val safeCorner = cornerRadiusPx.coerceIn(10f, minOf(rect.width, rect.height) * 0.38f)
+  val safeCorner = cornerRadiusPx.coerceIn(12f * density, minOf(rect.width, rect.height) * 0.36f)
 
   val shader = SweepGradient(0f, 0f, SelectionNeonColors, null)
   shaderMatrix.reset()
   shaderMatrix.setRotate(sweepAngleDeg)
-  shaderMatrix.postScale((rect.width * 0.5f).coerceAtLeast(8f), (rect.height * 0.5f).coerceAtLeast(8f))
+  shaderMatrix.postScale((rect.width * 0.52f).coerceAtLeast(10f), (rect.height * 0.52f).coerceAtLeast(10f))
   shaderMatrix.postTranslate(cx, cy)
   shader.setLocalMatrix(shaderMatrix)
   paint.shader = shader
@@ -148,22 +149,30 @@ fun DrawScope.drawNeonSelectionFrame(
   drawIntoCanvas { canvas ->
     val nc = canvas.nativeCanvas
 
-    // Layer 1: Diffused outer neon bloom
-    paint.strokeWidth = 6.5f * density
-    paint.alpha = (pulseAlpha * 0.42f * 255f).toInt().coerceIn(24, 200)
-    paint.maskFilter = BlurMaskFilter(8f * density, BlurMaskFilter.Blur.NORMAL)
+    // Layer 1: Soft Gemini 4-color diffused outer aura bloom matching reference video frame 00:06
+    paint.strokeWidth = 14f * density
+    paint.alpha = (pulseAlpha * 0.48f * 255f).toInt().coerceIn(40, 175)
+    paint.maskFilter = BlurMaskFilter(18f * density, BlurMaskFilter.Blur.NORMAL)
     nc.drawRoundRect(nativeRect, safeCorner, safeCorner, paint)
 
-    // Layer 2: Crisp continuous neon frame
-    paint.strokeWidth = 2.4f * density
-    paint.alpha = (pulseAlpha * 0.95f * 255f).toInt().coerceIn(80, 255)
-    paint.maskFilter = null
-    nc.drawRoundRect(nativeRect, safeCorner, safeCorner, paint)
+    if (showContinuousFrame) {
+      paint.strokeWidth = 1.8f * density
+      paint.alpha = (pulseAlpha * 0.72f * 255f).toInt().coerceIn(60, 210)
+      paint.maskFilter = null
+      nc.drawRoundRect(nativeRect, safeCorner, safeCorner, paint)
+    } else {
+      // Subtle translucent white hairline guide between corner brackets
+      paint.shader = null
+      paint.color = android.graphics.Color.argb(38, 255, 255, 255)
+      paint.strokeWidth = 1.1f * density
+      paint.maskFilter = null
+      nc.drawRoundRect(nativeRect, safeCorner, safeCorner, paint)
+    }
   }
 
-  // Layer 3: Four luminous rounded white-cyan corner brackets matching reference video
-  val bracketLen = minOf(rect.width * 0.24f, rect.height * 0.24f, 24f * density).coerceAtLeast(10f * density)
-  val bracketStroke = 3.6f * density
+  // Layer 2: Four crisp luminous white rounded L-brackets matching Google Circle-to-Search video
+  val bracketLen = minOf(rect.width * 0.24f, rect.height * 0.26f, 24f * density).coerceAtLeast(12f * density)
+  val bracketStroke = 3.8f * density
   val bracketRadius = safeCorner.coerceAtLeast(12f * density)
 
   fun drawCornerBracket(start: Offset, corner: Offset, end: Offset) {
@@ -173,12 +182,12 @@ fun DrawScope.drawNeonSelectionFrame(
     }
     drawPath(
       path = path,
-      color = NeonCyan.copy(alpha = 0.45f),
-      style = Stroke(width = bracketStroke * 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      color = Color.White.copy(alpha = 0.26f),
+      style = Stroke(width = bracketStroke * 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     drawPath(
       path = path,
-      color = Color.White.copy(alpha = 0.96f),
+      color = Color.White.copy(alpha = 0.98f),
       style = Stroke(width = bracketStroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
   }

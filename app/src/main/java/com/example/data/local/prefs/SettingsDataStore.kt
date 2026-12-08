@@ -165,7 +165,7 @@ class SettingsDataStore @Inject constructor(
       strictFreeImageOnly = prefs[Keys.STRICT_FREE_IMAGE_ONLY] ?: true,
       allowPaidImageFallbackApproved = prefs[Keys.ALLOW_PAID_IMAGE_FALLBACK] ?: false,
       operatingModeName = prefs[Keys.OPERATING_MODE] ?: OperatingMode.NORMAL_CHAT.name,
-      themeModeName = prefs[Keys.THEME_MODE] ?: "DARK",
+      themeModeName = prefs[Keys.THEME_MODE] ?: "LIGHT",
       voicePreferences =
         VoicePreferences(
           preferredLanguage = language,

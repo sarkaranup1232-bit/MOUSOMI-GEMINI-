@@ -198,6 +198,7 @@ fun MousomiLensScreen(
     onDismissComparison = viewModel::onDismissComparison,
     onContinueInChat = onContinueInChat,
     onScanAnother = viewModel::resetToLiveCamera,
+    onSelectRecentPhoto = viewModel::selectRecentPhoto,
     onBack = {
       when {
         uiState.isPickingCompareSecondImage -> viewModel.onCancelCompareCaptureMode()
@@ -231,6 +232,7 @@ fun MousomiLensScreenContent(
   onContinueInChat: (LensAnalysisResult) -> Unit,
   onScanAnother: () -> Unit,
   onBack: () -> Unit,
+  onSelectRecentPhoto: (String) -> Unit = {},
 ) {
   var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -274,8 +276,10 @@ fun MousomiLensScreenContent(
     // Smoky multi-color atmospheric background inspired by Gemini & IRAS Lens
     GeminiSmokyAmbientBackground(modifier = Modifier.matchParentSize(), intensity = 1.15f)
 
-    // Continuous neon purple / electric blue / cyan perimeter frame matching IRAS Lens reference
-    LensNeonPerimeterBorder(modifier = Modifier.matchParentSize())
+    // Neon perimeter frame only during active countdown scan, analysis, or comparison
+    if (uiState.autoScanState is LensAutoScanState.CountingDown || uiState.isAnalyzing || uiState.isComparing) {
+      LensNeonPerimeterBorder(modifier = Modifier.matchParentSize())
+    }
 
     Column(
       modifier =
@@ -358,6 +362,8 @@ fun MousomiLensScreenContent(
               onDismissComparison = onDismissComparison,
               onContinueInChat = onContinueInChat,
               onScanAnother = onScanAnother,
+              recentScannedPaths = uiState.recentScannedPaths,
+              onSelectRecentPhoto = onSelectRecentPhoto,
             )
           }
         }
@@ -594,7 +600,7 @@ private fun LensLiveCameraViewfinder(
     )
 
   Surface(
-    shape = RoundedCornerShape(24.dp),
+    shape = RoundedCornerShape(28.dp),
     color = Color(0xFF070B18),
     border =
       BorderStroke(
@@ -603,7 +609,7 @@ private fun LensLiveCameraViewfinder(
       ),
     modifier = Modifier.fillMaxSize().testTag("lens_viewfinder_card"),
   ) {
-    Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
+    Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp))) {
       if (hasCameraPermission) {
         CameraXLivePreview(
           isFrontCamera = isFrontCamera,
@@ -869,7 +875,7 @@ private fun LensLiveCameraViewfinder(
             .fillMaxWidth()
             .background(
               Brush.verticalGradient(
-                listOf(Color.Transparent, Color(0xC8030612))
+                listOf(Color.Transparent, Color(0xAA06153A), Color(0xDC0B2B7E))
               )
             )
             .padding(horizontal = 24.dp, vertical = 18.dp),

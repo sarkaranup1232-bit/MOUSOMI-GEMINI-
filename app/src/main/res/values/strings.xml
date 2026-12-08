@@ -13,14 +13,14 @@
     <string name="cd_toggle_visibility">Toggle API key visibility</string>
     <string name="cd_inline_image_preview">Inline image preview</string>
 
-    <string name="top_bar_gemini">Mousomi</string>
+    <string name="top_bar_gemini">Gemini</string>
     <string name="top_bar_auto">Auto</string>
-    <string name="greeting_line_one">The mic is yours,</string>
-    <string name="greeting_line_two">HACKER</string>
+    <string name="greeting_line_one">Hello,</string>
+    <string name="greeting_line_two">Anup</string>
 
-    <string name="suggestion_story">Spark a story idea from my experiences</string>
-    <string name="suggestion_captions">Create engaging video captions</string>
-    <string name="suggestion_wallpaper">Make a cutout phone wallpaper</string>
+    <string name="suggestion_story">Help me\nlearn</string>
+    <string name="suggestion_captions">Get\nideas</string>
+    <string name="suggestion_wallpaper">Plan\nsomething</string>
 
     <string name="mode_chat">Chat</string>
     <string name="mode_task">Task</string>
@@ -33,6 +33,8 @@
     <string name="create_image_chip">Create Image</string>
     <string name="image_studio_title">Image Studio</string>
     <string name="input_placeholder_chat">Ask Mousomi...</string>
+    <string name="input_placeholder_gemini">Ask Gemini</string>
+    <string name="talk_live_label">Talk Live</string>
     <string name="input_placeholder_task">Assign a task to Mousomi...</string>
     <string name="input_placeholder_analysis">Ask Mousomi to analyze deeply...</string>
     <string name="input_placeholder_search">Search live web with Google AI Search...</string>

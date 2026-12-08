@@ -114,6 +114,8 @@ fun LensVisualResponsePanel(
   onDismissComparison: () -> Unit,
   onContinueInChat: (LensAnalysisResult) -> Unit,
   onScanAnother: () -> Unit,
+  recentScannedPaths: List<String> = emptyList(),
+  onSelectRecentPhoto: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val uriHandler = LocalUriHandler.current
@@ -139,6 +141,59 @@ fun LensVisualResponsePanel(
         onSelectComponent = onSelectComponent,
         onToggleAnnotations = onToggleAnnotations,
       )
+    }
+
+    if (recentScannedPaths.size > 1) {
+      val curIdx = recentScannedPaths.indexOf(capturedFilePath).coerceAtLeast(0)
+      val nextIdx = (curIdx + 1) % recentScannedPaths.size
+      GlassSectionCard(borderColor = NeonCyan.copy(alpha = 0.42f)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Scanned Photos (${curIdx + 1}/${recentScannedPaths.size})",
+              color = Color.White,
+              style = MaterialTheme.typography.labelLarge,
+            )
+            OutlinedButton(
+              onClick = { onSelectRecentPhoto(recentScannedPaths[nextIdx]) },
+              shape = CircleShape,
+              border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.7f)),
+              modifier = Modifier.testTag("lens_see_next_photo_button"),
+            ) {
+              Text("See Next Photo", color = NeonCyan, style = MaterialTheme.typography.labelMedium)
+            }
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            recentScannedPaths.forEachIndexed { idx, path ->
+              val isSelected = path == capturedFilePath
+              Surface(
+                onClick = { onSelectRecentPhoto(path) },
+                shape = RoundedCornerShape(10.dp),
+                border =
+                  BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) NeonCyan else Color.White.copy(alpha = 0.22f),
+                  ),
+                modifier = Modifier.size(56.dp).testTag("lens_recent_photo_$idx"),
+              ) {
+                AsyncImage(
+                  model = java.io.File(path),
+                  contentDescription = "Scanned photo ${idx + 1}",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize(),
+                )
+              }
+            }
+          }
+        }
+      }
     }
 
     if (isAnalyzing) {

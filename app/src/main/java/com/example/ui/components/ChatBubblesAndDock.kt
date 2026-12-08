@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
@@ -40,17 +42,24 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.voice.VoiceState
+import com.example.domain.auth.AuthUserSession
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.DomainConversation
 import com.example.domain.model.GeneratedImageResult
@@ -93,11 +104,13 @@ import com.example.domain.model.GeneratedVideoResult
 import com.example.domain.model.ImageVersionRecord
 import com.example.domain.model.ManagedTaskItem
 import com.example.domain.model.MediaAttachmentKind
+import com.example.domain.model.OperatingMode
 import com.example.ui.model.AiModelOption
 import com.example.ui.model.AttachmentPreview
 import com.example.ui.model.ChatMessage
 import com.example.ui.model.SuggestionIconType
 import com.example.ui.model.SuggestionItem
+import com.example.ui.theme.GradientBlue
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LocalMousomiColors
@@ -105,6 +118,10 @@ import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
+import com.example.ui.theme.SparkleCyan
+import com.example.ui.theme.SparkleGreen
+import com.example.ui.theme.SparkleRed
+import com.example.ui.theme.SparkleYellow
 import com.example.ui.theme.WarmAmber
 
 @Composable
@@ -119,131 +136,210 @@ fun GeminiTopBar(
   onOpenPermissions: () -> Unit = {},
   onOpenLens: () -> Unit = {},
   resolvedAutoModelName: String? = null,
+  authSession: AuthUserSession? = null,
+  operatingMode: OperatingMode = OperatingMode.NORMAL_CHAT,
+  onSelectOperatingMode: (OperatingMode) -> Unit = {},
+  onOpenImageStudio: () -> Unit = {},
+  onOpenSettings: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalMousomiColors.current
   val onBg = MaterialTheme.colorScheme.onBackground
+  var showQuickTitleMenu by remember { mutableStateOf(false) }
 
-  Row(
+  val pillModelLabel =
+    when {
+      selectedModel == AiModelOption.MOUSOMI_AUTO && !resolvedAutoModelName.isNullOrBlank() ->
+        resolvedAutoModelName
+      selectedModel == AiModelOption.MOUSOMI_AUTO -> "Gemini 1.5 Pro"
+      else -> selectedModel.displayName
+    }
+
+  val avatarInitial =
+    authSession?.displayName?.trim()?.takeIf { it.isNotEmpty() && it != "Mousomi User" }
+      ?.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+
+  Box(
     modifier =
       modifier
         .fillMaxWidth()
         .statusBarsPadding()
-        .padding(horizontal = 8.dp, vertical = 6.dp),
-    verticalAlignment = Alignment.CenterVertically,
+        .padding(horizontal = 10.dp, vertical = 6.dp),
   ) {
+    // Top-left hamburger menu icon
     IconButton(
       onClick = onOpenDrawer,
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("hamburger_menu_button"),
+      modifier =
+        Modifier
+          .align(Alignment.TopStart)
+          .minimumInteractiveComponentSize()
+          .testTag("hamburger_menu_button"),
     ) {
       Icon(
         imageVector = Icons.Rounded.Menu,
         contentDescription = stringResource(R.string.cd_open_drawer),
         tint = onBg,
-        modifier = Modifier.size(25.dp),
+        modifier = Modifier.size(27.dp),
       )
     }
 
-    Spacer(modifier = Modifier.width(2.dp))
-
-    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-      Row(
-        modifier =
-          Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onOpenModelSelector)
-            .padding(horizontal = 8.dp, vertical = 10.dp)
-            .testTag("model_selector_button"),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = stringResource(R.string.top_bar_gemini),
-          color = onBg,
-          fontFamily = DisplayFontFamily,
-          fontWeight = FontWeight.Medium,
-          fontSize = 18.sp,
-          maxLines = 1,
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        val topLabel =
-          if (selectedModel == AiModelOption.MOUSOMI_AUTO && !resolvedAutoModelName.isNullOrBlank()) {
-            "Auto • ${resolvedAutoModelName.removePrefix("Gemini ").removePrefix("Groq ")}"
-          } else {
-            selectedModel.shortLabel
-          }
-        Text(
-          text = topLabel,
-          color = colors.mutedText,
-          fontFamily = DisplayFontFamily,
-          fontWeight = FontWeight.Normal,
-          fontSize = 15.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.width(2.dp))
-        Icon(
-          imageVector = Icons.Rounded.KeyboardArrowDown,
-          contentDescription = stringResource(R.string.cd_model_selector),
-          tint = colors.mutedText,
-          modifier = Modifier.size(18.dp),
-        )
-      }
-    }
-
-    if (isEmergencyActive) {
-      Surface(
-        onClick = onEmergencyStop,
-        shape = CircleShape,
-        color = Color(0xFFDC2626),
-        modifier = Modifier.height(34.dp).padding(end = 4.dp).testTag("emergency_stop_topbar_button"),
-      ) {
+    // Centered Brand Header ("Gemini ▾") + Outlined Model Selector Pill below it
+    Column(
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Box(contentAlignment = Alignment.Center) {
         Row(
-          modifier = Modifier.padding(horizontal = 10.dp),
+          modifier =
+            Modifier
+              .clip(RoundedCornerShape(16.dp))
+              .clickable { showQuickTitleMenu = true }
+              .padding(horizontal = 10.dp, vertical = 4.dp)
+              .testTag("gemini_title_menu_button"),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Icon(Icons.Rounded.Stop, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-          Text("Stop", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+          Text(
+            text = stringResource(R.string.top_bar_gemini),
+            color = onBg,
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 21.sp,
+            maxLines = 1,
+          )
+          Spacer(modifier = Modifier.width(2.dp))
+          Icon(
+            imageVector = Icons.Rounded.ArrowDropDown,
+            contentDescription = "Quick actions menu",
+            tint = onBg,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+
+        DropdownMenu(
+          expanded = showQuickTitleMenu,
+          onDismissRequest = { showQuickTitleMenu = false },
+        ) {
+          DropdownMenuItem(
+            text = { Text("New chat") },
+            leadingIcon = { GeminiNewChatPencilIcon(tint = onBg, size = 18.dp) },
+            onClick = {
+              showQuickTitleMenu = false
+              onNewChat()
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Creative Image Studio") },
+            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+            onClick = {
+              showQuickTitleMenu = false
+              onOpenImageStudio()
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Mousomi Lens Visual AI") },
+            leadingIcon = { Icon(Icons.Outlined.CenterFocusWeak, contentDescription = null) },
+            onClick = {
+              showQuickTitleMenu = false
+              onOpenLens()
+            },
+          )
+          DropdownMenuItem(
+            text = {
+              Text(
+                if (operatingMode == OperatingMode.DEEP_RESEARCH) "Deep Research (Active)"
+                else "Switch to Deep Research"
+              )
+            },
+            leadingIcon = { Icon(Icons.Outlined.Science, contentDescription = null) },
+            onClick = {
+              showQuickTitleMenu = false
+              onSelectOperatingMode(
+                if (operatingMode == OperatingMode.DEEP_RESEARCH) OperatingMode.NORMAL_CHAT
+                else OperatingMode.DEEP_RESEARCH
+              )
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Permissions & Privacy") },
+            leadingIcon = { Icon(Icons.Outlined.Shield, contentDescription = null) },
+            onClick = {
+              showQuickTitleMenu = false
+              onOpenPermissions()
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Settings") },
+            leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+            onClick = {
+              showQuickTitleMenu = false
+              onOpenSettings()
+            },
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(4.dp))
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Surface(
+          onClick = onOpenModelSelector,
+          shape = CircleShape,
+          color = if (colors.isDark) Color(0xFF171C26) else Color.White,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
+          modifier = Modifier.testTag("model_selector_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = pillModelLabel,
+              color = onBg,
+              fontFamily = DisplayFontFamily,
+              fontWeight = FontWeight.Medium,
+              fontSize = 13.5.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.widthIn(max = 176.dp),
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+              imageVector = Icons.Rounded.ArrowDropDown,
+              contentDescription = stringResource(R.string.cd_model_selector),
+              tint = onBg,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+
+        if (isEmergencyActive) {
+          Surface(
+            onClick = onEmergencyStop,
+            shape = CircleShape,
+            color = Color(0xFFDC2626),
+            modifier = Modifier.height(28.dp).testTag("emergency_stop_topbar_button"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(Icons.Rounded.Stop, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+              Text("Stop", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+            }
+          }
         }
       }
     }
 
-    IconButton(
-      onClick = onOpenLens,
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("topbar_lens_button"),
-    ) {
-      Icon(
-        imageVector = Icons.Outlined.CenterFocusWeak,
-        contentDescription = "Open Mousomi Lens Visual AI",
-        tint = NeonCyan,
-        modifier = Modifier.size(21.dp),
-      )
-    }
-
-    IconButton(
-      onClick = onOpenPermissions,
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("topbar_permissions_button"),
-    ) {
-      Icon(
-        imageVector = Icons.Outlined.Shield,
-        contentDescription = "Permissions & Privacy",
-        tint = onBg.copy(alpha = 0.85f),
-        modifier = Modifier.size(21.dp),
-      )
-    }
-
-    IconButton(
-      onClick = onNewChat,
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("new_chat_button"),
-    ) {
-      GeminiNewChatPencilIcon(tint = onBg, size = 22.dp)
-    }
-
-    Spacer(modifier = Modifier.width(2.dp))
-
+    // Top-right rainbow-ringed profile avatar (photo when signed in, monogram otherwise)
     Box(
       modifier =
         Modifier
+          .align(Alignment.TopEnd)
           .size(48.dp)
           .clip(CircleShape)
           .clickable(onClick = onOpenProfile)
@@ -251,16 +347,46 @@ fun GeminiTopBar(
       contentAlignment = Alignment.Center,
     ) {
       Box(
-        modifier = Modifier.size(34.dp).clip(CircleShape).background(colors.avatarOrange),
+        modifier =
+          Modifier
+            .size(40.dp)
+            .border(
+              width = 2.4.dp,
+              brush =
+                Brush.sweepGradient(
+                  listOf(
+                    SparkleRed,
+                    SparkleYellow,
+                    SparkleGreen,
+                    SparkleCyan,
+                    ElectricBlue,
+                    SparkleRed,
+                  )
+                ),
+              shape = CircleShape,
+            )
+            .padding(3.5.dp)
+            .clip(CircleShape)
+            .background(if (colors.isDark) Color(0xFF1F2A44) else Color(0xFF1A73E8)),
         contentAlignment = Alignment.Center,
       ) {
-        Text(
-          text = "C",
-          color = Color.White,
-          fontFamily = DisplayFontFamily,
-          fontWeight = FontWeight.Medium,
-          fontSize = 16.sp,
-        )
+        val photoUrl = authSession?.photoUrl?.takeIf { authSession.isSignedIn && it.isNotBlank() }
+        if (photoUrl != null) {
+          AsyncImage(
+            model = photoUrl,
+            contentDescription = stringResource(R.string.cd_profile_avatar),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clip(CircleShape),
+          )
+        } else {
+          Text(
+            text = avatarInitial,
+            color = Color.White,
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+          )
+        }
       }
     }
   }
@@ -274,12 +400,18 @@ fun GeminiWelcomeCanvas(
   recentConversations: List<DomainConversation> = emptyList(),
   onSelectConversation: (String) -> Unit = {},
   onQuickActionClick: (String) -> Unit = {},
+  authSession: AuthUserSession? = null,
 ) {
   val colors = LocalMousomiColors.current
   val onBg = MaterialTheme.colorScheme.onBackground
+  val defaultGreetingName = stringResource(R.string.greeting_line_two)
+  val resolvedGreetingName =
+    authSession?.takeIf { it.isSignedIn && it.displayName.isNotBlank() && it.displayName != "Mousomi User" }
+      ?.displayName?.trim()?.substringBefore(" ")
+      ?: defaultGreetingName
 
   BoxWithConstraints(
-    modifier = modifier.fillMaxSize().padding(horizontal = 24.dp),
+    modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
   ) {
     val isCompactHeight = maxHeight < 420.dp
     Column(
@@ -290,93 +422,54 @@ fun GeminiWelcomeCanvas(
           .verticalScroll(rememberScrollState()),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Spacer(modifier = Modifier.weight(1f))
+      Spacer(modifier = Modifier.weight(0.75f))
 
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = if (isCompactHeight) 8.dp else 18.dp),
+      GeminiFourPointSparkle(size = if (isCompactHeight) 48.dp else 74.dp)
+
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 22.dp))
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.padding(horizontal = 8.dp),
       ) {
-        GeminiFourPointSparkle(size = if (isCompactHeight) 36.dp else 46.dp)
-
-        Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 18.dp))
-
         Text(
-          text = stringResource(R.string.greeting_line_one),
+          text = stringResource(R.string.greeting_line_one) + " ",
           color = onBg,
           fontFamily = DisplayFontFamily,
-          fontWeight = FontWeight.Normal,
-          fontSize = if (isCompactHeight) 24.sp else 28.sp,
-          lineHeight = if (isCompactHeight) 30.sp else 34.sp,
-          textAlign = TextAlign.Center,
+          fontWeight = FontWeight.Medium,
+          fontSize = if (isCompactHeight) 26.sp else 33.sp,
+          lineHeight = if (isCompactHeight) 32.sp else 40.sp,
         )
-
-        Spacer(modifier = Modifier.height(2.dp))
-
         Text(
-          text = stringResource(R.string.greeting_line_two),
-          style =
-            TextStyle(
-              brush = Brush.linearGradient(colors = colors.hackerGradient),
-              fontFamily = DisplayFontFamily,
-              fontWeight = FontWeight.Medium,
-              fontSize = if (isCompactHeight) 26.sp else 30.sp,
-              lineHeight = if (isCompactHeight) 32.sp else 36.sp,
-              letterSpacing = 0.8.sp,
-              textAlign = TextAlign.Center,
-            ),
+          text = resolvedGreetingName,
+          color = if (colors.isDark) GradientBlue else Color(0xFF0B63F6),
+          fontFamily = DisplayFontFamily,
+          fontWeight = FontWeight.Medium,
+          fontSize = if (isCompactHeight) 26.sp else 33.sp,
+          lineHeight = if (isCompactHeight) 32.sp else 40.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
 
-      if (recentConversations.isNotEmpty() && !isCompactHeight) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("welcome_recent_chats"),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-            text = "Recent conversations",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.mutedText,
-          )
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            recentConversations.take(4).forEach { conv ->
-              Surface(
-                onClick = { onSelectConversation(conv.id) },
-                shape = CircleShape,
-                color = colors.activeChipContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-              ) {
-                Text(
-                  text = conv.title.take(26),
-                  style = MaterialTheme.typography.labelMedium,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
-              }
-            }
-          }
-        }
-      }
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 26.dp))
 
-      Spacer(modifier = Modifier.weight(1f))
-
-      Column(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .padding(bottom = if (isCompactHeight) 8.dp else 18.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 2.dp else 6.dp),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         suggestions.forEach { item ->
           SuggestionRow(
             item = item,
             onClick = { onSuggestionClick(item) },
+            modifier = Modifier.weight(1f),
           )
         }
       }
+
+      Spacer(modifier = Modifier.weight(1.25f))
     }
   }
 }
@@ -385,49 +478,59 @@ fun GeminiWelcomeCanvas(
 private fun SuggestionRow(
   item: SuggestionItem,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
+  val colors = LocalMousomiColors.current
   val onBg = MaterialTheme.colorScheme.onBackground
-  Row(
+  val iconTint = if (colors.isDark) NeonCyan else Color(0xFF1A73E8)
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(16.dp),
+    color =
+      if (colors.isDark) colors.inputPillContainer.copy(alpha = 0.72f)
+      else Color(0xFFF3F6FA),
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color =
+          if (colors.isDark) Color.White.copy(alpha = 0.10f)
+          else Color(0xFFE3E8EF),
+      ),
+    tonalElevation = 0.dp,
     modifier =
-      Modifier
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        .clip(RoundedCornerShape(14.dp))
-        .clickable(onClick = onClick)
-        .padding(horizontal = 6.dp, vertical = 10.dp)
+      modifier
+        .heightIn(min = 66.dp)
         .testTag("suggestion_row_${item.id}"),
-    verticalAlignment = Alignment.CenterVertically,
   ) {
-    when (item.iconType) {
-      SuggestionIconType.PENCIL ->
-        Icon(
-          imageVector = Icons.Outlined.Edit,
-          contentDescription = null,
-          tint = onBg.copy(alpha = 0.9f),
-          modifier = Modifier.size(20.dp),
-        )
-      SuggestionIconType.VIDEO_CAPTIONS ->
-        GeminiCaptionsSparkleIcon(
-          tint = onBg.copy(alpha = 0.9f),
-          size = 20.dp,
-        )
-      SuggestionIconType.WALLPAPER_SPARKLES ->
-        GeminiMultiSparkleIcon(
-          tint = onBg.copy(alpha = 0.9f),
-          size = 20.dp,
-        )
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Icon(
+        imageVector =
+          when (item.iconType) {
+            SuggestionIconType.PENCIL -> Icons.Outlined.School
+            SuggestionIconType.VIDEO_CAPTIONS -> Icons.Outlined.Lightbulb
+            SuggestionIconType.WALLPAPER_SPARKLES -> Icons.Outlined.CalendarToday
+          },
+        contentDescription = null,
+        tint = iconTint,
+        modifier = Modifier.size(20.dp),
+      )
+
+      Text(
+        text = item.displayLabel,
+        color = onBg,
+        style = MaterialTheme.typography.bodyMedium,
+        fontSize = 13.5.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.Normal,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
-
-    Spacer(modifier = Modifier.width(18.dp))
-
-    Text(
-      text = item.promptText,
-      color = onBg.copy(alpha = 0.94f),
-      style = MaterialTheme.typography.bodyLarge,
-      fontSize = 15.5.sp,
-      maxLines = 2,
-      overflow = TextOverflow.Ellipsis,
-    )
   }
 }
 

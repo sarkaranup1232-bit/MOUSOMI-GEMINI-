@@ -577,7 +577,7 @@ data class AppSettings(
   val cloudflareApiToken: String = "",
   val strictFreeImageOnly: Boolean = true,
   val allowPaidImageFallbackApproved: Boolean = false,
-  val themeModeName: String = "DARK",
+  val themeModeName: String = "LIGHT",
   val voicePreferences: VoicePreferences = VoicePreferences(),
   val selectedModelOptionName: String = "MOUSOMI_AUTO",
   val operatingModeName: String = OperatingMode.NORMAL_CHAT.name,

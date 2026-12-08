@@ -134,6 +134,7 @@ data class SuggestionItem(
   val id: String,
   val promptText: String,
   val iconType: SuggestionIconType,
+  val displayLabel: String = promptText,
 )
 
 sealed class AttachmentPreview {
@@ -232,7 +233,7 @@ data class MousomiUiState(
   val pendingAttachments: List<AttachmentPreview> = emptyList(),
   val responseState: AiResponseState = AiResponseState.Idle,
   val activeRoutingReason: String? = null,
-  val themeMode: AppThemeMode = AppThemeMode.DARK,
+  val themeMode: AppThemeMode = AppThemeMode.LIGHT,
   val connectionMode: ConnectionMode = ConnectionMode.DIRECT_DEV_KEYS,
   val proxyBaseUrl: String = "",
   val geminiApiKey: String = "",
@@ -320,6 +321,9 @@ data class MousomiUiState(
   val edgeActivationSignal: EdgeActivationSignal = EdgeActivationSignal(),
   val liveAssistantTranscript: String = "",
   val isUsingGeminiLiveSocket: Boolean = false,
+  val isLiveVideoCameraEnabled: Boolean = false,
+  val liveCapturedPhotoPaths: List<String> = emptyList(),
+  val liveSelectedPhotoIndex: Int = -1,
   val liveSessionPhase: LiveSessionPhase = LiveSessionPhase.IDLE,
   val liveConnectionState: LiveConnectionState = LiveConnectionState.Disconnected,
   val liveElapsedSeconds: Long = 0L,

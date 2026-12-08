@@ -45,7 +45,7 @@ data class FirestoreUserProfile(
   val displayName: String = "",
   val email: String? = null,
   val photoUrl: String? = null,
-  val themeModeName: String = "DARK",
+  val themeModeName: String = "LIGHT",
   val selectedModelId: String = "gemini_4_hydrogen",
   val hydrogenBackingModelId: String? = null,
   val groqReasoningModelId: String? = null,

@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,6 +54,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ScreenShare
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Mic
@@ -60,11 +62,16 @@ import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +95,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -121,6 +129,7 @@ import com.example.core.screen.SelectionToolMode
 import com.example.core.voice.OrbReactiveFrame
 import com.example.domain.model.NormBoundingBox
 import com.example.domain.model.NormPoint
+import com.example.domain.model.SearchResultItem
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
@@ -224,6 +233,11 @@ fun AssistantSessionOverlayUi(
   onExpandFromOrb: () -> Unit = {},
   onOrbTouchableRegionsChanged: (AndroidRect, AndroidRect) -> Unit = { _, _ -> },
   onOrbDragStateChanged: (Boolean) -> Unit = {},
+  isDeepSearchEnabled: Boolean = false,
+  onToggleDeepSearch: () -> Unit = {},
+  onOpenVideoPicker: () -> Unit = {},
+  onEditSelectionImage: () -> Unit = {},
+  responseSources: List<SearchResultItem> = emptyList(),
   modifier: Modifier = Modifier,
 ) {
   if (surfaceState == AssistantSurfaceState.CLOSED) return
@@ -386,7 +400,7 @@ fun AssistantSessionOverlayUi(
     // App-side neon corner gesture-feedback arcs immediately following successful system swipe invocation
     CornerGestureNeonFeedbackArcs(activationSignal = edgeLightParams.activationSignal)
 
-    // Optional clean translucent response / transcript / confirmation card (only appears when content exists)
+    val uriHandler = LocalUriHandler.current
     val hasCardContent =
       assistantResponseText.isNotBlank() ||
         userTranscript.isNotBlank() ||
@@ -396,14 +410,30 @@ fun AssistantSessionOverlayUi(
         pendingAccessibilityAction != null ||
         screenRecordingState.phase != ScreenRecordingPhase.IDLE ||
         isPlusMenuOpen
+    val showCompactThinkingPill =
+      isGenerating &&
+        assistantResponseText.isBlank() &&
+        pendingPhoneAction == null &&
+        pendingSocialAction == null &&
+        pendingAccessibilityAction == null &&
+        screenRecordingState.phase == ScreenRecordingPhase.IDLE &&
+        !isPlusMenuOpen &&
+        !effectiveDrawing
 
-    if (!hasCardContent && !effectiveDrawing && surfaceState == AssistantSurfaceState.EXPANDED) {
+    val geminiSheetColor = Color(0xFF1E1F20).copy(alpha = 0.96f)
+    val geminiPillColor = Color(0xFF282A2C).copy(alpha = 0.94f)
+    val geminiBorderColor = Color.White.copy(alpha = 0.09f)
+    val geminiBlueAccent = Color(0xFFA8C7FA)
+    val geminiTextPrimary = Color(0xFFE3E3E3)
+    val geminiTextMuted = Color(0xFF9AA0A6)
+
+    if (!hasCardContent && !showCompactThinkingPill && !effectiveDrawing && surfaceState == AssistantSurfaceState.EXPANDED) {
       Surface(
         onClick = onCloseSession,
         shape = CircleShape,
-        color = Color(0xFF0E1320).copy(alpha = 0.84f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-        shadowElevation = 8.dp,
+        color = geminiSheetColor,
+        border = BorderStroke(1.dp, geminiBorderColor),
+        shadowElevation = 6.dp,
         modifier =
           Modifier
             .align(Alignment.TopEnd)
@@ -416,330 +446,14 @@ fun AssistantSessionOverlayUi(
           Icon(
             imageVector = Icons.Rounded.Close,
             contentDescription = "Close assistant",
-            tint = Color.White.copy(alpha = 0.90f),
+            tint = geminiTextPrimary,
             modifier = Modifier.size(18.dp),
           )
         }
       }
     }
 
-    AnimatedVisibility(
-      visible = hasCardContent && !effectiveDrawing,
-      enter = fadeIn() + slideInVertically { -it / 6 },
-      exit = fadeOut(),
-      modifier =
-        Modifier
-          .align(Alignment.TopCenter)
-          .statusBarsPadding()
-          .padding(horizontal = 18.dp, vertical = 18.dp)
-          .widthIn(max = 600.dp),
-    ) {
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xFF0E1320).copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        shadowElevation = 14.dp,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(
-          modifier = Modifier.padding(14.dp).verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text =
-                if (visualState == AssistantVisualState.LIVE_ASSISTANT) "Mousomi Live"
-                else "Mousomi Assistant",
-              color = NeonCyan,
-              fontSize = 13.sp,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              IconButton(
-                onClick = onOpenFullApp,
-                modifier = Modifier.size(34.dp).testTag("assistant_open_app_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.OpenInNew,
-                  contentDescription = "Open full Mousomi app",
-                  tint = Color.White.copy(alpha = 0.82f),
-                  modifier = Modifier.size(18.dp),
-                )
-              }
-              IconButton(
-                onClick = onCloseSession,
-                modifier = Modifier.size(34.dp).testTag("assistant_close_session_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Close,
-                  contentDescription = "Close assistant",
-                  tint = Color.White.copy(alpha = 0.82f),
-                  modifier = Modifier.size(18.dp),
-                )
-              }
-            }
-          }
-
-          if (!statusBannerText.isNullOrBlank()) {
-            Text(
-              text = statusBannerText,
-              color = WarmAmber,
-              fontSize = 12.5.sp,
-            )
-          }
-
-          if (userTranscript.isNotBlank()) {
-            Text(
-              text = "\"$userTranscript\"",
-              color = Color.White.copy(alpha = 0.78f),
-              fontSize = 13.sp,
-            )
-          }
-
-          if (assistantResponseText.isNotBlank()) {
-            Text(
-              text = assistantResponseText,
-              color = Color.White.copy(alpha = 0.96f),
-              fontSize = 14.5.sp,
-              lineHeight = 20.sp,
-              modifier = Modifier.heightIn(max = 220.dp),
-            )
-          }
-
-          if (isPlusMenuOpen) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              AssistantQuickToolChip(
-                icon = Icons.Outlined.CenterFocusWeak,
-                label = "Select Screen",
-                onClick = {
-                  isPlusMenuOpen = false
-                  onOpenScreenSelection()
-                },
-                modifier = Modifier.weight(1f),
-              )
-              AssistantQuickToolChip(
-                icon = Icons.Outlined.Brush,
-                label = "Draw",
-                onClick = {
-                  isPlusMenuOpen = false
-                  onOpenDrawingStudio()
-                },
-                modifier = Modifier.weight(1f),
-              )
-              AssistantQuickToolChip(
-                icon = Icons.Outlined.PhotoLibrary,
-                label = "Photos",
-                onClick = {
-                  isPlusMenuOpen = false
-                  onOpenPhotoPicker()
-                },
-                modifier = Modifier.weight(1f),
-              )
-            }
-          }
-
-          if (pendingPhoneAction != null) {
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = Color(0xFF151C2F),
-              border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f)),
-            ) {
-              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Icon(Icons.Outlined.Phone, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
-                  Text(pendingPhoneAction.type.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-                Text(pendingPhoneAction.summary, color = Color.White.copy(alpha = 0.85f), fontSize = 12.5.sp)
-                if (pendingPhoneAction.candidateContacts.isNotEmpty()) {
-                  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    pendingPhoneAction.candidateContacts.take(5).forEach { candidate ->
-                      OutlinedButton(
-                        onClick = { onSelectPhoneCandidate(candidate) },
-                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth(),
-                      ) {
-                        Text(
-                          text = "${candidate.displayName} • ${candidate.phoneNumber}",
-                          color = Color.White,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          fontSize = 12.sp,
-                        )
-                      }
-                    }
-                  }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Button(
-                    onClick = { onConfirmPhoneAction(pendingPhoneAction) },
-                    enabled = !pendingPhoneAction.isContactAmbiguous,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                  ) { Text("Confirm") }
-                  OutlinedButton(onClick = onDismissPhoneAction) { Text("Cancel", color = Color.White) }
-                }
-              }
-            }
-          }
-
-          if (pendingSocialAction != null) {
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = Color(0xFF151C2F),
-              border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f)),
-            ) {
-              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                  text = "Confirm ${pendingSocialAction.platform.displayName}",
-                  color = Color.White,
-                  fontWeight = FontWeight.SemiBold,
-                  fontSize = 13.sp,
-                )
-                Text(pendingSocialAction.summary, color = Color.White.copy(alpha = 0.85f), fontSize = 12.5.sp)
-                if (pendingSocialAction.noteOrLimitation.isNotBlank()) {
-                  Text(
-                    text = pendingSocialAction.noteOrLimitation,
-                    color = WarmAmber,
-                    fontSize = 11.5.sp,
-                  )
-                }
-                if (pendingSocialAction.candidateContacts.isNotEmpty()) {
-                  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    pendingSocialAction.candidateContacts.take(5).forEach { candidate ->
-                      OutlinedButton(
-                        onClick = { onSelectSocialCandidate(candidate) },
-                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth(),
-                      ) {
-                        Text(
-                          text = "${candidate.displayName} • ${candidate.phoneNumber}",
-                          color = Color.White,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          fontSize = 12.sp,
-                        )
-                      }
-                    }
-                  }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Button(
-                    onClick = { onConfirmSocialAction(pendingSocialAction) },
-                    enabled = !pendingSocialAction.isContactAmbiguous,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                  ) { Text("Open Composer") }
-                  OutlinedButton(onClick = onDismissSocialAction) { Text("Cancel", color = Color.White) }
-                }
-              }
-            }
-          }
-
-          if (pendingAccessibilityAction != null) {
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = Color(0xFF151C2F),
-              border = BorderStroke(1.dp, WarmAmber.copy(alpha = 0.65f)),
-            ) {
-              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                  text = pendingAccessibilityAction.statusLabel,
-                  color = WarmAmber,
-                  fontWeight = FontWeight.SemiBold,
-                  fontSize = 13.sp,
-                )
-                Text(
-                  text = pendingAccessibilityAction.pendingActionSummary.ifBlank { pendingAccessibilityAction.detail },
-                  color = Color.White.copy(alpha = 0.9f),
-                  fontSize = 12.5.sp,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Button(
-                    onClick = { onConfirmAccessibilityAction(pendingAccessibilityAction) },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                  ) { Text("Proceed") }
-                  OutlinedButton(onClick = onDismissAccessibilityAction) { Text("Cancel", color = Color.White) }
-                }
-              }
-            }
-          }
-          if (screenRecordingState.phase != ScreenRecordingPhase.IDLE) {
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = Color(0xFF151C2F),
-              border =
-                BorderStroke(
-                  1.dp,
-                  if (screenRecordingState.phase == ScreenRecordingPhase.RECORDING) Color(0xFFEF4444)
-                  else NeonCyan.copy(alpha = 0.5f),
-                ),
-            ) {
-              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(
-                    text =
-                      if (screenRecordingState.phase == ScreenRecordingPhase.RECORDING) {
-                        "Recording Screen • ${ScreenRecordingManager.formatElapsed(screenRecordingState.elapsedSeconds)}"
-                      } else {
-                        screenRecordingState.phase.label
-                      },
-                    color =
-                      if (screenRecordingState.phase == ScreenRecordingPhase.RECORDING) Color(0xFFFCA5A5)
-                      else Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                  )
-                }
-                screenRecordingState.statusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
-                  Text(msg, color = Color.White.copy(alpha = 0.85f), fontSize = 12.5.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  when (screenRecordingState.phase) {
-                    ScreenRecordingPhase.AWAITING_CONFIRMATION -> {
-                      Button(
-                        onClick = onConfirmScreenRecording,
-                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                      ) { Text("Confirm") }
-                      OutlinedButton(onClick = onDismissScreenRecordingCard) {
-                        Text("Cancel", color = Color.White)
-                      }
-                    }
-                    ScreenRecordingPhase.RECORDING -> {
-                      Button(
-                        onClick = onStopScreenRecording,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
-                      ) { Text("Stop & Save") }
-                      OutlinedButton(onClick = onCancelScreenRecording) {
-                        Text("Cancel", color = Color.White)
-                      }
-                    }
-                    ScreenRecordingPhase.SAVED,
-                    ScreenRecordingPhase.CANCELLED,
-                    ScreenRecordingPhase.FAILED -> {
-                      OutlinedButton(onClick = onDismissScreenRecordingCard) {
-                        Text("Dismiss", color = Color.White)
-                      }
-                    }
-                    else -> Unit
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Bottom Dock: Preserved Identical Across Both Image 1 (Standard) & Image 2 (Live)
+    // Bottom Dock: Video-Exact Gemini System UI (Minimise Pill + Compact "Just a sec..." / Matte Response Sheet + Ask Gemini Composer)
     Column(
       modifier =
         Modifier
@@ -747,25 +461,530 @@ fun AssistantSessionOverlayUi(
           .fillMaxWidth()
           .widthIn(max = 620.dp)
           .windowInsetsPadding(bottomInsets)
-          .padding(horizontal = 16.dp, vertical = 14.dp),
+          .padding(horizontal = 14.dp, vertical = 12.dp),
       horizontalAlignment = Alignment.Start,
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      // Compact Thinking State matching reference video 00:12: [✨ Minimise] pill above [Just a sec...  (O■)]
+      if (showCompactThinkingPill) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Surface(
+            onClick = onCollapseToOrb,
+            shape = CircleShape,
+            color = geminiSheetColor,
+            border = BorderStroke(1.dp, geminiBorderColor),
+            shadowElevation = 8.dp,
+            modifier = Modifier.testTag("assistant_minimise_pill"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              GeminiFourPointSparkle(size = 14.dp, animated = true)
+              Text(
+                text = "Minimise",
+                color = geminiTextPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+              )
+            }
+          }
+
+          Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = geminiSheetColor,
+            border = BorderStroke(1.dp, geminiBorderColor),
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth().testTag("assistant_just_a_sec_pill"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = if (isDeepSearchEnabled) "Deep Searching..." else "Just a sec...",
+                  color = geminiTextMuted,
+                  fontSize = 15.5.sp,
+                  fontWeight = FontWeight.Normal,
+                )
+                if (userTranscript.isNotBlank()) {
+                  Text(
+                    text = userTranscript,
+                    color = geminiTextPrimary.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(44.dp),
+              ) {
+                CircularProgressIndicator(
+                  color = Color(0xFF4285F4),
+                  trackColor = Color.White.copy(alpha = 0.12f),
+                  strokeWidth = 2.5.dp,
+                  modifier = Modifier.size(42.dp),
+                )
+                Surface(
+                  onClick = onStopGeneration,
+                  shape = CircleShape,
+                  color = Color(0xFF004A77),
+                  modifier = Modifier.size(34.dp).testTag("assistant_stop_button"),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector = Icons.Rounded.Stop,
+                      contentDescription = "Stop",
+                      tint = Color(0xFFC2E7FF),
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Expanded Gemini Response / Deep Search Sources / Confirmations / Plus Tools Sheet anchored right above Composer (frames 00:14-00:15)
+      AnimatedVisibility(
+        visible = hasCardContent && !showCompactThinkingPill && !effectiveDrawing,
+        enter = fadeIn() + slideInVertically { it / 6 },
+        exit = fadeOut(),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Surface(
+            onClick = onCollapseToOrb,
+            shape = CircleShape,
+            color = geminiSheetColor,
+            border = BorderStroke(1.dp, geminiBorderColor),
+            shadowElevation = 8.dp,
+            modifier = Modifier.testTag("assistant_minimise_pill"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              GeminiFourPointSparkle(size = 14.dp, animated = isGenerating)
+              Text(
+                text = "Minimise",
+                color = geminiTextPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+              )
+            }
+          }
+
+          Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = geminiSheetColor,
+            border = BorderStroke(1.dp, geminiBorderColor),
+            shadowElevation = 16.dp,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .heightIn(max = 360.dp)
+                  .verticalScroll(rememberScrollState())
+                  .padding(horizontal = 18.dp, vertical = 14.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  GeminiFourPointSparkle(size = 16.dp, animated = isGenerating)
+                  Text(
+                    text =
+                      when {
+                        isDeepSearchEnabled -> "Gemini Deep Search"
+                        visualState == AssistantVisualState.LIVE_ASSISTANT -> "Gemini Live"
+                        else -> "Gemini"
+                      },
+                    color = geminiBlueAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                  IconButton(
+                    onClick = onOpenFullApp,
+                    modifier = Modifier.size(34.dp).testTag("assistant_open_app_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.OpenInNew,
+                      contentDescription = "Open full Mousomi app",
+                      tint = geminiTextMuted,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                  IconButton(
+                    onClick = onCloseSession,
+                    modifier = Modifier.size(34.dp).testTag("assistant_close_session_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Close,
+                      contentDescription = "Close assistant",
+                      tint = geminiTextMuted,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                }
+              }
+
+              if (!statusBannerText.isNullOrBlank()) {
+                Text(
+                  text = statusBannerText,
+                  color = WarmAmber,
+                  fontSize = 12.5.sp,
+                )
+              }
+
+              if (userTranscript.isNotBlank()) {
+                Text(
+                  text = "\"$userTranscript\"",
+                  color = geminiTextMuted,
+                  fontSize = 13.sp,
+                )
+              }
+
+              if (assistantResponseText.isNotBlank()) {
+                MarkdownMessageContent(
+                  markdown = assistantResponseText,
+                  textColor = geminiTextPrimary,
+                  modifier = Modifier.fillMaxWidth().testTag("assistant_response_markdown"),
+                )
+              }
+
+              if (responseSources.isNotEmpty()) {
+                Column(
+                  modifier = Modifier.fillMaxWidth().testTag("assistant_sources_strip"),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = "Sources (${responseSources.size})",
+                    color = geminiBlueAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    responseSources.take(6).forEach { src ->
+                      Surface(
+                        onClick = { runCatching { uriHandler.openUri(src.url) } },
+                        shape = RoundedCornerShape(14.dp),
+                        color = geminiPillColor,
+                        border = BorderStroke(1.dp, geminiBorderColor),
+                      ) {
+                        Column(
+                          modifier = Modifier.widthIn(min = 130.dp, max = 210.dp).padding(10.dp),
+                          verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                          Text(
+                            text = src.title.ifBlank { src.sourceDomain },
+                            color = geminiTextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                          Text(
+                            text = src.sourceDomain.ifBlank { src.publisher },
+                            color = geminiBlueAccent,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (isPlusMenuOpen) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  AssistantQuickToolChip(
+                    icon = Icons.Outlined.CenterFocusWeak,
+                    label = "Select Screen",
+                    onClick = {
+                      isPlusMenuOpen = false
+                      onOpenScreenSelection()
+                    },
+                  )
+                  AssistantQuickToolChip(
+                    icon = Icons.Outlined.VideoLibrary,
+                    label = "Video",
+                    onClick = {
+                      isPlusMenuOpen = false
+                      onOpenVideoPicker()
+                    },
+                    modifier = Modifier.testTag("assistant_tool_video"),
+                  )
+                  AssistantQuickToolChip(
+                    icon = Icons.Outlined.PhotoLibrary,
+                    label = "Photos",
+                    onClick = {
+                      isPlusMenuOpen = false
+                      onOpenPhotoPicker()
+                    },
+                  )
+                  AssistantQuickToolChip(
+                    icon = Icons.Outlined.TravelExplore,
+                    label = if (isDeepSearchEnabled) "Deep Search ON" else "Deep Search",
+                    selected = isDeepSearchEnabled,
+                    onClick = {
+                      isPlusMenuOpen = false
+                      onToggleDeepSearch()
+                    },
+                    modifier = Modifier.testTag("assistant_tool_deep_search"),
+                  )
+                  AssistantQuickToolChip(
+                    icon = Icons.Outlined.Brush,
+                    label = "Draw",
+                    onClick = {
+                      isPlusMenuOpen = false
+                      onOpenDrawingStudio()
+                    },
+                  )
+                }
+              }
+
+              if (pendingPhoneAction != null) {
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = geminiPillColor,
+                  border = BorderStroke(1.dp, geminiBlueAccent.copy(alpha = 0.4f)),
+                ) {
+                  Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      Icon(Icons.Outlined.Phone, contentDescription = null, tint = geminiBlueAccent, modifier = Modifier.size(16.dp))
+                      Text(pendingPhoneAction.type.title, color = geminiTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    Text(pendingPhoneAction.summary, color = geminiTextPrimary.copy(alpha = 0.85f), fontSize = 12.5.sp)
+                    if (pendingPhoneAction.candidateContacts.isNotEmpty()) {
+                      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        pendingPhoneAction.candidateContacts.take(5).forEach { candidate ->
+                          OutlinedButton(
+                            onClick = { onSelectPhoneCandidate(candidate) },
+                            border = BorderStroke(1.dp, geminiBlueAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                          ) {
+                            Text(
+                              text = "${candidate.displayName} • ${candidate.phoneNumber}",
+                              color = geminiTextPrimary,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                              fontSize = 12.sp,
+                            )
+                          }
+                        }
+                      }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      Button(
+                        onClick = { onConfirmPhoneAction(pendingPhoneAction) },
+                        enabled = !pendingPhoneAction.isContactAmbiguous,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF004A77)),
+                      ) { Text("Confirm", color = Color(0xFFC2E7FF)) }
+                      OutlinedButton(onClick = onDismissPhoneAction) { Text("Cancel", color = geminiTextPrimary) }
+                    }
+                  }
+                }
+              }
+
+              if (pendingSocialAction != null) {
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = geminiPillColor,
+                  border = BorderStroke(1.dp, geminiBlueAccent.copy(alpha = 0.4f)),
+                ) {
+                  Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                      text = "Confirm ${pendingSocialAction.platform.displayName}",
+                      color = geminiTextPrimary,
+                      fontWeight = FontWeight.SemiBold,
+                      fontSize = 13.sp,
+                    )
+                    Text(pendingSocialAction.summary, color = geminiTextPrimary.copy(alpha = 0.85f), fontSize = 12.5.sp)
+                    if (pendingSocialAction.noteOrLimitation.isNotBlank()) {
+                      Text(
+                        text = pendingSocialAction.noteOrLimitation,
+                        color = WarmAmber,
+                        fontSize = 11.5.sp,
+                      )
+                    }
+                    if (pendingSocialAction.candidateContacts.isNotEmpty()) {
+                      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        pendingSocialAction.candidateContacts.take(5).forEach { candidate ->
+                          OutlinedButton(
+                            onClick = { onSelectSocialCandidate(candidate) },
+                            border = BorderStroke(1.dp, geminiBlueAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                          ) {
+                            Text(
+                              text = "${candidate.displayName} • ${candidate.phoneNumber}",
+                              color = geminiTextPrimary,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                              fontSize = 12.sp,
+                            )
+                          }
+                        }
+                      }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      Button(
+                        onClick = { onConfirmSocialAction(pendingSocialAction) },
+                        enabled = !pendingSocialAction.isContactAmbiguous,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF004A77)),
+                      ) { Text("Open Composer", color = Color(0xFFC2E7FF)) }
+                      OutlinedButton(onClick = onDismissSocialAction) { Text("Cancel", color = geminiTextPrimary) }
+                    }
+                  }
+                }
+              }
+
+              if (pendingAccessibilityAction != null) {
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = geminiPillColor,
+                  border = BorderStroke(1.dp, WarmAmber.copy(alpha = 0.65f)),
+                ) {
+                  Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                      text = pendingAccessibilityAction.statusLabel,
+                      color = WarmAmber,
+                      fontWeight = FontWeight.SemiBold,
+                      fontSize = 13.sp,
+                    )
+                    Text(
+                      text = pendingAccessibilityAction.pendingActionSummary.ifBlank { pendingAccessibilityAction.detail },
+                      color = geminiTextPrimary,
+                      fontSize = 12.5.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      Button(
+                        onClick = { onConfirmAccessibilityAction(pendingAccessibilityAction) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF004A77)),
+                      ) { Text("Proceed", color = Color(0xFFC2E7FF)) }
+                      OutlinedButton(onClick = onDismissAccessibilityAction) { Text("Cancel", color = geminiTextPrimary) }
+                    }
+                  }
+                }
+              }
+
+              if (screenRecordingState.phase != ScreenRecordingPhase.IDLE) {
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = geminiPillColor,
+                  border =
+                    BorderStroke(
+                      1.dp,
+                      if (screenRecordingState.phase == ScreenRecordingPhase.RECORDING) Color(0xFFEF4444)
+                      else geminiBlueAccent.copy(alpha = 0.45f),
+                    ),
+                ) {
+                  Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(
+                        text =
+                          if (screenRecordingState.phase == ScreenRecordingPhase.RECORDING) {
+                            "Recording Screen • ${ScreenRecordingManager.formatElapsed(screenRecordingState.elapsedSeconds)}"
+                          } else {
+                            screenRecordingState.phase.label
+                          },
+                        color =
+                          if (screenRecordingState.phase == ScreenRecordingPhase.RECORDING) Color(0xFFFCA5A5)
+                          else geminiTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                      )
+                    }
+                    screenRecordingState.statusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                      Text(msg, color = geminiTextPrimary.copy(alpha = 0.85f), fontSize = 12.5.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      when (screenRecordingState.phase) {
+                        ScreenRecordingPhase.AWAITING_CONFIRMATION -> {
+                          Button(
+                            onClick = onConfirmScreenRecording,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF004A77)),
+                          ) { Text("Confirm", color = Color(0xFFC2E7FF)) }
+                          OutlinedButton(onClick = onDismissScreenRecordingCard) {
+                            Text("Cancel", color = geminiTextPrimary)
+                          }
+                        }
+                        ScreenRecordingPhase.RECORDING -> {
+                          Button(
+                            onClick = onStopScreenRecording,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                          ) { Text("Stop & Save") }
+                          OutlinedButton(onClick = onCancelScreenRecording) {
+                            Text("Cancel", color = geminiTextPrimary)
+                          }
+                        }
+                        ScreenRecordingPhase.SAVED,
+                        ScreenRecordingPhase.CANCELLED,
+                        ScreenRecordingPhase.FAILED -> {
+                          OutlinedButton(onClick = onDismissScreenRecordingCard) {
+                            Text("Dismiss", color = geminiTextPrimary)
+                          }
+                        }
+                        else -> Unit
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
       // Compact inline Drawing / Selection controls when Drawing Mode or Confirmed Selection is active
       if (isDrawingMode) {
         Surface(
-          shape = RoundedCornerShape(22.dp),
-          color = Color(0xFF0E1320).copy(alpha = 0.94f),
-          border =
-            BorderStroke(
-              1.2.dp,
-              Brush.linearGradient(listOf(NeonCyan, ElectricBlue, NeonViolet, NeonMagenta, Color(0xFFFDE68A))),
-            ),
+          shape = RoundedCornerShape(24.dp),
+          color = geminiSheetColor,
+          border = BorderStroke(1.dp, geminiBorderColor),
           shadowElevation = 12.dp,
           modifier = Modifier.fillMaxWidth().testTag("assistant_drawing_toolbar"),
         ) {
           Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Row(
@@ -775,9 +994,9 @@ fun AssistantSessionOverlayUi(
             ) {
               Text(
                 text =
-                  if (snappedDrawingResult == null) "Draw rectangle or freehand outline"
+                  if (snappedDrawingResult == null) "Circle or drag around screen area"
                   else "Selection ready • Adjust or Confirm",
-                color = Color.White.copy(alpha = 0.92f),
+                color = geminiTextPrimary,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
               )
@@ -786,12 +1005,12 @@ fun AssistantSessionOverlayUi(
                 Surface(
                   onClick = { onSelectDrawingTool(SelectionToolMode.SMART_LOOP) },
                   shape = CircleShape,
-                  color = if (isFreehand) ElectricBlue.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.08f),
-                  border = BorderStroke(1.dp, if (isFreehand) NeonCyan else Color.White.copy(alpha = 0.16f)),
+                  color = if (isFreehand) Color(0xFF004A77) else Color.White.copy(alpha = 0.08f),
+                  border = BorderStroke(1.dp, if (isFreehand) geminiBlueAccent else geminiBorderColor),
                 ) {
                   Text(
                     "Outline",
-                    color = Color.White,
+                    color = if (isFreehand) Color(0xFFC2E7FF) else geminiTextPrimary,
                     fontSize = 11.5.sp,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                   )
@@ -799,12 +1018,12 @@ fun AssistantSessionOverlayUi(
                 Surface(
                   onClick = { onSelectDrawingTool(SelectionToolMode.RECTANGLE) },
                   shape = CircleShape,
-                  color = if (!isFreehand) ElectricBlue.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.08f),
-                  border = BorderStroke(1.dp, if (!isFreehand) NeonCyan else Color.White.copy(alpha = 0.16f)),
+                  color = if (!isFreehand) Color(0xFF004A77) else Color.White.copy(alpha = 0.08f),
+                  border = BorderStroke(1.dp, if (!isFreehand) geminiBlueAccent else geminiBorderColor),
                 ) {
                   Text(
                     "Box",
-                    color = Color.White,
+                    color = if (!isFreehand) Color(0xFFC2E7FF) else geminiTextPrimary,
                     fontSize = 11.5.sp,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                   )
@@ -819,136 +1038,203 @@ fun AssistantSessionOverlayUi(
                 onClick = onCancelDrawingSelection,
                 modifier = Modifier.weight(1f).testTag("assistant_drawing_cancel_button"),
               ) {
-                Text("Cancel", color = Color.White, maxLines = 1)
+                Text("Cancel", color = geminiTextPrimary, maxLines = 1)
               }
               OutlinedButton(
                 onClick = onRedrawDrawingSelection,
                 modifier = Modifier.weight(1f).testTag("assistant_drawing_redraw_button"),
               ) {
-                Text("Redraw", color = Color.White, maxLines = 1)
+                Text("Redraw", color = geminiTextPrimary, maxLines = 1)
               }
               Button(
                 onClick = onConfirmDrawingSelection,
                 enabled = snappedDrawingResult != null,
-                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFA8C7FA), contentColor = Color(0xFF062E6F)),
                 modifier = Modifier.weight(1.1f).testTag("assistant_drawing_confirm_button"),
               ) {
-                Text("Confirm", color = Color.White, maxLines = 1)
+                Text("Confirm", fontWeight = FontWeight.SemiBold, maxLines = 1)
               }
             }
           }
         }
       } else if (confirmedSelectionBox != null) {
-        Surface(
-          shape = CircleShape,
-          color = Color(0xFF141824).copy(alpha = 0.92f),
-          border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.72f)),
-          modifier = Modifier.testTag("assistant_confirmed_selection_chip"),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          // Floating "Edit images" pill matching reference video 00:06-00:09
+          Surface(
+            onClick = onEditSelectionImage,
+            shape = CircleShape,
+            color = geminiSheetColor,
+            border = BorderStroke(1.dp, geminiBorderColor),
+            shadowElevation = 8.dp,
+            modifier = Modifier.testTag("assistant_edit_images_pill"),
           ) {
-            Text("Area selected", color = NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            TextButton(
-              onClick = onRedrawDrawingSelection,
-              contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Text("Redraw", color = Color.White, fontSize = 12.sp)
+              Icon(
+                imageVector = Icons.Outlined.AutoFixHigh,
+                contentDescription = "Edit images",
+                tint = Color(0xFFFBBF24),
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = "Edit images",
+                color = geminiTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+              )
             }
-            TextButton(
-              onClick = onCancelDrawingSelection,
-              contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+          }
+
+          Surface(
+            shape = CircleShape,
+            color = geminiSheetColor,
+            border = BorderStroke(1.dp, geminiBorderColor),
+            modifier = Modifier.testTag("assistant_confirmed_selection_chip"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              Text("Cancel", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+              Text("Area selected", color = geminiBlueAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+              TextButton(
+                onClick = onRedrawDrawingSelection,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+              ) {
+                Text("Redraw", color = geminiTextPrimary, fontSize = 12.sp)
+              }
+              TextButton(
+                onClick = onCancelDrawingSelection,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+              ) {
+                Text("Cancel", color = geminiTextMuted, fontSize = 12.sp)
+              }
             }
           }
         }
       }
 
-      // Easily accessible frosted-glass quick pills row: "Share screen with Live" & "Draw / Select Area"
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Surface(
-          onClick = onShareScreenWithLive,
-          shape = RoundedCornerShape(24.dp),
-          color = Color(0xFF141824).copy(alpha = 0.88f),
-          border =
-            BorderStroke(
-              width = 1.dp,
-              color =
-                if (isScreenShareActive) NeonCyan.copy(alpha = 0.75f)
-                else Color.White.copy(alpha = 0.16f),
-            ),
-          shadowElevation = 10.dp,
-          modifier = Modifier.testTag("assistant_share_screen_live_pill"),
+      // Video-style left-aligned pills row above composer (hidden during "Just a sec..." compact pill like 00:12)
+      if (!showCompactThinkingPill && !hasCardContent) {
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+          Surface(
+            onClick = onShareScreenWithLive,
+            shape = CircleShape,
+            color = geminiPillColor,
+            border =
+              BorderStroke(
+                width = 1.dp,
+                color =
+                  if (isScreenShareActive) geminiBlueAccent.copy(alpha = 0.72f)
+                  else geminiBorderColor,
+              ),
+            shadowElevation = 6.dp,
+            modifier = Modifier.testTag("assistant_share_screen_live_pill"),
           ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Outlined.ScreenShare,
-              contentDescription = null,
-              tint = if (isScreenShareActive) NeonCyan else Color.White.copy(alpha = 0.92f),
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text = if (isScreenShareActive) "Sharing screen with Live" else "Share screen with Live",
-              color = Color.White.copy(alpha = 0.94f),
-              fontSize = 13.5.sp,
-              fontWeight = FontWeight.Medium,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ScreenShare,
+                contentDescription = null,
+                tint = if (isScreenShareActive) geminiBlueAccent else geminiTextPrimary,
+                modifier = Modifier.size(17.dp),
+              )
+              Text(
+                text = if (isScreenShareActive) "Sharing screen with Live" else "Share screen with Live",
+                color = geminiTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
-        }
 
-        Surface(
-          onClick = onToggleDrawingMode,
-          shape = RoundedCornerShape(24.dp),
-          color =
-            if (isDrawingMode) ElectricBlue.copy(alpha = 0.30f)
-            else Color(0xFF141824).copy(alpha = 0.88f),
-          border =
-            BorderStroke(
-              width = 1.dp,
-              color =
-                if (isDrawingMode || confirmedSelectionBox != null) NeonCyan.copy(alpha = 0.80f)
-                else Color.White.copy(alpha = 0.16f),
-            ),
-          shadowElevation = 10.dp,
-          modifier = Modifier.testTag("assistant_draw_select_pill"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          Surface(
+            onClick = onToggleDeepSearch,
+            shape = CircleShape,
+            color = if (isDeepSearchEnabled) Color(0xFF004A77) else geminiPillColor,
+            border =
+              BorderStroke(
+                width = 1.dp,
+                color = if (isDeepSearchEnabled) geminiBlueAccent else geminiBorderColor,
+              ),
+            shadowElevation = 6.dp,
+            modifier = Modifier.testTag("assistant_deep_search_pill"),
           ) {
-            Icon(
-              imageVector = Icons.Outlined.Brush,
-              contentDescription = "Draw or select screen area",
-              tint = if (isDrawingMode || confirmedSelectionBox != null) NeonCyan else Color.White.copy(alpha = 0.92f),
-              modifier = Modifier.size(17.dp),
-            )
-            Text(
-              text = if (isDrawingMode) "Drawing..." else "Draw / Select",
-              color = Color.White.copy(alpha = 0.94f),
-              fontSize = 13.5.sp,
-              fontWeight = FontWeight.Medium,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.TravelExplore,
+                contentDescription = "Deep Search",
+                tint = if (isDeepSearchEnabled) Color(0xFFC2E7FF) else geminiTextPrimary,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = "Deep Search",
+                color = if (isDeepSearchEnabled) Color(0xFFC2E7FF) else geminiTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+              )
+            }
+          }
+
+          Surface(
+            onClick = onToggleDrawingMode,
+            shape = CircleShape,
+            color = if (isDrawingMode) Color(0xFF004A77) else geminiPillColor,
+            border =
+              BorderStroke(
+                width = 1.dp,
+                color =
+                  if (isDrawingMode || confirmedSelectionBox != null) geminiBlueAccent
+                  else geminiBorderColor,
+              ),
+            shadowElevation = 6.dp,
+            modifier = Modifier.testTag("assistant_draw_select_pill"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Brush,
+                contentDescription = "Draw or select screen area",
+                tint = if (isDrawingMode || confirmedSelectionBox != null) Color(0xFFC2E7FF) else geminiTextPrimary,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = if (isDrawingMode) "Drawing..." else "Draw / Select",
+                color = if (isDrawingMode || confirmedSelectionBox != null) Color(0xFFC2E7FF) else geminiTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+              )
+            }
           }
         }
       }
 
-      // Inline Chat Bar Voice Waveform + Start/Pause/Stop + Error Retry (compact, non-blocking)
+      // Inline Chat Bar Voice Waveform + Start/Pause/Stop + Error Retry
       AnimatedVisibility(
         visible =
           visualState == AssistantVisualState.STANDARD_ASSISTANT &&
@@ -969,89 +1255,304 @@ fun AssistantSessionOverlayUi(
         )
       }
 
-      // Cropped selection / picked image thumbnail preview strip attached to Chat Bar
-      if (pendingAttachments.isNotEmpty()) {
+      // Two-Row Matte Dark Gemini Composer Sheet (00:03, 00:09, 00:14) - hidden during compact "Just a sec..." spinner
+      if (!showCompactThinkingPill) {
         Surface(
-          shape = RoundedCornerShape(20.dp),
-          color = Color(0xFF101626).copy(alpha = 0.94f),
-          border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.55f)),
-          shadowElevation = 10.dp,
-          modifier = Modifier.fillMaxWidth().testTag("assistant_chat_bar_attachments"),
+          shape = RoundedCornerShape(28.dp),
+          color = geminiSheetColor,
+          border = BorderStroke(1.dp, geminiBorderColor),
+          shadowElevation = 14.dp,
+          modifier = Modifier.fillMaxWidth().testTag("assistant_bottom_chat_bar"),
         ) {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            pendingAttachments.forEach { att ->
-              Surface(
-                onClick = {
-                  enlargedPreviewItem = att
-                  onPreviewAttachment(att)
-                },
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF182238),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                modifier = Modifier.testTag("assistant_attachment_thumb_${att.id}"),
+            // Optional attached selection / photo / video thumbnails inside composer card (matches frame 00:09!)
+            if (pendingAttachments.isNotEmpty()) {
+              Row(
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("assistant_chat_bar_attachments"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Row(
-                  modifier = Modifier.padding(6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  val model: Any =
-                    att.filePath?.takeIf { it.isNotBlank() }?.let { java.io.File(it) } ?: att.uriString
-                  coil.compose.AsyncImage(
-                    model = model,
-                    contentDescription = att.label,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                pendingAttachments.forEach { att ->
+                  Box(
                     modifier =
                       Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0A0F1A)),
-                  )
-                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        .size(56.dp)
+                        .testTag("assistant_attachment_thumb_${att.id}"),
+                  ) {
+                    Surface(
+                      onClick = {
+                        enlargedPreviewItem = att
+                        onPreviewAttachment(att)
+                      },
+                      shape = RoundedCornerShape(12.dp),
+                      color = geminiPillColor,
+                      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                      modifier = Modifier.size(52.dp).align(Alignment.BottomStart),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        val model: Any =
+                          att.filePath?.takeIf { it.isNotBlank() }?.let { java.io.File(it) } ?: att.uriString
+                        coil.compose.AsyncImage(
+                          model = model,
+                          contentDescription = att.label,
+                          contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                          modifier = Modifier.fillMaxSize(),
+                        )
+                        if (att.isVideo) {
+                          Box(
+                            modifier =
+                              Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.35f)),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            Icon(
+                              imageVector = Icons.Outlined.PlayCircle,
+                              contentDescription = "Video attachment",
+                              tint = Color.White,
+                              modifier = Modifier.size(22.dp),
+                            )
+                          }
+                        }
+                      }
+                    }
+                    Surface(
+                      onClick = { onRemoveAttachment(att.uriString) },
+                      shape = CircleShape,
+                      color = Color(0xFF1E1F20),
+                      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                      modifier = Modifier.size(20.dp).align(Alignment.TopEnd).testTag("assistant_attachment_remove"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = Icons.Rounded.Close,
+                          contentDescription = "Remove attachment",
+                          tint = Color.White,
+                          modifier = Modifier.size(12.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+
+                if (pendingAttachments.any { it.isVideo }) {
+                  Surface(
+                    onClick = {
+                      if (!isGenerating) onSendQuery("Analyze this video frame by frame: summarize key events, visible details, and audio/actions.")
+                    },
+                    shape = CircleShape,
+                    color = Color(0xFF004A77),
+                    modifier = Modifier.testTag("assistant_analyze_video_chip"),
+                  ) {
                     Text(
-                      text = att.label,
-                      color = Color.White,
+                      text = "Analyze Video",
+                      color = Color(0xFFC2E7FF),
                       fontSize = 12.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      maxLines = 1,
-                    )
-                    Text(
-                      text = "Tap to preview",
-                      color = NeonCyan.copy(alpha = 0.9f),
-                      fontSize = 10.5.sp,
+                      fontWeight = FontWeight.Medium,
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                   }
-                  if (att.isFromScreenSelection) {
-                    IconButton(
-                      onClick = onReplaceAttachment,
-                      modifier = Modifier.size(32.dp).testTag("assistant_attachment_replace"),
+                }
+              }
+            }
+
+            // Row 1: Clean "Ask Gemini" input field
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+              contentAlignment = Alignment.CenterStart,
+            ) {
+              if (inputText.isEmpty()) {
+                Text(
+                  text =
+                    when {
+                      isDeepSearchEnabled -> "Deep Search with Gemini..."
+                      pendingAttachments.any { it.isVideo } -> "Ask Gemini about this video..."
+                      else -> "Ask Gemini"
+                    },
+                  color = geminiTextMuted,
+                  fontSize = 16.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              BasicTextField(
+                value = inputText,
+                onValueChange = onInputChanged,
+                textStyle = TextStyle(color = geminiTextPrimary, fontSize = 16.sp),
+                cursorBrush = SolidColor(geminiBlueAccent),
+                maxLines = 4,
+                keyboardOptions =
+                  KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Send,
+                  ),
+                keyboardActions =
+                  KeyboardActions(
+                    onSend = {
+                      val trimmed = inputText.trim()
+                      if ((trimmed.isNotEmpty() || pendingAttachments.isNotEmpty()) && !isGenerating) {
+                        onSendQuery(trimmed)
+                      }
+                    }
+                  ),
+                modifier = Modifier.fillMaxWidth().testTag("assistant_text_input"),
+              )
+            }
+
+            // Row 2: [+] & optional Deep Search chip on left | [Mic] & [Send ↑ / Gemini Live] on right
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                IconButton(
+                  onClick = { isPlusMenuOpen = !isPlusMenuOpen },
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("assistant_plus_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Tools & attachments",
+                    tint = geminiTextPrimary,
+                    modifier = Modifier.size(24.dp),
+                  )
+                }
+
+                if (isDeepSearchEnabled) {
+                  Surface(
+                    onClick = onToggleDeepSearch,
+                    shape = CircleShape,
+                    color = Color(0xFF004A77),
+                    modifier = Modifier.testTag("assistant_active_deep_search_badge"),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                       Icon(
-                        imageVector = Icons.Outlined.Brush,
-                        contentDescription = "Replace selected region",
-                        tint = NeonCyan,
-                        modifier = Modifier.size(16.dp),
+                        imageVector = Icons.Outlined.TravelExplore,
+                        contentDescription = null,
+                        tint = Color(0xFFC2E7FF),
+                        modifier = Modifier.size(14.dp),
+                      )
+                      Text(
+                        text = "Deep Search",
+                        color = Color(0xFFC2E7FF),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
                       )
                     }
                   }
-                  IconButton(
-                    onClick = { onRemoveAttachment(att.uriString) },
-                    modifier = Modifier.size(32.dp).testTag("assistant_attachment_remove"),
+                }
+              }
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                IconButton(
+                  onClick = onMicClick,
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("assistant_mic_button"),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(
+                          when {
+                            isLiveMuted -> WarmAmber.copy(alpha = 0.16f)
+                            isVoiceListening -> Color(0xFF004A77)
+                            else -> Color.Transparent
+                          }
+                        ),
+                    contentAlignment = Alignment.Center,
                   ) {
                     Icon(
-                      imageVector = Icons.Rounded.Close,
-                      contentDescription = "Remove attachment",
-                      tint = Color.White.copy(alpha = 0.85f),
-                      modifier = Modifier.size(16.dp),
+                      imageVector = if (isLiveMuted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+                      contentDescription = "Voice dictation",
+                      tint =
+                        when {
+                          isLiveMuted -> WarmAmber
+                          isVoiceListening -> Color(0xFFC2E7FF)
+                          else -> geminiTextPrimary
+                        },
+                      modifier = Modifier.size(21.dp),
                     )
+                  }
+                }
+
+                AnimatedContent(
+                  targetState =
+                    when {
+                      isGenerating -> 2
+                      inputText.isNotBlank() || pendingAttachments.isNotEmpty() -> 1
+                      else -> 0
+                    },
+                  label = "assistant_right_button",
+                ) { mode ->
+                  when (mode) {
+                    2 ->
+                      Surface(
+                        onClick = onStopGeneration,
+                        shape = CircleShape,
+                        color = Color(0xFF004A77),
+                        modifier = Modifier.size(42.dp).testTag("assistant_stop_button"),
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          Icon(
+                            imageVector = Icons.Rounded.Stop,
+                            contentDescription = "Stop",
+                            tint = Color(0xFFC2E7FF),
+                            modifier = Modifier.size(18.dp),
+                          )
+                        }
+                      }
+                    1 ->
+                      Surface(
+                        onClick = { onSendQuery(inputText.trim()) },
+                        shape = CircleShape,
+                        color = Color(0xFFA8C7FA),
+                        modifier = Modifier.size(42.dp).testTag("assistant_send_button"),
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Send",
+                            tint = Color(0xFF062E6F),
+                            modifier = Modifier.size(20.dp),
+                          )
+                        }
+                      }
+                    else ->
+                      Surface(
+                        onClick = onLiveButtonClick,
+                        shape = CircleShape,
+                        color =
+                          if (visualState == AssistantVisualState.LIVE_ASSISTANT) Color(0xFFA8C7FA)
+                          else Color(0xFF004A77),
+                        modifier = Modifier.size(42.dp).testTag("assistant_live_button"),
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          GeminiLiveWaveformIcon(
+                            tint =
+                              if (visualState == AssistantVisualState.LIVE_ASSISTANT) Color(0xFF062E6F)
+                              else Color(0xFFC2E7FF),
+                            size = 21.dp,
+                          )
+                        }
+                      }
                   }
                 }
               }
@@ -1059,149 +1560,9 @@ fun AssistantSessionOverlayUi(
           }
         }
       }
-
-      // Bottom Glassmorphic Chat Bar: '+' | "Ask Mousomi..." | Mic | Rainbow Live Waveform Button
-      Surface(
-        shape = RoundedCornerShape(32.dp),
-        color = Color(0xFF121622).copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-        shadowElevation = 14.dp,
-        modifier = Modifier.fillMaxWidth().testTag("assistant_bottom_chat_bar"),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          IconButton(
-            onClick = { isPlusMenuOpen = !isPlusMenuOpen },
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("assistant_plus_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Add,
-              contentDescription = "Tools & attachments",
-              tint = Color.White.copy(alpha = 0.90f),
-              modifier = Modifier.size(23.dp),
-            )
-          }
-
-          Box(
-            modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
-            contentAlignment = Alignment.CenterStart,
-          ) {
-            if (inputText.isEmpty()) {
-              Text(
-                text = "Ask Mousomi...",
-                color = Color.White.copy(alpha = 0.56f),
-                fontSize = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            BasicTextField(
-              value = inputText,
-              onValueChange = onInputChanged,
-              textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-              cursorBrush = SolidColor(NeonCyan),
-              maxLines = 3,
-              keyboardOptions =
-                KeyboardOptions(
-                  capitalization = KeyboardCapitalization.Sentences,
-                  imeAction = ImeAction.Send,
-                ),
-              keyboardActions =
-                KeyboardActions(
-                  onSend = {
-                    val trimmed = inputText.trim()
-                    if ((trimmed.isNotEmpty() || pendingAttachments.isNotEmpty()) && !isGenerating) {
-                      onSendQuery(trimmed)
-                    }
-                  }
-                ),
-              modifier = Modifier.fillMaxWidth().testTag("assistant_text_input"),
-            )
-          }
-
-          IconButton(
-            onClick = onMicClick,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("assistant_mic_button"),
-          ) {
-            Icon(
-              imageVector = if (isLiveMuted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
-              contentDescription = "Voice dictation",
-              tint =
-                when {
-                  isLiveMuted -> WarmAmber
-                  isVoiceListening -> NeonCyan
-                  else -> Color.White.copy(alpha = 0.88f)
-                },
-              modifier = Modifier.size(22.dp),
-            )
-          }
-
-          Spacer(modifier = Modifier.width(4.dp))
-
-          AnimatedContent(
-            targetState =
-              when {
-                isGenerating -> 2
-                inputText.isNotBlank() || pendingAttachments.isNotEmpty() -> 1
-                else -> 0
-              },
-            label = "assistant_right_button",
-          ) { mode ->
-            when (mode) {
-              2 ->
-                Surface(
-                  onClick = onStopGeneration,
-                  shape = CircleShape,
-                  color = Color(0xFFDC2626),
-                  modifier = Modifier.size(44.dp).testTag("assistant_stop_button"),
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                      imageVector = Icons.Rounded.Stop,
-                      contentDescription = "Stop",
-                      tint = Color.White,
-                      modifier = Modifier.size(20.dp),
-                    )
-                  }
-                }
-              1 ->
-                Surface(
-                  onClick = { onSendQuery(inputText.trim()) },
-                  shape = CircleShape,
-                  color = ElectricBlue,
-                  modifier = Modifier.size(44.dp).testTag("assistant_send_button"),
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Rounded.Send,
-                      contentDescription = "Send",
-                      tint = Color.White,
-                      modifier = Modifier.size(20.dp),
-                    )
-                  }
-                }
-              else ->
-                RainbowLiveWaveformDiscButton(
-                  onClick = onLiveButtonClick,
-                  size = 44.dp,
-                  isLiveActive = visualState == AssistantVisualState.LIVE_ASSISTANT,
-                  isMicActive = isVoiceListening && !isDictationPaused,
-                  voiceRmsNormalized = voiceRmsNormalized,
-                  contentDescriptionText =
-                    if (visualState == AssistantVisualState.LIVE_ASSISTANT) "Stop Live Voice"
-                    else "Start Live Voice",
-                  modifier = Modifier.testTag("assistant_live_button"),
-                )
-            }
-          }
-        }
-      }
     }
 
     // State 2 Overlay: Small Draggable Iridescent Smoke Orb + Organic Audio Waveform above it
-    // Suppressed during Drawing Mode and Collapsed Orb state so duplicate Orbs or drag conflicts never occur.
     if (visualState == AssistantVisualState.LIVE_ASSISTANT &&
       !effectiveDrawing &&
       surfaceState == AssistantSurfaceState.EXPANDED
@@ -1262,21 +1623,32 @@ private fun AssistantQuickToolChip(
   label: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  selected: Boolean = false,
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(14.dp),
-    color = Color(0xFF171E30),
-    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-    modifier = modifier,
+    shape = RoundedCornerShape(16.dp),
+    color = if (selected) Color(0xFF004A77) else Color(0xFF282A2C),
+    border = BorderStroke(1.dp, if (selected) Color(0xFFA8C7FA) else Color.White.copy(alpha = 0.12f)),
+    modifier = modifier.widthIn(min = 84.dp),
   ) {
     Column(
-      modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+      modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Icon(imageVector = icon, contentDescription = label, tint = NeonCyan, modifier = Modifier.size(18.dp))
-      Text(text = label, color = Color.White, fontSize = 11.5.sp, maxLines = 1)
+      Icon(
+        imageVector = icon,
+        contentDescription = label,
+        tint = if (selected) Color(0xFFC2E7FF) else Color(0xFFA8C7FA),
+        modifier = Modifier.size(18.dp),
+      )
+      Text(
+        text = label,
+        color = Color(0xFFE3E3E3),
+        fontSize = 11.5.sp,
+        maxLines = 1,
+      )
     }
   }
 }

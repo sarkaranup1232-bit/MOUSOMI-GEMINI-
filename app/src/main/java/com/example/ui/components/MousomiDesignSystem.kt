@@ -64,6 +64,7 @@ import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -92,6 +93,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -359,6 +362,10 @@ fun NeonChatComposer(
   onPauseVoiceDictation: () -> Unit = {},
   onStopVoiceDictation: () -> Unit = {},
   onRetryVoiceDictation: () -> Unit = {},
+  cleanGeminiHomeStyle: Boolean = false,
+  showModePillsStrip: Boolean = true,
+  showTalkLivePill: Boolean = true,
+  placeholderOverride: String? = null,
 ) {
   val colors = LocalMousomiColors.current
   val onBg = MaterialTheme.colorScheme.onBackground
@@ -527,13 +534,14 @@ fun NeonChatComposer(
       }
     }
 
-    // All 5 Operating Modes Pill Strip + Quick Create Image & Image Studio Chips (horizontally scrollable without clipping)
-    Row(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .horizontalScroll(rememberScrollState())
-          .padding(vertical = 4.dp),
+    // All 5 Operating Modes Pill Strip + Quick Create Image & Image Studio Chips (shown during active chat/non-normal modes or standalone)
+    if (showModePillsStrip) {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(vertical = 4.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -653,26 +661,56 @@ fun NeonChatComposer(
           )
         }
       }
-      Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+      }
     }
 
     val hasEditableVisualAttachment =
       pendingAttachments.any {
         it is AttachmentPreview.PickedPhotoUri || it is AttachmentPreview.SampleInlineArtwork
       }
-    if (hasEditableVisualAttachment && onEditImagesClick != null) {
+    val showTalkLiveChip = cleanGeminiHomeStyle && showTalkLivePill && !isGenerating && !showSendButton
+    if ((hasEditableVisualAttachment && onEditImagesClick != null) || showTalkLiveChip) {
       Box(
         modifier =
           Modifier
             .fillMaxWidth()
             .widthIn(max = 660.dp)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = 16.dp, vertical = 6.dp),
       ) {
-        FloatingEditImagesPill(
-          visible = true,
-          onClick = onEditImagesClick,
-        )
+        if (hasEditableVisualAttachment && onEditImagesClick != null) {
+          FloatingEditImagesPill(
+            visible = true,
+            onClick = onEditImagesClick,
+            modifier = Modifier.align(Alignment.CenterStart),
+          )
+        }
+        if (showTalkLiveChip) {
+          Surface(
+            onClick = onLiveClick,
+            shape = CircleShape,
+            color = if (colors.isDark) Color(0xFF1A294B) else Color(0xFFD3E3FD),
+            shadowElevation = if (colors.isDark) 4.dp else 1.dp,
+            modifier = Modifier.align(Alignment.CenterEnd).testTag("talk_live_pill"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+              GeminiLiveWaveformIcon(
+                tint = if (colors.isDark) NeonCyan else Color(0xFF0B57D0),
+                size = 18.dp,
+              )
+              Text(
+                text = stringResource(R.string.talk_live_label),
+                color = if (colors.isDark) Color.White else Color(0xFF0B57D0),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+              )
+            }
+          }
+        }
       }
     }
 
@@ -694,72 +732,87 @@ fun NeonChatComposer(
     val shaderMatrix = remember { Matrix() }
     val rectF = remember { RectF() }
 
+    val useCleanCapsuleFrame = cleanGeminiHomeStyle && !isVibrantExecutionActive
+    val effectiveGlowBleedDp = if (useCleanCapsuleFrame) 0.dp else glowBleedDp
+    val effectiveBorderDp = if (useCleanCapsuleFrame) 1.dp else borderStrokeDp
+
     Box(
       modifier =
         Modifier
           .fillMaxWidth()
           .widthIn(max = 660.dp)
-          .padding(horizontal = 10.dp)
+          .padding(horizontal = if (useCleanCapsuleFrame) 14.dp else 10.dp)
           .testTag("neon_chat_composer"),
     ) {
-      // Aspect-corrected continuous vivid neon border + soft unclipped glow around all 4 rounded corners
-      Canvas(modifier = Modifier.matchParentSize()) {
-        val w = size.width
-        val h = size.height
-        if (w <= 8f || h <= 8f) return@Canvas
+      if (!useCleanCapsuleFrame) {
+        // Aspect-corrected continuous vivid neon border + soft unclipped glow around all 4 rounded corners
+        Canvas(modifier = Modifier.matchParentSize()) {
+          val w = size.width
+          val h = size.height
+          if (w <= 8f || h <= 8f) return@Canvas
 
-        val glowBleedPx = glowBleedDp.toPx()
-        val strokePx = borderStrokeDp.toPx()
-        val halfStroke = strokePx / 2f
-        val strokeInset = glowBleedPx + halfStroke
-        if (w <= strokeInset * 2f + 4f || h <= strokeInset * 2f + 4f) return@Canvas
+          val glowBleedPx = glowBleedDp.toPx()
+          val strokePx = borderStrokeDp.toPx()
+          val halfStroke = strokePx / 2f
+          val strokeInset = glowBleedPx + halfStroke
+          if (w <= strokeInset * 2f + 4f || h <= strokeInset * 2f + 4f) return@Canvas
 
-        val cx = w / 2f
-        val cy = h / 2f
-        val outerCornerPx = outerCorner.toPx()
-        val angle = if (reducedMotion) 28f else rotationDeg
+          val cx = w / 2f
+          val cy = h / 2f
+          val outerCornerPx = outerCorner.toPx()
+          val angle = if (reducedMotion) 28f else rotationDeg
 
-        val drawW = (w - glowBleedPx * 2f).coerceAtLeast(4f)
-        val drawH = (h - glowBleedPx * 2f).coerceAtLeast(4f)
+          val drawW = (w - glowBleedPx * 2f).coerceAtLeast(4f)
+          val drawH = (h - glowBleedPx * 2f).coerceAtLeast(4f)
 
-        val shader = SweepGradient(0f, 0f, borderIntColors, null)
-        shaderMatrix.reset()
-        shaderMatrix.setRotate(angle)
-        shaderMatrix.postScale(drawW / 2f, drawH / 2f)
-        shaderMatrix.postTranslate(cx, cy)
-        shader.setLocalMatrix(shaderMatrix)
-        paint.shader = shader
+          val shader = SweepGradient(0f, 0f, borderIntColors, null)
+          shaderMatrix.reset()
+          shaderMatrix.setRotate(angle)
+          shaderMatrix.postScale(drawW / 2f, drawH / 2f)
+          shaderMatrix.postTranslate(cx, cy)
+          shader.setLocalMatrix(shaderMatrix)
+          paint.shader = shader
 
-        rectF.set(strokeInset, strokeInset, w - strokeInset, h - strokeInset)
-        val maxRadius = minOf(rectF.width(), rectF.height()) * 0.5f
-        val haloCorner = (outerCornerPx - halfStroke).coerceIn(8f, maxRadius)
+          rectF.set(strokeInset, strokeInset, w - strokeInset, h - strokeInset)
+          val maxRadius = minOf(rectF.width(), rectF.height()) * 0.5f
+          val haloCorner = (outerCornerPx - halfStroke).coerceIn(8f, maxRadius)
 
-        drawIntoCanvas { canvas ->
-          val nc = canvas.nativeCanvas
+          drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
 
-          // Layer 1: Smooth outer neon bloom across IDLE, FOCUSED, and active states
-          paint.strokeWidth = strokePx * (if (isVibrantExecutionActive) 2.5f else 2.0f)
-          paint.alpha =
-            (animatedGlowAlpha * (if (isVibrantExecutionActive) 0.45f else 0.34f) * 255f)
-              .toInt()
-              .coerceIn(14, 255)
-          paint.maskFilter = BlurMaskFilter(glowBleedPx * 0.92f, BlurMaskFilter.Blur.NORMAL)
-          nc.drawRoundRect(rectF, haloCorner, haloCorner, paint)
+            // Layer 1: Smooth outer neon bloom across IDLE, FOCUSED, and active states
+            paint.strokeWidth = strokePx * (if (isVibrantExecutionActive) 2.5f else 2.0f)
+            paint.alpha =
+              (animatedGlowAlpha * (if (isVibrantExecutionActive) 0.45f else 0.34f) * 255f)
+                .toInt()
+                .coerceIn(14, 255)
+            paint.maskFilter = BlurMaskFilter(glowBleedPx * 0.92f, BlurMaskFilter.Blur.NORMAL)
+            nc.drawRoundRect(rectF, haloCorner, haloCorner, paint)
 
-          // Layer 2: Crisp luminous concentric border aligned cleanly to all 4 rounded corners
-          paint.strokeWidth = strokePx
-          paint.alpha = (animatedGlowAlpha * 255f).toInt().coerceIn(64, 255)
-          paint.maskFilter = null
-          nc.drawRoundRect(rectF, haloCorner, haloCorner, paint)
+            // Layer 2: Crisp luminous concentric border aligned cleanly to all 4 rounded corners
+            paint.strokeWidth = strokePx
+            paint.alpha = (animatedGlowAlpha * 255f).toInt().coerceIn(64, 255)
+            paint.maskFilter = null
+            nc.drawRoundRect(rectF, haloCorner, haloCorner, paint)
+          }
         }
       }
 
       Surface(
-        shape = RoundedCornerShape(innerCorner),
+        shape = RoundedCornerShape(if (useCleanCapsuleFrame) 32.dp else innerCorner),
         color =
-          if (colors.isDark) Color(0xF20D111D)
-          else colors.inputPillContainer.copy(alpha = 0.98f),
-        modifier = Modifier.fillMaxWidth().padding(glowBleedDp + borderStrokeDp),
+          when {
+            useCleanCapsuleFrame && colors.isDark -> Color(0xFF171C26)
+            useCleanCapsuleFrame -> Color.White
+            colors.isDark -> Color(0xF20D111D)
+            else -> colors.inputPillContainer.copy(alpha = 0.98f)
+          },
+        border =
+          if (useCleanCapsuleFrame) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.9f))
+          } else null,
+        shadowElevation = if (useCleanCapsuleFrame && !colors.isDark) 2.dp else 0.dp,
+        modifier = Modifier.fillMaxWidth().padding(effectiveGlowBleedDp + effectiveBorderDp),
       ) {
         Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
           if (isInlineDictationActive || !inlineDictationError.isNullOrBlank()) {
@@ -797,12 +850,21 @@ fun NeonChatComposer(
               modifier = Modifier.minimumInteractiveComponentSize().testTag("attachment_button"),
             ) {
               Box(contentAlignment = Alignment.Center) {
-                GeminiFourPointSparkle(
-                  size = 21.dp,
-                  animated =
-                    effectiveState == NeonComposerState.AI_THINKING ||
-                      effectiveState == NeonComposerState.IMAGE_GENERATING,
-                )
+                if (cleanGeminiHomeStyle) {
+                  Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.cd_add_attachment),
+                    tint = onBg,
+                    modifier = Modifier.size(26.dp),
+                  )
+                } else {
+                  GeminiFourPointSparkle(
+                    size = 21.dp,
+                    animated =
+                      effectiveState == NeonComposerState.AI_THINKING ||
+                        effectiveState == NeonComposerState.IMAGE_GENERATING,
+                  )
+                }
               }
             }
 
@@ -821,11 +883,12 @@ fun NeonChatComposer(
                       operatingMode == OperatingMode.GOOGLE_AI_SEARCH -> stringResource(R.string.input_placeholder_search)
                       operatingMode == OperatingMode.LATEST_NEWS -> stringResource(R.string.input_placeholder_latest_news)
                       operatingMode == OperatingMode.DEEP_RESEARCH -> stringResource(R.string.input_placeholder_research)
+                      !placeholderOverride.isNullOrBlank() -> placeholderOverride
                       else -> stringResource(R.string.input_placeholder_chat)
                     },
                   color = colors.mutedText,
                   style = MaterialTheme.typography.bodyLarge,
-                  fontSize = 16.sp,
+                  fontSize = if (cleanGeminiHomeStyle) 17.sp else 16.sp,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -919,15 +982,36 @@ fun NeonChatComposer(
                   }
                 }
                 else ->
-                  RainbowLiveWaveformDiscButton(
-                    onClick = onLiveClick,
-                    size = 44.dp,
-                    isLiveActive = false,
-                    isMicActive = isVoiceListening && !isInlineDictationPaused,
-                    voiceRmsNormalized = voiceRmsNormalized,
-                    contentDescriptionText = stringResource(R.string.cd_gemini_live),
-                    modifier = Modifier.testTag("gemini_live_button"),
-                  )
+                  if (cleanGeminiHomeStyle) {
+                    val liveCd = stringResource(R.string.cd_gemini_live)
+                    Surface(
+                      onClick = onLiveClick,
+                      shape = CircleShape,
+                      color = if (colors.isDark) Color(0xFF1D3566) else Color(0xFFD3E3FD),
+                      modifier =
+                        Modifier
+                          .size(44.dp)
+                          .semantics { contentDescription = liveCd }
+                          .testTag("gemini_live_button"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        GeminiLiveWaveformIcon(
+                          tint = if (colors.isDark) Color.White else Color(0xFF041E49),
+                          size = 22.dp,
+                        )
+                      }
+                    }
+                  } else {
+                    RainbowLiveWaveformDiscButton(
+                      onClick = onLiveClick,
+                      size = 44.dp,
+                      isLiveActive = false,
+                      isMicActive = isVoiceListening && !isInlineDictationPaused,
+                      voiceRmsNormalized = voiceRmsNormalized,
+                      contentDescriptionText = stringResource(R.string.cd_gemini_live),
+                      modifier = Modifier.testTag("gemini_live_button"),
+                    )
+                  }
               }
             }
           }

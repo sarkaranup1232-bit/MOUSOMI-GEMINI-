@@ -94,10 +94,14 @@ import com.example.domain.model.AiResponseState
 import com.example.domain.model.EdgeLightConfig
 import com.example.domain.model.EdgeLightIntensity
 import com.example.domain.model.EdgeLightPreset
+import com.example.domain.model.MediaAttachmentKind
 import com.example.domain.model.NormBoundingBox
 import com.example.domain.model.NormPoint
+import com.example.domain.model.OperatingMode
 import com.example.domain.model.OrbQuickAction
+import com.example.domain.model.PendingMediaItem
 import com.example.domain.model.ScreenShareStatus
+import com.example.domain.model.SearchResultItem
 import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.orchestrator.AiOrchestrator
 import com.example.domain.orchestrator.OrchestrationEvent
@@ -373,6 +377,8 @@ class MousomiAssistantSession(
   private var snappedDrawingResultState by mutableStateOf<SelectionGeometryResult?>(null)
   private var confirmedSelectionBoxState by mutableStateOf<NormBoundingBox?>(null)
   private var pendingAttachmentsState by mutableStateOf<List<FloatingAttachmentItem>>(emptyList())
+  private var isDeepSearchEnabledState by mutableStateOf(false)
+  private var responseSourcesState by mutableStateOf<List<SearchResultItem>>(emptyList())
   private var isOrbDraggingState by mutableStateOf(false)
   private val orbTouchableRect = AndroidRect()
   private val orbCloseTouchableRect = AndroidRect()
@@ -548,6 +554,13 @@ class MousomiAssistantSession(
             onOpenScreenSelection = { enterInlineDrawingMode() },
             onOpenDrawingStudio = { enterInlineDrawingMode() },
             onOpenPhotoPicker = { launchPhotoPickerFromSession() },
+            onOpenVideoPicker = { launchVideoPickerFromSession() },
+            isDeepSearchEnabled = isDeepSearchEnabledState,
+            onToggleDeepSearch = { isDeepSearchEnabledState = !isDeepSearchEnabledState },
+            onEditSelectionImage = {
+              inputTextState = "Edit this image: "
+            },
+            responseSources = responseSourcesState,
             onCloseSession = { explicitCloseSession() },
             isGenerating = isGeneratingState,
             isVoiceListening = voiceState is VoiceState.Listening ||
@@ -1196,6 +1209,7 @@ class MousomiAssistantSession(
       }
 
       pendingAttachmentsState = emptyList()
+      responseSourcesState = emptyList()
       isGeneratingState = true
       responsePhaseState = AiResponseState.Thinking()
       assistantResponseState = ""
@@ -1208,8 +1222,27 @@ class MousomiAssistantSession(
             memoryEnabled = settings.privacyPerformanceConfig.memoryEnabled,
           )
         } else null
+      val lowerPrompt = prompt.lowercase()
+      val isDeepSearchQuery =
+        isDeepSearchEnabledState ||
+          "deep search" in lowerPrompt ||
+          "deputy search" in lowerPrompt ||
+          "deep research" in lowerPrompt
       val forceImgGen = com.example.core.device.MediaFileService.extractImageGenerationPrompt(prompt) != null
-      val attachmentPreviews = currentPending.map { AttachmentPreview.PickedPhotoUri(it.uriString) }
+      val videoAttachments = currentPending.filter { it.isVideo || it.mimeType.startsWith("video/", ignoreCase = true) }
+      val imageAttachments = currentPending.filterNot { it.isVideo || it.mimeType.startsWith("video/", ignoreCase = true) }
+      val videoMediaItems =
+        videoAttachments.map { att ->
+          PendingMediaItem(
+            id = att.id,
+            uriString = att.filePath?.let { File(it).toURI().toString() } ?: att.uriString,
+            displayName = att.label,
+            mimeType = att.mimeType.ifBlank { "video/mp4" },
+            byteSize = att.filePath?.let { File(it).length() } ?: 0L,
+            kind = MediaAttachmentKind.VIDEO,
+          )
+        }
+      val attachmentPreviews = imageAttachments.map { AttachmentPreview.PickedPhotoUri(it.uriString) }
       val preparedQuery =
         if (attachmentPreviews.isNotEmpty()) {
           ep.visualQueryProcessor().prepareQuery(prompt, attachmentPreviews)
@@ -1220,6 +1253,7 @@ class MousomiAssistantSession(
       val shareStatus = ep.screenShareSessionManager().status.value
       val shouldAttachScreen =
         payloads.isEmpty() &&
+          videoMediaItems.isEmpty() &&
           (forceIncludeScreenFrame ||
             (shareStatus != ScreenShareStatus.STOPPED && shareStatus != ScreenShareStatus.REQUESTING_CONSENT))
       if (shouldAttachScreen) {
@@ -1234,7 +1268,14 @@ class MousomiAssistantSession(
           payloads.add(screenPayload.payload)
         }
       }
-      val effectivePrompt = preparedQuery?.modelPrompt ?: prompt
+      val effectivePrompt =
+        when {
+          !preparedQuery?.modelPrompt.isNullOrBlank() -> preparedQuery!!.modelPrompt
+          prompt.isNotBlank() -> prompt
+          videoMediaItems.isNotEmpty() ->
+            "Analyze this video frame by frame: summarize what happens, visible text or objects, and key actions."
+          else -> prompt
+        }
       val req =
         OrchestrationRequest(
           conversationId = "assistant_session",
@@ -1242,6 +1283,9 @@ class MousomiAssistantSession(
           historyMessages = emptyList(),
           currentTurnImages = payloads,
           requestedModelId = VerifiedModelCatalog.MOUSOMI_AUTO_SLOT_ID,
+          operatingMode = if (isDeepSearchQuery) OperatingMode.DEEP_RESEARCH else OperatingMode.NORMAL_CHAT,
+          pendingMediaItems = videoMediaItems,
+          deepResearchRequested = isDeepSearchQuery,
           imageGenerationRequested = forceImgGen,
         )
       ep.aiOrchestrator().processMessage(req).collectLatest { event ->
@@ -1288,6 +1332,10 @@ class MousomiAssistantSession(
           is OrchestrationEvent.BlocksUpdated -> {
             val text = event.blocks.filterIsInstance<ResponseBlock.MarkdownText>().joinToString("\n") { it.content }
             if (text.isNotBlank()) assistantResponseState = text
+            val sources = event.blocks.filterIsInstance<ResponseBlock.SourceCitations>().flatMap { it.sources }
+            if (sources.isNotEmpty()) {
+              responseSourcesState = sources
+            }
           }
           else -> Unit
         }
@@ -1498,6 +1546,15 @@ class MousomiAssistantSession(
   private fun launchPhotoPickerFromSession() {
     if (Settings.canDrawOverlays(context)) {
       context.startActivity(OverlayMediaPickerActivity.buildIntent(context))
+      finish()
+    } else {
+      openMainAppFromSession(null)
+    }
+  }
+
+  private fun launchVideoPickerFromSession() {
+    if (Settings.canDrawOverlays(context)) {
+      context.startActivity(OverlayMediaPickerActivity.buildVideoIntent(context))
       finish()
     } else {
       openMainAppFromSession(null)

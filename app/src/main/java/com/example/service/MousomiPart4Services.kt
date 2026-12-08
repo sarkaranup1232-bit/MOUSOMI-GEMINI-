@@ -99,6 +99,8 @@ import com.example.core.assistant.AssistantSurfaceState
 import com.example.core.assistant.EdgeActivationEdge
 import com.example.core.display.DisplayGeometry
 import com.example.core.display.DisplayGeometryManager
+import com.example.core.accessibility.AccessibilityAgentController
+import com.example.core.accessibility.AccessibilityGlobalAction
 import com.example.core.edge.BorderLightController
 import com.example.core.edge.EdgeLightStateMapper
 import com.example.core.notifications.NotificationIntelligenceEngine
@@ -144,11 +146,15 @@ import com.example.core.voice.VoiceState
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.DomainMessage
 import com.example.domain.model.EdgeLightConfig
+import com.example.domain.model.MediaAttachmentKind
 import com.example.domain.model.NormBoundingBox
 import com.example.domain.model.NormPoint
+import com.example.domain.model.OperatingMode
 import com.example.domain.model.OrbPopupAction
 import com.example.domain.model.OrbQuickAction
 import com.example.domain.model.OrbVisualMode
+import com.example.domain.model.PendingMediaItem
+import com.example.domain.model.ResponseBlock
 import com.example.domain.model.ScreenShareStatus
 import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.orchestrator.AiOrchestrator
@@ -161,6 +167,7 @@ import com.example.ui.components.FloatingControlBar
 import com.example.ui.components.FloatingLivePopupCard
 import com.example.ui.components.FloatingOrbitPopup
 import com.example.ui.components.FloatingProfileQuickMenu
+import com.example.ui.components.FloatingWindowAlertAgentCard
 import com.example.ui.components.OrbitDismissScrim
 import com.example.ui.components.OrbitalSmokeOrb
 import com.example.ui.components.SelectionHighlightRenderer
@@ -966,6 +973,8 @@ open class MousomiOverlayService : Service() {
   @Inject lateinit var agentTaskPlanner: AgentTaskPlanner
   @Inject lateinit var agentOrchestrator: AgentOrchestrator
   @Inject lateinit var timerManager: TimerManager
+  @Inject lateinit var notificationEngine: NotificationIntelligenceEngine
+  @Inject lateinit var accessibilityController: AccessibilityAgentController
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var windowManager: WindowManager? = null
@@ -977,6 +986,9 @@ open class MousomiOverlayService : Service() {
   private var floatingLiveContainer: DraggableOverlayFrameLayout? = null
   private var floatingLiveParams: WindowManager.LayoutParams? = null
   private var floatingLiveLifecycle: OverlayLifecycleOwner? = null
+  private var floatingAlertContainer: DraggableOverlayFrameLayout? = null
+  private var floatingAlertParams: WindowManager.LayoutParams? = null
+  private var floatingAlertLifecycle: OverlayLifecycleOwner? = null
   private var drawingSelectionView: ComposeView? = null
   private var drawingSelectionLifecycle: OverlayLifecycleOwner? = null
   private var profileMenuView: ComposeView? = null
@@ -997,6 +1009,9 @@ open class MousomiOverlayService : Service() {
   private val isOverlayPaused = MutableStateFlow(false)
   private val isOverlayMuted = MutableStateFlow(false)
   private val isFloatingLivePopupMode = MutableStateFlow(false)
+  private val isFloatingAlertOpen = MutableStateFlow(false)
+  private val activeFloatingAlertId = MutableStateFlow<String?>(null)
+  private val floatingAgentStatusBanner = MutableStateFlow<String?>(null)
   private val overlayConfirmedSelectionBox = MutableStateFlow<NormBoundingBox?>(null)
   private val isHoveringDismissTarget = MutableStateFlow(false)
   private val overlayResponseState = MutableStateFlow<AiResponseState>(AiResponseState.Idle)
@@ -1014,6 +1029,8 @@ open class MousomiOverlayService : Service() {
   private var isPowerReceiverRegistered = false
   private var livePopupXFraction = 0.08f
   private var livePopupYFraction = 0.14f
+  private var floatingAlertXFraction = 0.08f
+  private var floatingAlertYFraction = 0.08f
 
   private val powerStateReceiver =
     object : BroadcastReceiver() {
@@ -1165,6 +1182,32 @@ open class MousomiOverlayService : Service() {
         showAssistantPanel(autoStartVoice = autoVoice)
         return START_STICKY
       }
+      ACTION_SHOW_FLOATING_ALERT -> {
+        val alertId = intent.getStringExtra(EXTRA_ALERT_RECORD_ID)
+        if (!alertId.isNullOrBlank()) {
+          activeFloatingAlertId.value = alertId
+        }
+        isOverlayPaused.value = false
+        startForegroundOverlayNotification()
+        attachEdgeLightWindow()
+        attachFloatingAlertWindow()
+        return START_STICKY
+      }
+      ACTION_DISMISS_FLOATING_ALERT -> {
+        detachFloatingAlertWindow()
+        val keepRunning =
+          sessionStateManager.isSessionActive.value ||
+            controlBarContainer != null ||
+            orbView != null ||
+            assistantPanelContainer != null ||
+            isFloatingLivePopupMode.value
+        if (!keepRunning) {
+          detachEdgeLightWindow()
+          stopForeground(STOP_FOREGROUND_REMOVE)
+          stopSelf()
+        }
+        return START_STICKY
+      }
       ACTION_SYNC_BORDER_LIGHT -> {
         scope.launch {
           val cfg = settingsRepository.getSettingsSnapshot().edgeLightConfig
@@ -1178,7 +1221,8 @@ open class MousomiOverlayService : Service() {
                 controlBarContainer != null ||
                 orbView != null ||
                 assistantPanelContainer != null ||
-                isFloatingLivePopupMode.value
+                isFloatingLivePopupMode.value ||
+                floatingAlertContainer != null
             if (!keepRunning) {
               detachEdgeLightWindow()
               stopForeground(STOP_FOREGROUND_REMOVE)
@@ -1364,13 +1408,25 @@ open class MousomiOverlayService : Service() {
             ).coerceIn(0f, 1f)
 
           val floatingLiveActive by isFloatingLivePopupMode.collectAsState()
+          val floatingAlertOpen by isFloatingAlertOpen.collectAsState()
+          val accState by accessibilityController.state.collectAsState()
+          val hasOverlayUiVisible =
+            floatingLiveActive ||
+              floatingAlertOpen ||
+              assistantPanelContainer != null ||
+              controlBarContainer != null ||
+              drawingSelectionView != null
           val baseCfg = settings?.edgeLightConfig ?: EdgeLightConfig()
           val effectiveConfig =
             baseCfg.copy(
               enabled = screenOn && !paused && baseCfg.enabled,
-              systemOverlayEnabled = baseCfg.systemOverlayEnabled || (floatingLiveActive && baseCfg.assistantEdgeGlowEnabled),
+              systemOverlayEnabled =
+                baseCfg.systemOverlayEnabled ||
+                  floatingAlertOpen ||
+                  accState.isWorkflowRunning ||
+                  (floatingLiveActive && baseCfg.assistantEdgeGlowEnabled),
               reducedMotion = baseCfg.reducedMotion || !screenOn,
-              scheduleEnabled = if (floatingLiveActive) false else baseCfg.scheduleEnabled,
+              scheduleEnabled = if (floatingLiveActive || floatingAlertOpen) false else baseCfg.scheduleEnabled,
             )
           val edgeParams =
             EdgeLightStateMapper.resolve(
@@ -1379,13 +1435,16 @@ open class MousomiOverlayService : Service() {
               voiceState = voiceState,
               voiceRmsNormalized = effectiveRms,
               screenShareStatus = screenShareStatus,
-              notificationAlertActive = false,
+              notificationAlertActive = floatingAlertOpen,
               isSystemPowerSave = sysPowerSave,
               currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
               forcePreview = false,
               assistantSessionPhase = effectivePhase,
               edgeActivationSignal = activationSignal,
               isOverlayHost = true,
+              allowIdleAmbient = false,
+              isNavigationActive = accState.isWorkflowRunning || hasOverlayUiVisible,
+              floatingAlertActive = floatingAlertOpen,
             )
           val radii4 =
             latestGeo?.let {
@@ -2042,6 +2101,7 @@ open class MousomiOverlayService : Service() {
     overlayConfirmedSelectionBox.value = null
     hideDismissTargetOverlay()
     detachFloatingLivePopupWindow()
+    detachFloatingAlertWindow()
     detachOverlayDrawingSelectionWindow()
     overlayQueryJob?.cancel()
     overlayVoiceCollectorJob?.cancel()
@@ -2341,6 +2401,17 @@ open class MousomiOverlayService : Service() {
               onShareScreenWithLive = {
                 toggleOverlayScreenShare()
               },
+              isDeepSearchEnabled = overlayUi.isDeepSearchEnabled,
+              onToggleDeepSearch = { floatingSessionStore.toggleDeepSearch() },
+              onAttachVideo = {
+                startActivity(OverlayMediaPickerActivity.buildVideoIntent(this@MousomiOverlayService))
+              },
+              onStopGeneration = {
+                overlayQueryJob?.cancel()
+                overlayQueryJob = null
+                overlayResponseState.value = AiResponseState.Cancelled
+              },
+              sources = overlayUi.latestSources,
               onTogglePause = { toggleOverlayPause() },
               onEndLive = { endLiveAssistantSession(stopServiceCompletely = false) },
               onClearHistory = { floatingSessionStore.clearConversationHistory() },
@@ -2695,6 +2766,206 @@ open class MousomiOverlayService : Service() {
     floatingLiveParams = null
     floatingLiveLifecycle?.onDestroy()
     floatingLiveLifecycle = null
+  }
+
+  private fun attachFloatingAlertWindow() {
+    if (floatingAlertContainer != null) {
+      isFloatingAlertOpen.value = true
+      return
+    }
+    val wm = (windowManager ?: getSystemService(Context.WINDOW_SERVICE) as? WindowManager) ?: return
+    windowManager = wm
+    val geo = displayGeometryManager.measure(this)
+    currentGeometryState.value = geo
+
+    val cardWidthPx = (324f * geo.density).roundToInt().coerceAtMost(geo.usableWidthPx - (20f * geo.density).roundToInt())
+    val approxCardHeightPx = (290f * geo.density).roundToInt()
+    val maxX = (geo.screenWidthPx - geo.safeRightPx - cardWidthPx).coerceAtLeast(geo.safeLeftPx + 8)
+    val maxY = (geo.screenHeightPx - geo.safeBottomWithoutImePx - approxCardHeightPx).coerceAtLeast(geo.safeTopPx + 12)
+    val startX = (geo.safeLeftPx + floatingAlertXFraction * (maxX - geo.safeLeftPx)).roundToInt().coerceIn(geo.safeLeftPx, maxX)
+    val startY = (geo.safeTopPx + floatingAlertYFraction * (maxY - geo.safeTopPx)).roundToInt().coerceIn(geo.safeTopPx + 8, maxY)
+
+    val params =
+      WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        overlayLayoutType(),
+        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+      ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = startX
+        y = startY
+        softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+      }
+    floatingAlertParams = params
+
+    val owner = OverlayLifecycleOwner().also { it.onCreate() }
+    floatingAlertLifecycle = owner
+
+    lateinit var containerRef: DraggableOverlayFrameLayout
+    val container =
+      DraggableOverlayFrameLayout(
+        context = this,
+        onDragMove = { dx, dy ->
+          val curGeo = displayGeometryManager.measure(this, containerRef)
+          val w = containerRef.width.takeIf { it > 32 } ?: cardWidthPx
+          val h = containerRef.height.takeIf { it > 32 } ?: approxCardHeightPx
+          val xLimit = (curGeo.screenWidthPx - curGeo.safeRightPx - w).coerceAtLeast(curGeo.safeLeftPx + 8)
+          val yLimit = (curGeo.screenHeightPx - curGeo.safeBottomWithoutImePx - h).coerceAtLeast(curGeo.safeTopPx + 16)
+          params.x = (params.x + dx).coerceIn(curGeo.safeLeftPx, xLimit)
+          params.y = (params.y + dy).coerceIn(curGeo.safeTopPx + 8, yLimit)
+          runCatching { wm.updateViewLayout(containerRef, params) }
+        },
+        onDragEnd = {
+          val curGeo = displayGeometryManager.measure(this, containerRef)
+          val w = containerRef.width.takeIf { it > 32 } ?: cardWidthPx
+          val h = containerRef.height.takeIf { it > 32 } ?: approxCardHeightPx
+          val spanX = (curGeo.screenWidthPx - curGeo.safeRightPx - w - curGeo.safeLeftPx).coerceAtLeast(1)
+          val spanY = (curGeo.screenHeightPx - curGeo.safeBottomWithoutImePx - h - curGeo.safeTopPx).coerceAtLeast(1)
+          floatingAlertXFraction = ((params.x - curGeo.safeLeftPx).toFloat() / spanX).coerceIn(0f, 1f)
+          floatingAlertYFraction = ((params.y - curGeo.safeTopPx).toFloat() / spanY).coerceIn(0f, 1f)
+        },
+      )
+    containerRef = container
+
+    val composeView =
+      ComposeView(this).apply {
+        setViewTreeLifecycleOwner(owner)
+        setViewTreeSavedStateRegistryOwner(owner)
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        setContent {
+          val summaries by notificationEngine.summaries.collectAsState()
+          val selectedAlertId by activeFloatingAlertId.collectAsState()
+          val accState by accessibilityController.state.collectAsState()
+          val statusMsg by floatingAgentStatusBanner.collectAsState()
+          val paused by isOverlayPaused.collectAsState()
+          val activeAlert =
+            summaries.firstOrNull { it.id == selectedAlertId } ?: summaries.firstOrNull()
+
+          MousomiTheme {
+            FloatingWindowAlertAgentCard(
+              activeAlert = activeAlert,
+              recentAlertsCount = summaries.size,
+              accessibilityState = accState,
+              agentStatusMessage = statusMsg,
+              isPaused = paused,
+              onReadAlertAloud = { record ->
+                scope.launch {
+                  val prefs = settingsRepository.getSettingsSnapshot().voicePreferences
+                  val text = "${record.appLabel} from ${record.title}: ${record.summary}"
+                  voiceController.speakResponse("floating_alert_${record.id}", text, prefs)
+                }
+              },
+              onAskAgentAboutAlert = { record ->
+                val prompt = "Summarize this ${record.appLabel} alert from ${record.title} and suggest next action: ${record.summary}"
+                showAssistantPanel(autoStartVoice = false)
+                submitOverlayPrompt(prompt)
+              },
+              onDismissAlertItem = { id ->
+                notificationEngine.dismissSummary(id)
+                if (activeFloatingAlertId.value == id) {
+                  activeFloatingAlertId.value = null
+                }
+              },
+              onRunAgentCommand = { cmd ->
+                handleFloatingAlertAgentCommand(cmd)
+              },
+              onTogglePause = {
+                val nextPaused = !isOverlayPaused.value
+                isOverlayPaused.value = nextPaused
+                sessionStateManager.onPausedChanged(nextPaused)
+                if (nextPaused) {
+                  accessibilityController.stopAllAutomation("Live Agent paused by user.")
+                  voiceController.stopSpeaking()
+                }
+              },
+              onEmergencyStop = {
+                emergencyStopController.triggerEmergencyStop("Emergency Stop triggered from Floating Alert Agent.")
+                accessibilityController.stopAllAutomation("Emergency Stop stopped agent navigation.")
+                endLiveAssistantSession(stopServiceCompletely = true)
+              },
+              onDismissWindow = {
+                detachFloatingAlertWindow()
+              },
+              onKeyboardInputFocusChanged = { needsFocus ->
+                val curWm = windowManager ?: return@FloatingWindowAlertAgentCard
+                if (needsFocus) {
+                  params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                } else {
+                  params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                }
+                runCatching { curWm.updateViewLayout(containerRef, params) }
+              },
+            )
+          }
+        }
+      }
+
+    container.setViewTreeLifecycleOwner(owner)
+    container.setViewTreeSavedStateRegistryOwner(owner)
+    container.addView(
+      composeView,
+      FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+      ),
+    )
+
+    runCatching {
+      wm.addView(container, params)
+      floatingAlertContainer = container
+      isFloatingAlertOpen.value = true
+    }
+  }
+
+  private fun detachFloatingAlertWindow() {
+    isFloatingAlertOpen.value = false
+    floatingAlertContainer?.let { v -> runCatching { windowManager?.removeView(v) } }
+    floatingAlertContainer = null
+    floatingAlertParams = null
+    floatingAlertLifecycle?.onDestroy()
+    floatingAlertLifecycle = null
+  }
+
+  private fun handleFloatingAlertAgentCommand(rawCmd: String) {
+    val clean = rawCmd.trim()
+    if (clean.isBlank()) return
+    val lower = clean.lowercase(Locale.US)
+    scope.launch {
+      when {
+        lower == "scroll down" || lower == "scroll" -> {
+          val res = accessibilityController.performScroll(forward = true)
+          floatingAgentStatusBanner.value = "${res.statusLabel}: ${res.detail}"
+        }
+        lower == "scroll up" -> {
+          val res = accessibilityController.performScroll(forward = false)
+          floatingAgentStatusBanner.value = "${res.statusLabel}: ${res.detail}"
+        }
+        lower == "go back" || lower == "back" -> {
+          val res = accessibilityController.performGlobalNav(AccessibilityGlobalAction.BACK)
+          floatingAgentStatusBanner.value = "${res.statusLabel}: ${res.detail}"
+        }
+        lower == "analyze screen" -> {
+          showAssistantPanel(autoStartVoice = false)
+          submitOverlayPrompt("Analyze what is currently visible on the screen.")
+        }
+        else -> {
+          val report = agentOrchestrator.executeAgentTask(clean)
+          floatingAgentStatusBanner.value = report.summaryText
+          if (!report.success) {
+            showAssistantPanel(autoStartVoice = false)
+            submitOverlayPrompt(clean)
+          }
+        }
+      }
+    }
   }
 
   private fun isPointInsideOverlayView(view: View?, rawX: Float, rawY: Float): Boolean {
@@ -3148,27 +3419,53 @@ open class MousomiOverlayService : Service() {
     }
 
     val snapshotTurns = floatingSessionStore.state.value.turns
+    val isDeepSearchActive =
+      floatingSessionStore.state.value.isDeepSearchEnabled ||
+        clean.lowercase().let { q -> "deep search" in q || "deputy search" in q || "deep research" in q }
+    val videoAttachments =
+      pendingAttachments.filter { it.isVideo || it.mimeType.startsWith("video/", ignoreCase = true) }
+    val imageAttachments =
+      pendingAttachments.filterNot { it.isVideo || it.mimeType.startsWith("video/", ignoreCase = true) }
+    val videoMediaItems =
+      videoAttachments.map { att ->
+        PendingMediaItem(
+          id = att.id,
+          uriString = att.filePath?.let { File(it).toURI().toString() } ?: att.uriString,
+          displayName = att.label,
+          mimeType = att.mimeType.ifBlank { "video/mp4" },
+          byteSize = att.filePath?.let { File(it).length() } ?: 0L,
+          kind = MediaAttachmentKind.VIDEO,
+        )
+      }
     val attachmentPreviews =
-      pendingAttachments.map { AttachmentPreview.PickedPhotoUri(it.uriString) }
+      imageAttachments.map { AttachmentPreview.PickedPhotoUri(it.uriString) }
     val attachmentUris = pendingAttachments.map { it.uriString }
 
     overlayQueryJob?.cancel()
     overlayQueryJob =
       scope.launch {
+        floatingSessionStore.setLatestSources(emptyList())
         overlayResponseState.value = AiResponseState.Loading
         val prepared =
           if (attachmentPreviews.isNotEmpty()) {
             visualQueryProcessor.prepareQuery(clean, attachmentPreviews)
           } else {
             VisualQueryProcessor.PreparedVisualQuery(
-              userDisplayPrompt = clean,
-              modelPrompt = clean,
+              userDisplayPrompt = clean.ifBlank { if (videoMediaItems.isNotEmpty()) "Analyze attached video" else "" },
+              modelPrompt =
+                clean.ifBlank {
+                  if (videoMediaItems.isNotEmpty()) {
+                    "Analyze this video frame by frame: summarize key events, visible details, and actions."
+                  } else {
+                    ""
+                  }
+                },
               payloads = emptyList(),
             )
           }
 
         val effectivePayloads = prepared.payloads.toMutableList()
-        if (effectivePayloads.isEmpty() && isScreenShareLive) {
+        if (effectivePayloads.isEmpty() && videoMediaItems.isEmpty() && isScreenShareLive) {
           val activeBox = overrideCropBox ?: overlayConfirmedSelectionBox.value
           val shareFrame =
             visualQueryProcessor.prepareScreenSharePayload(
@@ -3214,6 +3511,9 @@ open class MousomiOverlayService : Service() {
               historyMessages = historyMessages,
               currentTurnImages = effectivePayloads,
               requestedModelId = VerifiedModelCatalog.MOUSOMI_AUTO_SLOT_ID,
+              operatingMode = if (isDeepSearchActive) OperatingMode.DEEP_RESEARCH else OperatingMode.NORMAL_CHAT,
+              pendingMediaItems = videoMediaItems,
+              deepResearchRequested = isDeepSearchActive,
             )
           )
           .collect { event ->
@@ -3221,6 +3521,12 @@ open class MousomiOverlayService : Service() {
               is OrchestrationEvent.Routed -> {
                 latestModelLabel = event.decision.selectedModel.displayName
                 floatingSessionStore.setActiveModelLabel(latestModelLabel)
+              }
+              is OrchestrationEvent.BlocksUpdated -> {
+                val sources = event.blocks.filterIsInstance<ResponseBlock.SourceCitations>().flatMap { it.sources }
+                if (sources.isNotEmpty()) {
+                  floatingSessionStore.setLatestSources(sources)
+                }
               }
               is OrchestrationEvent.StateChanged -> {
                 overlayResponseState.value = event.state
@@ -3361,6 +3667,7 @@ open class MousomiOverlayService : Service() {
     dismissPopupWindow()
     detachProfileQuickMenu()
     detachFloatingLivePopupWindow()
+    detachFloatingAlertWindow()
     detachOverlayDrawingSelectionWindow()
     collapsePanelToBubble()
     detachControlBar()
@@ -3385,9 +3692,12 @@ open class MousomiOverlayService : Service() {
     const val ACTION_ACTIVATE_ASSISTANT = "com.example.action.ACTIVATE_FLOATING_ASSISTANT"
     const val ACTION_START_FLOATING_LIVE = "com.example.action.START_FLOATING_LIVE"
     const val ACTION_SYNC_BORDER_LIGHT = "com.example.action.SYNC_BORDER_LIGHT"
+    const val ACTION_SHOW_FLOATING_ALERT = "com.example.action.SHOW_FLOATING_ALERT"
+    const val ACTION_DISMISS_FLOATING_ALERT = "com.example.action.DISMISS_FLOATING_ALERT"
     const val EXTRA_PANEL_VOICE_AUTO = "extra_panel_voice_auto"
     const val EXTRA_EXPAND_PANEL = "extra_expand_panel"
     const val EXTRA_ACTIVATION_EDGE = "extra_activation_edge"
+    const val EXTRA_ALERT_RECORD_ID = "extra_alert_record_id"
 
     fun buildShowControlBarIntent(context: Context): Intent =
       Intent(context, MousomiOverlayService::class.java).apply { action = ACTION_SHOW_CONTROL_BAR }
@@ -3400,6 +3710,22 @@ open class MousomiOverlayService : Service() {
     fun buildSyncBorderLightIntent(context: Context): Intent =
       Intent(context, MousomiOverlayService::class.java).apply {
         action = ACTION_SYNC_BORDER_LIGHT
+      }
+
+    fun buildShowFloatingAlertIntent(
+      context: Context,
+      alertRecordId: String? = null,
+    ): Intent =
+      Intent(context, MousomiOverlayService::class.java).apply {
+        action = ACTION_SHOW_FLOATING_ALERT
+        if (!alertRecordId.isNullOrBlank()) {
+          putExtra(EXTRA_ALERT_RECORD_ID, alertRecordId)
+        }
+      }
+
+    fun buildDismissFloatingAlertIntent(context: Context): Intent =
+      Intent(context, MousomiOverlayService::class.java).apply {
+        action = ACTION_DISMISS_FLOATING_ALERT
       }
 
     fun buildActivateAssistantIntent(
@@ -3454,6 +3780,18 @@ class MousomiNotificationListenerService : NotificationListenerService() {
           title = title,
           bodyText = body,
         ) ?: return@launch
+
+      if (cfg.enabled && Settings.canDrawOverlays(this@MousomiNotificationListenerService)) {
+        runCatching {
+          ContextCompat.startForegroundService(
+            this@MousomiNotificationListenerService,
+            MousomiOverlayService.buildShowFloatingAlertIntent(
+              context = this@MousomiNotificationListenerService,
+              alertRecordId = record.id,
+            ),
+          )
+        }
+      }
 
       val audioMgr = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
       val ringerMode = audioMgr?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL

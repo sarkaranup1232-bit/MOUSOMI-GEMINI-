@@ -285,6 +285,7 @@ fun FloatingOrbAndScreenSection(
   onAnalyzeCurrentScreen: () -> Unit,
   onOpenDrawingStudio: () -> Unit,
   onLaunchFloatingControlBar: () -> Unit = {},
+  onLaunchFloatingAlertAgent: () -> Unit = {},
 ) {
   val colors = LocalMousomiColors.current
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -300,6 +301,14 @@ fun FloatingOrbAndScreenSection(
         Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
         Spacer(modifier = Modifier.width(6.dp))
         Text("Launch Floating Assistant Bar", color = Color.White)
+      }
+      OutlinedButton(
+        onClick = onLaunchFloatingAlertAgent,
+        modifier = Modifier.fillMaxWidth().testTag("launch_floating_alert_agent_button"),
+      ) {
+        Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Launch Floating Alert & Live Agent")
       }
       ToggleRow(
         title = "Enable Floating AI Orb",
@@ -553,6 +562,7 @@ fun NotificationsAndAutomationSection(
   onOpenNotificationAccessSettings: () -> Unit,
   onRequestAssistantRole: () -> Unit,
   onOpenAccessibilitySetup: () -> Unit = {},
+  onLaunchFloatingAlertAgent: () -> Unit = {},
 ) {
   var quickNoteArg by remember { mutableStateOf("") }
   var reminderTitle by remember { mutableStateOf("") }
@@ -641,6 +651,15 @@ fun NotificationsAndAutomationSection(
         modifier = Modifier.fillMaxWidth().testTag("open_accessibility_setup_button"),
       ) {
         Text("Optional Accessibility Assistant Setup")
+      }
+      Button(
+        onClick = onLaunchFloatingAlertAgent,
+        colors = ButtonDefaults.buttonColors(containerColor = LocalMousomiColors.current.liveButtonBlue),
+        modifier = Modifier.fillMaxWidth().testTag("notifications_launch_floating_alert_button"),
+      ) {
+        Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Open Floating Window Alert & Live Agent", color = Color.White)
       }
       val context = LocalContext.current
       val roleStatus = remember(context) { AssistantRoleHelper.getStatus(context) }

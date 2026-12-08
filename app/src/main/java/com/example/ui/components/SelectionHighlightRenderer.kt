@@ -171,12 +171,44 @@ fun SelectionHighlightRenderer(
         blendMode = BlendMode.Clear,
       )
 
-      // Subtle internal tint pulse inside border edge without obscuring content
+      // Subtle internal crystal tint + soft Gemini 4-color ambient aura beneath bottom of selection
       drawRoundRect(
-        color = NeonCyan.copy(alpha = 0.04f),
+        color = Color.White.copy(alpha = 0.02f),
         topLeft = rect.topLeft,
         size = rect.size,
         cornerRadius = CornerRadius(cornerPx, cornerPx),
+      )
+
+      val auraRadius = maxOf(rect.width, rect.height) * 0.72f
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(Color(0xFF34A853).copy(alpha = 0.24f), Color.Transparent),
+            center = Offset(rect.center.x - rect.width * 0.22f, rect.bottom + 14f * density),
+            radius = auraRadius,
+          ),
+        radius = auraRadius,
+        center = Offset(rect.center.x - rect.width * 0.22f, rect.bottom + 14f * density),
+      )
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(Color(0xFF4285F4).copy(alpha = 0.26f), Color.Transparent),
+            center = Offset(rect.center.x + rect.width * 0.22f, rect.bottom + 12f * density),
+            radius = auraRadius,
+          ),
+        radius = auraRadius,
+        center = Offset(rect.center.x + rect.width * 0.22f, rect.bottom + 12f * density),
+      )
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(Color(0xFFEA4335).copy(alpha = 0.22f), Color.Transparent),
+            center = Offset(rect.left + rect.width * 0.12f, rect.bottom + 6f * density),
+            radius = auraRadius * 0.75f,
+          ),
+        radius = auraRadius * 0.75f,
+        center = Offset(rect.left + rect.width * 0.12f, rect.bottom + 6f * density),
       )
 
       drawNeonSelectionFrame(
@@ -187,9 +219,11 @@ fun SelectionHighlightRenderer(
         paint = paint,
         shaderMatrix = shaderMatrix,
         nativeRect = nativeRect,
+        showSideResizePills = false,
+        showContinuousFrame = false,
       )
     } else if (activeStrokePoints.isNotEmpty()) {
-      // Very light ambient dim so the bright glowing drawing finger stroke stands out sharply
+      // Soft dark ambient scrim so crisp white Gemini stroke pops sharply over any app
       drawRect(color = Color.Black.copy(alpha = 0.24f), size = size)
 
       val pts = activeStrokePoints.map { Offset(it.x * w, it.y * h) }
@@ -215,6 +249,7 @@ fun SelectionHighlightRenderer(
           shaderMatrix = shaderMatrix,
           nativeRect = nativeRect,
           showSideResizePills = false,
+          showContinuousFrame = false,
         )
       } else if (toolMode == SelectionToolMode.CIRCLE && pts.size >= 2) {
         val center = pts.first()
@@ -234,45 +269,42 @@ fun SelectionHighlightRenderer(
           blendMode = BlendMode.Clear,
         )
         drawOval(
-          brush = Brush.linearGradient(listOf(NeonCyan, ElectricBlue, NeonViolet, NeonMagenta, Color(0xFFFDE68A))),
+          color = Color.White.copy(alpha = 0.96f),
           topLeft = circleRect.topLeft,
           size = circleRect.size,
-          style = Stroke(width = 4f * density),
+          style = Stroke(width = 4.2f * density),
         )
       } else {
         val smoothPath = buildSmoothQuadraticPath(pts)
-        // Outer luminous cyan-violet-magenta-gold halo
+        // Outer luminous Gemini cool-blue + soft white glow matching video 00:04
         drawPath(
           path = smoothPath,
-          brush = Brush.linearGradient(
-            listOf(
-              NeonCyan.copy(alpha = 0.60f),
-              ElectricBlue.copy(alpha = 0.58f),
-              NeonViolet.copy(alpha = 0.55f),
-              NeonMagenta.copy(alpha = 0.58f),
-              Color(0xFFFDE68A).copy(alpha = 0.55f),
-            )
-          ),
+          color = Color(0xFF8AB4F8).copy(alpha = 0.34f),
           style = Stroke(width = 14f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-        // Crisp glowing white-cyan inner core
         drawPath(
           path = smoothPath,
-          color = Color.White.copy(alpha = 0.96f),
-          style = Stroke(width = 4.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+          color = Color.White.copy(alpha = 0.42f),
+          style = Stroke(width = 8.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-        // Soft finger trailing halo dot at fingertip
+        // Crisp pure-white inner stroke
+        drawPath(
+          path = smoothPath,
+          color = Color.White.copy(alpha = 0.98f),
+          style = Stroke(width = 4.8f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        // Soft finger trailing halo dot at fingertip (frame 00:04)
         val tip = pts.last()
         drawCircle(
           brush = Brush.radialGradient(
-            colors = listOf(NeonCyan.copy(alpha = 0.65f), NeonViolet.copy(alpha = 0.25f), Color.Transparent),
+            colors = listOf(Color.White.copy(alpha = 0.52f), Color(0xFF8AB4F8).copy(alpha = 0.18f), Color.Transparent),
             center = tip,
             radius = 22f * density,
           ),
           radius = 22f * density,
           center = tip,
         )
-        drawCircle(color = Color.White, radius = 4.5f * density, center = tip)
+        drawCircle(color = Color.White.copy(alpha = 0.92f), radius = 4.5f * density, center = tip)
       }
     } else {
       // Ready-to-draw ambient scrim (very light so underlying content is crisp & readable)

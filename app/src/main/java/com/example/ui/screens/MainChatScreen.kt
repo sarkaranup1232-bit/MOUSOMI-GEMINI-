@@ -61,14 +61,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.core.edge.EdgeLightStateMapper
 import com.example.core.screen.ScreenRecordingManager
 import com.example.core.screen.ScreenRecordingPhase
 import com.example.core.voice.VoiceState
 import com.example.domain.model.MemoryCategory
+import com.example.domain.model.OperatingMode
 import com.example.domain.model.ScreenShareStatus
 import com.example.service.LiveVoiceSessionService
 import com.example.service.MousomiOverlayService
@@ -81,6 +84,7 @@ import com.example.ui.components.InAppFloatingOrbOverlay
 import com.example.ui.components.NeonChatComposer
 import com.example.ui.components.ScreenSelectionOverlay
 import com.example.ui.components.geminiBackgroundGlow
+import com.example.ui.model.InputMode
 import com.example.ui.model.MousomiUiState
 import com.example.ui.model.SuggestionItem
 import com.example.ui.theme.WarmAmber
@@ -276,6 +280,8 @@ fun MainChatScreen(
       currentHour = currentHour,
       assistantSessionPhase = uiState.assistantSessionPhase,
       edgeActivationSignal = uiState.edgeActivationSignal,
+      allowIdleAmbient = false,
+      isNavigationActive = uiState.accessibilityState.isWorkflowRunning || uiState.isGeminiLiveOpen || uiState.isDrawingOverlayOpen,
     )
 
   ModalNavigationDrawer(
@@ -360,6 +366,11 @@ fun MainChatScreen(
             onOpenPermissions = onNavigateToPermissions,
             onOpenLens = onNavigateToLens,
             resolvedAutoModelName = uiState.resolvedAutoModelName,
+            authSession = uiState.authSession,
+            operatingMode = uiState.operatingMode,
+            onSelectOperatingMode = viewModel::onSelectOperatingMode,
+            onOpenImageStudio = onNavigateToImageStudio,
+            onOpenSettings = onNavigateToSettings,
             modifier = Modifier.widthIn(max = 760.dp),
           )
 
@@ -376,6 +387,7 @@ fun MainChatScreen(
                   suggestions = suggestions,
                   recentConversations = uiState.conversations,
                   onSelectConversation = viewModel::onSelectConversation,
+                  authSession = uiState.authSession,
                   onQuickActionClick = { action ->
                     when (action) {
                       "analyze_image" ->
@@ -500,6 +512,18 @@ fun MainChatScreen(
             onPauseVoiceDictation = viewModel::onPauseInlineDictation,
             onStopVoiceDictation = viewModel::onStopInlineDictation,
             onRetryVoiceDictation = viewModel::onRetryInlineDictation,
+            cleanGeminiHomeStyle = true,
+            showModePillsStrip =
+              uiState.messages.isNotEmpty() || uiState.operatingMode != OperatingMode.NORMAL_CHAT,
+            showTalkLivePill = uiState.messages.isEmpty(),
+            placeholderOverride =
+              if (
+                uiState.operatingMode == OperatingMode.NORMAL_CHAT &&
+                  uiState.inputMode == InputMode.CHAT &&
+                  uiState.activeEditTarget == null
+              ) {
+                stringResource(R.string.input_placeholder_gemini)
+              } else null,
             modifier = Modifier.widthIn(max = 760.dp),
           )
         }
@@ -647,6 +671,10 @@ fun MainChatScreen(
             viewModel.onToggleAttachmentSheet(false)
             onRequestStartScreenSelection()
           },
+          onOpenImageStudio = {
+            viewModel.onToggleAttachmentSheet(false)
+            onNavigateToImageStudio()
+          },
           onPickFromGallery = {
             viewModel.onToggleAttachmentSheet(false)
             photoPickerLauncher.launch(
@@ -773,6 +801,16 @@ fun MainChatScreen(
               onRequestStartScreenShare = onRequestStartScreenShare,
               onRequestStopScreenShare = onStopScreenShare,
             )
+          },
+          isVideoCameraEnabled = uiState.isLiveVideoCameraEnabled,
+          liveCapturedPhotos = uiState.liveCapturedPhotoPaths,
+          liveSelectedPhotoIndex = uiState.liveSelectedPhotoIndex,
+          onToggleVideoCamera = { viewModel.onToggleLiveVideoCamera() },
+          onLiveCameraCapturePhoto = { file -> viewModel.onAnalyzeLiveCameraPhoto(file) },
+          onSelectLivePhoto = viewModel::onSelectLiveCapturedPhoto,
+          onOpenLiveLens = {
+            viewModel.onToggleGeminiLiveMinimized(true)
+            onNavigateToLens()
           },
         )
       }

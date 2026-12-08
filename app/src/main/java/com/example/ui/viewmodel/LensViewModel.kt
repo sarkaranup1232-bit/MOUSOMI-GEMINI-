@@ -49,6 +49,8 @@ data class LensUiState(
   val comparisonResult: LensComparisonResult? = null,
   val errorMessage: String? = null,
   val autoCaptureRequestNonce: Long = 0L,
+  val recentScannedPaths: List<String> = emptyList(),
+  val cachedResultsByPath: Map<String, LensAnalysisResult> = emptyMap(),
 ) {
   val isShowingResults: Boolean
     get() = isAnalyzing || analysisResult != null || comparisonResult != null || errorMessage != null && capturedImagePath != null
@@ -184,12 +186,16 @@ class LensViewModel @Inject constructor(
         result.fold(
           onSuccess = { analysis ->
             _uiState.update {
+              val updatedRecent = (listOf(file.absolutePath) + it.recentScannedPaths).distinct().take(10)
+              val updatedCache = it.cachedResultsByPath + (file.absolutePath to analysis)
               it.copy(
                 isAnalyzing = false,
                 activeStageLabel = "",
                 analysisResult = analysis,
                 selectedComponentId = analysis.components.firstOrNull()?.id,
                 errorMessage = null,
+                recentScannedPaths = updatedRecent,
+                cachedResultsByPath = updatedCache,
               )
             }
           },
@@ -204,6 +210,27 @@ class LensViewModel @Inject constructor(
           },
         )
       }
+  }
+
+  fun selectRecentPhoto(path: String) {
+    val cached = _uiState.value.cachedResultsByPath[path]
+    if (cached != null) {
+      _uiState.update {
+        it.copy(
+          capturedImagePath = path,
+          analysisResult = cached,
+          selectedComponentId = cached.components.firstOrNull()?.id,
+          followUpTurns = emptyList(),
+          errorMessage = null,
+          isAnalyzing = false,
+        )
+      }
+    } else {
+      val f = File(path)
+      if (f.exists()) {
+        analyzeCapturedFile(f)
+      }
+    }
   }
 
   fun analyzePickedUri(uri: Uri) {

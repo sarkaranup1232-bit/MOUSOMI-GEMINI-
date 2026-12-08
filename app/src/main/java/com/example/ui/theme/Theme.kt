@@ -123,7 +123,7 @@ fun MousomiTheme(
       MousomiExtendedColors(
         isDark = false,
         topBackground = LightBackground,
-        midGlow = Color(0xFFEAF0FD),
+        midGlow = Color(0xFFFAFBFE),
         bottomGlow = LightGlowBottom,
         inputPillContainer = LightInputPill,
         activeChipContainer = LightChipActive,
@@ -133,7 +133,7 @@ fun MousomiTheme(
         liveButtonBlue = GeminiLiveBlue,
         avatarOrange = AvatarOrange,
         mutedText = LightTextMuted,
-        hackerGradient = listOf(Color(0xFF1D6CE0), Color(0xFF7C3AED), Color(0xFFDB2777)),
+        hackerGradient = listOf(Color(0xFF0B63F6), Color(0xFF1A73E8), Color(0xFF2563EB)),
       )
     }
 
