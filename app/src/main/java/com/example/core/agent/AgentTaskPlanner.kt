@@ -193,22 +193,54 @@ class AgentTaskPlanner @Inject constructor(
   private fun parseAndExecuteAccessibilityCommand(clean: String): AccessibilityActionResult? {
     val lower = clean.lowercase(Locale.US).trimEnd('.', '!', '?')
     return when {
-      lower == "scroll down" || lower == "scroll forward" || lower == "swipe down" ->
+      lower == "scroll down" || lower == "scroll forward" || lower == "swipe down" ||
+        "নিচে স্ক্রল" in clean || "নীচে স্ক্রল" in clean ->
         accessibilityController.performScroll(forward = true)
-      lower == "scroll up" || lower == "scroll back" || lower == "swipe up" ->
+      lower == "scroll up" || lower == "scroll back" || lower == "swipe up" ||
+        "উপরে স্ক্রল" in clean || "ওপরে স্ক্রল" in clean ->
         accessibilityController.performScroll(forward = false)
-      lower == "go back" || lower == "press back" || lower == "navigate back" ->
+      lower == "go back" || lower == "press back" || lower == "navigate back" ||
+        clean == "ব্যাক করো" || clean == "পিছনে যাও" ->
         accessibilityController.performGlobalNav(AccessibilityGlobalAction.BACK)
-      lower == "go home" || lower == "press home" ->
+      lower == "go home" || lower == "press home" ||
+        clean == "হোমে যাও" || clean == "হোম স্ক্রিন" ->
         accessibilityController.performGlobalNav(AccessibilityGlobalAction.HOME)
-      lower == "open recents" || lower == "recent apps" ->
+      lower == "open recents" || lower == "recent apps" ||
+        "রিসেন্ট অ্যাপ" in clean ->
         accessibilityController.performGlobalNav(AccessibilityGlobalAction.RECENTS)
-      lower == "open notifications shade" || lower == "pull down notifications" ->
+      lower == "open notifications shade" || lower == "pull down notifications" ||
+        "নোটিফিকেশন দেখাও" in clean ->
         accessibilityController.performGlobalNav(AccessibilityGlobalAction.NOTIFICATIONS)
-      lower.startsWith("tap ") || lower.startsWith("click ") || lower.startsWith("press button ") -> {
+      lower == "read screen accessibility" || "স্ক্রিনের লেখা পড়ো" in clean || "স্ক্রিন পড়ে শোনাও" in clean -> {
+        val nodes = accessibilityController.refreshVisibleNodes()
+        if (!accessibilityController.state.value.isServiceConnected) {
+          AccessibilityActionResult(
+            success = false,
+            statusLabel = "Accessibility Off",
+            detail = "Enable Mousomi Accessibility Assistant in Android Settings to read screen controls.",
+          )
+        } else {
+          val summary =
+            nodes.mapNotNull { it.primaryLabel.takeIf { lbl -> lbl.isNotBlank() } }
+              .distinct()
+              .take(12)
+              .joinToString(", ")
+          AccessibilityActionResult(
+            success = true,
+            statusLabel = "Screen Read",
+            detail =
+              if (summary.isNotBlank()) "Visible controls: $summary"
+              else "No readable non-sensitive text controls found on the current screen.",
+          )
+        }
+      }
+      lower.startsWith("tap ") || lower.startsWith("click ") || lower.startsWith("press button ") ||
+        clean.startsWith("ট্যাপ ") || clean.startsWith("ক্লিক ") -> {
         val target =
           clean
             .replace(Regex("^(?:tap|click|press\\s+button)\\s+", RegexOption.IGNORE_CASE), "")
+            .removePrefix("ট্যাপ ")
+            .removePrefix("ক্লিক ")
             .trim()
             .trimEnd('.', '!', '?')
         if (target.isBlank()) return null

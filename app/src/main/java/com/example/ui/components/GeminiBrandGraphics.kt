@@ -1,16 +1,34 @@
 package com.example.ui.components
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.SweepGradient
+import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -18,10 +36,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ElectricBlue
@@ -34,7 +57,210 @@ import com.example.ui.theme.SparkleGreen
 import com.example.ui.theme.SparkleRed
 import com.example.ui.theme.SparkleYellow
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
+
+val GoogleRgbSpectrumColors =
+  listOf(
+    Color(0xFF4285F4), // Google Blue
+    Color(0xFF00D9FF), // Electric Cyan
+    Color(0xFF34A853), // Google Green
+    Color(0xFFFBBC05), // Google Yellow
+    Color(0xFFEA4335), // Google Red
+    Color(0xFFD946EF), // Neon Magenta
+    Color(0xFF873BFF), // Violet
+    Color(0xFF4285F4), // Closure
+  )
+
+/**
+ * High-craft Liquid Glass surface with:
+ * - Soft multi-color outer glow halo behind the glass container
+ * - Dedicated API 31+ backdrop blur layer ([Modifier.blur]) isolated behind crisp foreground UI
+ * - Dynamic animated translucent chromatic gradient + diagonal specular sheen
+ * - Crisp refractive 1.15dp border rim
+ */
+@Composable
+fun LiquidGlassSurface(
+  modifier: Modifier = Modifier,
+  shape: Shape = RoundedCornerShape(28.dp),
+  cornerRadiusDp: Dp = 28.dp,
+  baseTint: Color = Color(0xFF0E1526).copy(alpha = 0.50f),
+  glowColors: List<Color> = GoogleRgbSpectrumColors,
+  glowAlpha: Float = 0.42f,
+  glowStrokeDp: Dp = 2.6.dp,
+  glowBlurDp: Dp = 10.dp,
+  blurRadius: Dp = 20.dp,
+  borderWidth: Dp = 1.15.dp,
+  animateSheen: Boolean = true,
+  onClick: (() -> Unit)? = null,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val transition = rememberInfiniteTransition(label = "liquid_glass_shimmer")
+  val phase by
+    if (animateSheen) {
+      transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 5200, easing = LinearEasing)),
+        label = "liquid_glass_phase",
+      )
+    } else {
+      remember { androidx.compose.runtime.mutableFloatStateOf(32f) }
+    }
+
+  val rad = (phase * (PI / 180.0)).toFloat()
+  val shiftX = 0.5f + 0.38f * cos(rad)
+  val shiftY = 0.5f + 0.38f * sin(rad)
+  val safeGlowColors =
+    remember(glowColors) {
+      when {
+        glowColors.size >= 2 -> glowColors
+        glowColors.size == 1 -> listOf(glowColors[0], glowColors[0])
+        else -> GoogleRgbSpectrumColors
+      }
+    }
+  val glowIntColors = remember(safeGlowColors) { safeGlowColors.map { it.toArgb() }.toIntArray() }
+  val glowPaint =
+    remember {
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        isDither = true
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+      }
+    }
+  val glowMatrix = remember { android.graphics.Matrix() }
+  val glowRect = remember { RectF() }
+
+  val dynamicRimBrush =
+    Brush.linearGradient(
+      colors =
+        listOf(
+          Color.White.copy(alpha = 0.44f),
+          safeGlowColors[0].copy(alpha = 0.46f),
+          safeGlowColors[1 % safeGlowColors.size].copy(alpha = 0.36f),
+          safeGlowColors[3 % safeGlowColors.size].copy(alpha = 0.24f),
+          safeGlowColors[4 % safeGlowColors.size].copy(alpha = 0.28f),
+          Color.White.copy(alpha = 0.22f),
+        ),
+      start = Offset(0f, 0f),
+      end = Offset(620f * shiftX + 180f, 380f * shiftY + 120f),
+    )
+
+  val outerGlowModifier =
+    if (glowAlpha > 0.01f) {
+      Modifier.drawBehind {
+        val w = size.width
+        val h = size.height
+        if (w > 12f && h > 12f) {
+          val strokePx = glowStrokeDp.toPx().coerceAtLeast(2f)
+          val blurPx = glowBlurDp.toPx().coerceAtLeast(3f)
+          val cornerPx = cornerRadiusDp.toPx().coerceAtMost(minOf(w, h) * 0.5f)
+          val shader = SweepGradient(0f, 0f, glowIntColors, null)
+          glowMatrix.reset()
+          glowMatrix.setRotate(phase)
+          glowMatrix.postScale(w / 2f, h / 2f)
+          glowMatrix.postTranslate(w / 2f, h / 2f)
+          shader.setLocalMatrix(glowMatrix)
+          glowPaint.shader = shader
+          glowPaint.strokeWidth = strokePx
+          glowPaint.alpha = (glowAlpha.coerceIn(0f, 1f) * 255f).toInt().coerceIn(8, 255)
+          glowPaint.maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+          glowRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
+          drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRoundRect(glowRect, cornerPx, cornerPx, glowPaint)
+          }
+        }
+      }
+    } else {
+      Modifier
+    }
+
+  val clickModifier =
+    if (onClick != null) {
+      Modifier.clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = ripple(),
+        role = Role.Button,
+        onClick = onClick,
+      )
+    } else {
+      Modifier
+    }
+
+  Surface(
+    shape = shape,
+    color = Color.Transparent,
+    border = BorderStroke(borderWidth, dynamicRimBrush),
+    shadowElevation = 4.dp,
+    modifier = modifier.then(outerGlowModifier),
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .clip(shape)
+          .then(clickModifier)
+    ) {
+      // Layer 1: Dedicated blurred frosted glass + dynamic translucent multi-color refractive gradient
+      val backdropModifier =
+        Modifier
+          .matchParentSize()
+          .background(baseTint)
+          .background(
+            Brush.radialGradient(
+              colors =
+                listOf(
+                  Color(0xFF4285F4).copy(alpha = 0.24f),
+                  Color(0xFF00D9FF).copy(alpha = 0.16f),
+                  Color(0xFF873BFF).copy(alpha = 0.12f),
+                  Color.Transparent,
+                ),
+              center = Offset(shiftX * 640f, shiftY * 260f),
+              radius = 540f,
+            )
+          )
+          .background(
+            Brush.linearGradient(
+              colors =
+                listOf(
+                  Color.White.copy(alpha = 0.15f),
+                  Color(0xFF34A853).copy(alpha = 0.06f),
+                  Color(0xFFFBBC05).copy(alpha = 0.05f),
+                  Color(0xFFEA4335).copy(alpha = 0.06f),
+                  Color(0xFF287BFF).copy(alpha = 0.12f),
+                )
+            )
+          )
+          .let { base ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+              base.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            } else {
+              base
+            }
+          }
+
+      Box(modifier = backdropModifier)
+
+      // Layer 2: Subtle unblurred specular glass sheen along top bevel
+      Box(
+        modifier =
+          Modifier
+            .matchParentSize()
+            .background(
+              Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = 0.13f),
+                0.28f to Color.White.copy(alpha = 0.03f),
+                0.80f to Color.Transparent,
+                1.0f to Color(0xFF4285F4).copy(alpha = 0.09f),
+              )
+            )
+      )
+
+      // Layer 3: Sharp foreground content
+      content()
+    }
+  }
+}
 
 /**
  * Draws the pure-black upper canvas smoothly blooming into a deep navy and royal-blue glow
@@ -198,12 +424,12 @@ fun GeminiLiveAuroraWave(
   modifier: Modifier = Modifier,
 ) {
   val transition = rememberInfiniteTransition(label = "live_aurora_wave")
-  val phase by
+  val drift by
     transition.animateFloat(
-      initialValue = 0f,
-      targetValue = (2f * PI).toFloat(),
-      animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing), RepeatMode.Restart),
-      label = "aurora_phase",
+      initialValue = -0.06f,
+      targetValue = 0.06f,
+      animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Reverse),
+      label = "aurora_drift",
     )
 
   Canvas(modifier = modifier) {
@@ -212,81 +438,23 @@ fun GeminiLiveAuroraWave(
     if (w < 16f || h < 16f) return@Canvas
 
     val amp = amplitude.coerceIn(0f, 1f)
-    val baseY = h * 0.64f
-    val waveDepth = (18f + amp * 26f) * density
+    val glowCenterX = w * (0.5f + drift)
+    val glowCenterY = h * 0.94f
 
-    // Soft ambient radial glow centered across the horizon
     drawRect(
       brush =
         Brush.radialGradient(
           colors =
             listOf(
-              NeonCyan.copy(alpha = 0.22f + amp * 0.14f),
-              ElectricBlue.copy(alpha = 0.18f + amp * 0.10f),
-              NeonViolet.copy(alpha = 0.10f),
+              Color(0xFF287BFF).copy(alpha = 0.30f + amp * 0.18f),
+              Color(0xFF00D9FF).copy(alpha = 0.20f + amp * 0.14f),
+              Color(0xFF6366F1).copy(alpha = 0.12f + amp * 0.08f),
               Color.Transparent,
             ),
-          center = Offset(w * 0.5f, baseY + waveDepth * 0.6f),
-          radius = w * 0.85f,
+          center = Offset(glowCenterX, glowCenterY),
+          radius = w * (0.72f + amp * 0.12f),
         ),
       size = size,
-    )
-
-    val auroraPath =
-      Path().apply {
-        moveTo(0f, h)
-        val steps = 36
-        for (i in 0..steps) {
-          val t = i / steps.toFloat()
-          val x = t * w
-          val crest =
-            sin(t * PI * 1.4 + phase.toDouble()).toFloat() * waveDepth * 0.52f +
-              sin(t * PI * 2.8 - phase.toDouble() * 0.7).toFloat() * waveDepth * 0.28f
-          val y = baseY - crest
-          lineTo(x, y)
-        }
-        lineTo(w, h)
-        close()
-      }
-
-    drawPath(
-      path = auroraPath,
-      brush =
-        Brush.verticalGradient(
-          colors =
-            listOf(
-              NeonCyan.copy(alpha = 0.36f + amp * 0.16f),
-              ElectricBlue.copy(alpha = 0.34f + amp * 0.14f),
-              NeonPurple.copy(alpha = 0.20f),
-              Color.Transparent,
-            ),
-          startY = baseY - waveDepth,
-          endY = h,
-        ),
-    )
-
-    // Luminous top horizon crest ribbon
-    val ridgePath =
-      Path().apply {
-        val steps = 36
-        for (i in 0..steps) {
-          val t = i / steps.toFloat()
-          val x = t * w
-          val crest =
-            sin(t * PI * 1.4 + phase.toDouble()).toFloat() * waveDepth * 0.52f +
-              sin(t * PI * 2.8 - phase.toDouble() * 0.7).toFloat() * waveDepth * 0.28f
-          val y = baseY - crest
-          if (i == 0) moveTo(x, y) else lineTo(x, y)
-        }
-      }
-
-    drawPath(
-      path = ridgePath,
-      brush =
-        Brush.horizontalGradient(
-          listOf(Color.Transparent, NeonCyan.copy(alpha = 0.75f), ElectricBlue, NeonPurple.copy(alpha = 0.75f), Color.Transparent)
-        ),
-      style = Stroke(width = 2.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
   }
 }

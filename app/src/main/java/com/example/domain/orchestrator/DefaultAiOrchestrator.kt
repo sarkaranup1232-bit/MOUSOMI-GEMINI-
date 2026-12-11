@@ -24,7 +24,9 @@ import com.example.domain.model.ResponseBlock
 import com.example.domain.model.ResponseLanguage
 import com.example.domain.model.RoutingDecision
 import com.example.domain.model.TokenUsage
+import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.repository.SettingsRepository
+import java.io.IOException
 import com.example.domain.router.DefaultModelRouter
 import com.example.domain.router.ModelRouter
 import com.example.domain.router.RealtimeIntelligenceRouter
@@ -381,16 +383,38 @@ class DefaultAiOrchestrator @Inject constructor(
     val accumulated = StringBuilder()
     var latestUsage: TokenUsage? = null
 
-    try {
+    val activeProvider = provider
+
+    val streamedGroundedSources = mutableListOf<com.example.domain.model.SearchResultItem>()
+
+    suspend fun runProviderStream(
+      streamProvider: AiProvider,
+      activeModel: com.example.domain.model.AiModelSpec,
+      turnsToSend: List<AiTurn>,
+    ): Boolean {
+      accumulated.clear()
+      latestUsage = null
+      streamedGroundedSources.clear()
+      var emittedPhoneAction = false
+      val needsStreamSearchGrounding =
+        intent == IntelligenceIntent.LIVE_SEARCH &&
+          activeModel.capabilities.supportsGoogleSearchGrounding &&
+          preBlocksWithTasks.none { it is ResponseBlock.SourceCitations }
       withTimeout(90_000L) {
-        provider
+        streamProvider
           .streamChat(
             AiChatRequest(
-              model = decision.selectedModel,
+              model = activeModel,
               systemPrompt = systemPrompt,
-              turns = recentTurns,
+              turns = turnsToSend,
               settings = settings,
               temperature = if (effectiveTaskMode || intent == IntelligenceIntent.DATA_ANALYSIS) 0.25 else 0.7,
+              enablePhoneTools =
+                intent == IntelligenceIntent.NORMAL_AI ||
+                  intent == IntelligenceIntent.DIRECT_CHAT ||
+                  effectiveTaskMode,
+              enableGoogleSearchGrounding = needsStreamSearchGrounding,
+              highReasoning = decision.operatingMode == OperatingMode.ANALYSIS_THINK,
             )
           )
           .collect { event ->
@@ -401,7 +425,7 @@ class DefaultAiOrchestrator @Inject constructor(
                   OrchestrationEvent.StateChanged(
                     AiResponseState.Streaming(
                       partialText = accumulated.toString(),
-                      modelName = decision.selectedModel.displayName,
+                      modelName = activeModel.displayName,
                       tokenUsage = latestUsage,
                     )
                   )
@@ -410,19 +434,87 @@ class DefaultAiOrchestrator @Inject constructor(
               is AiStreamEvent.Usage -> {
                 latestUsage = event.usage
               }
+              is AiStreamEvent.PhoneActionRequested -> {
+                emittedPhoneAction = true
+                emit(OrchestrationEvent.PendingPhoneActionTriggered(event.action))
+              }
+              is AiStreamEvent.GroundedSources -> {
+                streamedGroundedSources.clear()
+                streamedGroundedSources += event.sources
+              }
               AiStreamEvent.Completed -> Unit
             }
           }
       }
+      return accumulated.toString().trim().isNotEmpty() || emittedPhoneAction
+    }
 
-      val finalText = accumulated.toString().trim()
-      if (finalText.isEmpty()) {
+    fun isTransientOrRateLimitFailure(error: Throwable): Boolean {
+      if (error is TimeoutCancellationException || error is IOException) return true
+      val msg = error.message.orEmpty()
+      val httpCode =
+        Regex("(?:HTTP\\s*|^|\\b)(429|500|502|503|504)(?:\\b|$)", RegexOption.IGNORE_CASE)
+          .find(msg)
+          ?.groupValues
+          ?.getOrNull(1)
+          ?.toIntOrNull()
+      if (httpCode != null) return true
+      return msg.contains("rate limit", ignoreCase = true) ||
+        msg.contains("quota", ignoreCase = true) ||
+        msg.contains("temporarily unavailable", ignoreCase = true) ||
+        msg.contains("overloaded", ignoreCase = true) ||
+        msg.contains("timed out", ignoreCase = true) ||
+        msg.contains("unreachable", ignoreCase = true)
+    }
+
+    var activeModelUsed = decision.selectedModel
+    try {
+      val producedOutput =
+        try {
+          runProviderStream(activeProvider, activeModelUsed, recentTurns)
+        } catch (primaryErr: Exception) {
+          if (primaryErr is CancellationException && primaryErr !is TimeoutCancellationException) {
+            throw primaryErr
+          }
+          // Same-provider fallback ONLY (never silently switch between Gemini and Groq)
+          val sameProviderFallbackModel =
+            when {
+              accumulated.isNotEmpty() || !isTransientOrRateLimitFailure(primaryErr) -> null
+              targetProviderKey == ProviderType.GEMINI &&
+                activeModelUsed.id != VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID ->
+                VerifiedModelCatalog.geminiFlashLite
+              targetProviderKey == ProviderType.GROQ &&
+                activeModelUsed.id != VerifiedModelCatalog.FALLBACK_GROQ_MODEL_ID ->
+                VerifiedModelCatalog.createGroqReasoningSpec(VerifiedModelCatalog.FALLBACK_GROQ_MODEL_ID)
+              else -> null
+            }
+
+          if (sameProviderFallbackModel != null) {
+            activeModelUsed = sameProviderFallbackModel
+            emit(
+              OrchestrationEvent.Routed(
+                decision.copy(
+                  selectedModel = sameProviderFallbackModel,
+                  useProxy = false,
+                  reason = "Same-provider fallback (${sameProviderFallbackModel.displayName}) active after transient error.",
+                )
+              )
+            )
+            emit(OrchestrationEvent.StateChanged(AiResponseState.Generating(sameProviderFallbackModel.displayName)))
+            runProviderStream(activeProvider, sameProviderFallbackModel, recentTurns)
+          } else {
+            throw primaryErr
+          }
+        }
+
+      if (!producedOutput) {
         emit(
           OrchestrationEvent.StateChanged(
             AiResponseState.Error("Model returned an empty response. Try regenerating.")
           )
         )
       } else {
+        val finalText = accumulated.toString().trim()
         val citedNums =
           Regex("\\[(?:#)?(\\d+)\\]")
             .findAll(finalText)
@@ -445,10 +537,30 @@ class DefaultAiOrchestrator @Inject constructor(
               block
             }
           }
+        val fallbackStreamCitationsBlock =
+          if (streamedGroundedSources.isNotEmpty() &&
+            attributedPreBlocks.none { it is ResponseBlock.SourceCitations }
+          ) {
+            ResponseBlock.SourceCitations(
+              streamedGroundedSources.mapIndexed { idx, src ->
+                val num = if (src.sourceNumber > 0) src.sourceNumber else idx + 1
+                val mentioned =
+                  (num in citedNums) ||
+                    (src.sourceDomain.isNotBlank() && finalText.contains(src.sourceDomain, ignoreCase = true)) ||
+                    finalText.contains(src.url, ignoreCase = true)
+                src.copy(sourceNumber = num, usedInAnswer = mentioned)
+              }
+            )
+          } else {
+            null
+          }
         val richCards = richLinkResolver?.extractRichCards("$cleanPrompt\n$finalText").orEmpty()
         val combinedBlocks =
           buildList {
             addAll(attributedPreBlocks)
+            if (fallbackStreamCitationsBlock != null) {
+              add(fallbackStreamCitationsBlock)
+            }
             if (richCards.isNotEmpty()) {
               add(ResponseBlock.RichLinkCardBlock(richCards))
             }
@@ -460,15 +572,25 @@ class DefaultAiOrchestrator @Inject constructor(
           OrchestrationEvent.StateChanged(
             AiResponseState.Completed(
               fullText = finalText,
-              modelName = decision.selectedModel.displayName,
+              modelName = activeModelUsed.displayName,
               tokenUsage = latestUsage,
             )
           )
         )
       }
     } catch (e: CancellationException) {
-      emit(OrchestrationEvent.StateChanged(AiResponseState.Cancelled))
-      throw e
+      if (e !is TimeoutCancellationException) {
+        emit(OrchestrationEvent.StateChanged(AiResponseState.Cancelled))
+        throw e
+      }
+      emit(
+        OrchestrationEvent.StateChanged(
+          AiResponseState.Error(
+            "Response timed out after 90 seconds. Check your connection or try a faster model.",
+            recoverable = true,
+          )
+        )
+      )
     } catch (e: TimeoutCancellationException) {
       emit(
         OrchestrationEvent.StateChanged(
@@ -618,6 +740,7 @@ class DefaultAiOrchestrator @Inject constructor(
         )
       }
       append("Routed pipeline: ${intent.label} ($categoryLabel). ")
+      append("When the user asks to call someone or draft/send an SMS, use the prepare_phone_call or prepare_sms_message function so a safe confirmation prompt opens for the user; never claim a call or SMS was placed without the user's tap confirmation. ")
       if (toolNotes.isNotEmpty()) {
         append("\nVerified tool context:\n")
         toolNotes.forEach { append("- $it\n") }

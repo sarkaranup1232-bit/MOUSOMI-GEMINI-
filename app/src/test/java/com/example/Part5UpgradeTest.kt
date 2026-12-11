@@ -364,7 +364,7 @@ class Part5UpgradeTest {
     }
 
     composeRule.onNodeWithTag("neon_chat_composer").assertIsDisplayed()
-    composeRule.onNodeWithText("Ask Mousomi...").assertIsDisplayed()
+    composeRule.onNodeWithText("Ask MOUSOMI").assertIsDisplayed()
     composeRule.onNodeWithTag("mode_normal_button").assertIsDisplayed()
     composeRule.onNodeWithTag("mode_analysis_button").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("mode_search_button").performScrollTo().assertIsDisplayed()

@@ -75,6 +75,7 @@ import com.example.domain.model.OperatingMode
 import com.example.domain.model.ScreenShareStatus
 import com.example.service.LiveVoiceSessionService
 import com.example.service.MousomiOverlayService
+import com.example.ui.components.AndroidBridgeExportSheet
 import com.example.ui.components.ChatMessagesList
 import com.example.ui.components.CompactImageEditorSheet
 import com.example.ui.components.DrawingAnnotationOverlay
@@ -83,6 +84,8 @@ import com.example.ui.components.GeminiWelcomeCanvas
 import com.example.ui.components.InAppFloatingOrbOverlay
 import com.example.ui.components.NeonChatComposer
 import com.example.ui.components.ScreenSelectionOverlay
+import com.example.ui.components.ScreenTorchFallbackOverlay
+import com.example.ui.components.SoundFixWizardDialog
 import com.example.ui.components.geminiBackgroundGlow
 import com.example.ui.model.InputMode
 import com.example.ui.model.MousomiUiState
@@ -275,6 +278,7 @@ fun MainChatScreen(
       voiceState = uiState.voiceState,
       voiceRmsNormalized = uiState.voiceRmsNormalized,
       screenShareStatus = uiState.screenShareStatus,
+      screenSharePulseActive = uiState.screenSharePulseActive,
       notificationAlertActive = uiState.notificationPulseActive,
       isSystemPowerSave = uiState.isSystemPowerSave,
       currentHour = currentHour,
@@ -335,6 +339,22 @@ fun MainChatScreen(
           coroutineScope.launch { drawerState.close() }
           onNavigateToLens()
         },
+        onOpenAndroidBridge = {
+          coroutineScope.launch { drawerState.close() }
+          viewModel.onToggleAndroidBridgeExport(true)
+        },
+        onOpenLive = {
+          coroutineScope.launch { drawerState.close() }
+          val hasMic =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+              PackageManager.PERMISSION_GRANTED
+          if (hasMic) {
+            viewModel.onToggleGeminiLive(true)
+          } else {
+            viewModel.onRequestPendingLiveAfterPermission()
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+          }
+        },
       )
     },
   ) {
@@ -371,6 +391,8 @@ fun MainChatScreen(
             onSelectOperatingMode = viewModel::onSelectOperatingMode,
             onOpenImageStudio = onNavigateToImageStudio,
             onOpenSettings = onNavigateToSettings,
+            hydrogenBackingModelId = uiState.hydrogenBackingModelId,
+            onSelectTopBarVariant = viewModel::onSelectTopBarVariant,
             modifier = Modifier.widthIn(max = 760.dp),
           )
 
@@ -437,6 +459,7 @@ fun MainChatScreen(
                   onSaveMusic = viewModel::onSaveGeneratedMusic,
                   onShareMusic = { mus -> viewModel.onShareGeneratedMusic(context, mus) },
                   onFollowUpSuggestionClick = viewModel::onFollowUpSuggestionClick,
+                  researchActivity = uiState.researchActivity,
                 )
               }
             }
@@ -517,13 +540,8 @@ fun MainChatScreen(
               uiState.messages.isNotEmpty() || uiState.operatingMode != OperatingMode.NORMAL_CHAT,
             showTalkLivePill = uiState.messages.isEmpty(),
             placeholderOverride =
-              if (
-                uiState.operatingMode == OperatingMode.NORMAL_CHAT &&
-                  uiState.inputMode == InputMode.CHAT &&
-                  uiState.activeEditTarget == null
-              ) {
-                stringResource(R.string.input_placeholder_gemini)
-              } else null,
+              if (uiState.messages.isNotEmpty()) stringResource(R.string.input_placeholder_ask_anything)
+              else null,
             modifier = Modifier.widthIn(max = 760.dp),
           )
         }
@@ -712,6 +730,28 @@ fun MainChatScreen(
             )
           },
           onAttachSamplePreview = viewModel::onAttachSampleImage,
+          onOpenMapsNavigation = {
+            viewModel.onToggleAttachmentSheet(false)
+            viewModel.onOpenMapsNavigationQuickAction()
+          },
+          onOpenSoundFix = {
+            viewModel.onToggleAttachmentSheet(false)
+            viewModel.onToggleSoundFixWizard(true)
+          },
+          onToggleTorch = {
+            viewModel.onToggleAttachmentSheet(false)
+            viewModel.onToggleTorch()
+          },
+          onOpenMiniApp = {
+            viewModel.onToggleAttachmentSheet(false)
+            viewModel.onToggleAndroidBridgeExport(true)
+          },
+          onTranscribeAudio = {
+            viewModel.onToggleAttachmentSheet(false)
+            viewModel.onPrepareAudioTranscriptionPrompt()
+            audioPickerLauncher.launch(arrayOf("audio/*"))
+          },
+          isTorchOn = uiState.isTorchOn,
           onDismiss = { viewModel.onToggleAttachmentSheet(false) },
         )
       }
@@ -774,6 +814,7 @@ fun MainChatScreen(
           selectedModelLabel = uiState.resolvedAutoModelName ?: uiState.selectedModel.displayName,
           voiceGender = uiState.voicePreferences.voiceGender,
           latestAssistantText = latestAssistantText,
+          latestUserText = uiState.messages.lastOrNull { it.isUser }?.text.orEmpty(),
           onSelectVoiceGender = viewModel::onUpdateVoiceGender,
           onStartListening = viewModel::onStartVoiceListening,
           onStopListening = viewModel::onStopVoiceListening,
@@ -812,6 +853,15 @@ fun MainChatScreen(
             viewModel.onToggleGeminiLiveMinimized(true)
             onNavigateToLens()
           },
+          onRunSoundFix = {
+            viewModel.onResetSoundFixAudioRouting()
+            viewModel.onToggleGeminiLiveMinimized(true)
+            viewModel.onToggleSoundFixWizard(true)
+          },
+          isTranslationMode = uiState.isLiveTranslationMode,
+          translationDirection = uiState.liveTranslationDirection,
+          onToggleTranslationMode = { viewModel.onToggleLiveTranslation() },
+          onSelectTranslationDirection = viewModel::onSelectLiveTranslationDirection,
         )
       }
 
@@ -881,7 +931,39 @@ fun MainChatScreen(
           )
         },
         onSelectScreenRegion = onRequestStartScreenSelection,
+        onDismissOrb = {
+          viewModel.onUpdateFloatingOrbConfig(
+            uiState.floatingOrbConfig.copy(inAppPreviewVisible = false)
+          )
+        },
       )
+
+      if (uiState.isSoundFixWizardOpen) {
+        SoundFixWizardDialog(
+          state = uiState.soundFixState,
+          onRefreshDiagnostics = viewModel::onRefreshSoundFixDiagnostics,
+          onStartSpeakerSweep = viewModel::onStartSoundFixSweep,
+          onTestLeftChannel = { viewModel.onTestSoundFixChannel(left = true, right = false) },
+          onTestRightChannel = { viewModel.onTestSoundFixChannel(left = false, right = true) },
+          onRunMicCheck = viewModel::onRunSoundFixMicCheck,
+          onResetAudioRouting = viewModel::onResetSoundFixAudioRouting,
+          onStopTests = viewModel::onStopSoundFixTests,
+          onDismiss = { viewModel.onToggleSoundFixWizard(false) },
+        )
+      }
+
+      if (uiState.isAndroidBridgeExportOpen) {
+        AndroidBridgeExportSheet(
+          onNotifyCopied = viewModel::onShowStatusToast,
+          onDismiss = { viewModel.onToggleAndroidBridgeExport(false) },
+        )
+      }
+
+      if (uiState.isScreenTorchFallbackOpen) {
+        ScreenTorchFallbackOverlay(
+          onTurnOff = viewModel::onDismissScreenTorchFallback,
+        )
+      }
 
       if (uiState.screenSelectionState.isActive && !uiState.screenSelectionState.isSystemOverlayMode) {
         ScreenSelectionOverlay(

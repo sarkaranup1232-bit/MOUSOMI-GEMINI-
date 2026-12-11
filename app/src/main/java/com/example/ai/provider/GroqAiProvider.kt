@@ -4,22 +4,28 @@ import com.example.ai.provider.api.GroqApiService
 import com.example.ai.provider.dto.GroqChatRequest
 import com.example.ai.provider.dto.GroqMessage
 import com.example.ai.provider.dto.GroqStreamChunk
+import com.example.ai.provider.dto.GroqToolCall
+import com.example.ai.provider.dto.GroqToolCallFunction
 import com.example.ai.sse.SseStreamParser
+import com.example.core.device.PhoneFunctionCallingBridge
 import com.example.core.network.AiProviderException
 import com.example.core.network.RetryPolicy
 import com.example.domain.model.ProviderType
 import com.example.domain.model.TokenUsage
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 @Singleton
 class GroqAiProvider @Inject constructor(
   private val apiService: GroqApiService,
   private val json: Json,
+  private val phoneFunctionCallingBridge: PhoneFunctionCallingBridge? = null,
 ) : AiProvider {
 
   override val providerType: ProviderType = ProviderType.GROQ
@@ -47,14 +53,61 @@ class GroqAiProvider @Inject constructor(
           )
         )
       }
-    }
+    }.toMutableList()
+
+    val tools =
+      if (request.enablePhoneTools && phoneFunctionCallingBridge != null) {
+        PhoneFunctionCallingBridge.groqToolsJson()
+      } else {
+        null
+      }
 
     try {
-      streamWithModelId(apiKey, request.model.id, messages, request.temperature) { event ->
-        emit(event)
+      var remainingRounds = MAX_TOOL_ROUNDS
+      while (remainingRounds-- > 0) {
+        val toolCalls =
+          streamWithModelId(
+            apiKey = apiKey,
+            modelId = request.model.id,
+            messages = messages.toList(),
+            temperature = request.temperature,
+            tools = tools,
+          ) { event ->
+            emit(event)
+          }
+
+        if (toolCalls.isEmpty() || phoneFunctionCallingBridge == null) {
+          break
+        }
+
+        messages += GroqMessage(role = "assistant", content = null, toolCalls = toolCalls)
+        for (call in toolCalls) {
+          val fnName = call.function?.name.orEmpty()
+          val rawArgs = call.function?.arguments.orEmpty()
+          val argsObj =
+            runCatching {
+              if (rawArgs.isBlank()) JsonObject(emptyMap())
+              else json.decodeFromString<JsonObject>(rawArgs)
+            }.getOrElse { JsonObject(emptyMap()) }
+          val toolResult = phoneFunctionCallingBridge.executeFunctionCall(fnName, argsObj)
+          val resultPayload =
+            if (toolResult != null) {
+              emit(AiStreamEvent.PhoneActionRequested(toolResult.pendingAction))
+              toolResult.responseJson.toString()
+            } else {
+              """{"error":"Unsupported function $fnName"}"""
+            }
+          messages +=
+            GroqMessage(
+              role = "tool",
+              content = resultPayload,
+              toolCallId = call.id ?: "call_${call.index}",
+              name = fnName.ifBlank { null },
+            )
+        }
       }
       emit(AiStreamEvent.Completed)
-    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+    } catch (e: CancellationException) {
       throw e
     } catch (e: AiProviderException) {
       throw e
@@ -68,15 +121,20 @@ class GroqAiProvider @Inject constructor(
     modelId: String,
     messages: List<GroqMessage>,
     temperature: Double,
+    tools: List<kotlinx.serialization.json.JsonObject>?,
     onEvent: suspend (AiStreamEvent) -> Unit,
-  ) {
+  ): List<GroqToolCall> {
     val payload =
       GroqChatRequest(
         model = modelId,
         messages = messages,
         stream = true,
         temperature = temperature,
+        tools = tools,
+        toolChoice = if (tools != null) "auto" else null,
       )
+
+    val partialCalls = sortedMapOf<Int, MutableToolCallBuilder>()
 
     SseStreamParser.parseDataEvents {
       apiService.streamChatCompletion(
@@ -90,9 +148,17 @@ class GroqAiProvider @Inject constructor(
         } catch (se: SerializationException) {
           throw RetryPolicy.mapThrowable(se)
         }
-      val delta = chunk.choices.firstOrNull()?.delta?.content.orEmpty()
+      val choice = chunk.choices.firstOrNull()
+      val delta = choice?.delta?.content.orEmpty()
       if (delta.isNotEmpty()) {
         onEvent(AiStreamEvent.Delta(delta))
+      }
+      choice?.delta?.toolCalls.orEmpty().forEach { tc ->
+        val builder = partialCalls.getOrPut(tc.index) { MutableToolCallBuilder(tc.index) }
+        if (!tc.id.isNullOrBlank()) builder.id = tc.id
+        if (!tc.type.isNullOrBlank()) builder.type = tc.type
+        tc.function?.name?.let { if (it.isNotBlank()) builder.name.append(it) }
+        tc.function?.arguments?.let { builder.arguments.append(it) }
       }
       chunk.usage?.let { usage ->
         onEvent(
@@ -106,5 +172,33 @@ class GroqAiProvider @Inject constructor(
         )
       }
     }
+
+    return partialCalls.values.mapNotNull { builder ->
+      val fnName = builder.name.toString().trim()
+      if (fnName.isEmpty()) null
+      else {
+        GroqToolCall(
+          index = builder.index,
+          id = builder.id ?: "call_${builder.index}",
+          type = builder.type ?: "function",
+          function =
+            GroqToolCallFunction(
+              name = fnName,
+              arguments = builder.arguments.toString(),
+            ),
+        )
+      }
+    }
+  }
+
+  private class MutableToolCallBuilder(val index: Int) {
+    var id: String? = null
+    var type: String? = "function"
+    val name = StringBuilder()
+    val arguments = StringBuilder()
+  }
+
+  companion object {
+    private const val MAX_TOOL_ROUNDS = 3
   }
 }

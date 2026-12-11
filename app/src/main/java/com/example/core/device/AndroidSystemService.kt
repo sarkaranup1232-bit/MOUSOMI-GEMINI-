@@ -248,6 +248,29 @@ class AndroidSystemService @Inject constructor(
     }
   }
 
+  /**
+   * Non-intrusive, foreground-only GPS coordinate lookup for Google Maps Grounding.
+   * Returns null cleanly if location permission is not granted or no cached fix is available.
+   */
+  @SuppressLint("MissingPermission")
+  fun getForegroundLatLngOrNull(): Pair<Double, Double>? {
+    val hasFine =
+      ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    val hasCoarse =
+      ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) return null
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
+    val bestLocation =
+      providers
+        .mapNotNull { provider -> runCatching { lm.getLastKnownLocation(provider) }.getOrNull() }
+        .maxByOrNull { it.time }
+        ?: return null
+    return bestLocation.latitude to bestLocation.longitude
+  }
+
   private suspend fun recordSuccess(
     category: DeviceActionCategory,
     command: String,

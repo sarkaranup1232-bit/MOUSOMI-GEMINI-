@@ -62,7 +62,7 @@ fun EdgeLightPerimeterOverlay(
   val visibilityAlpha by
     animateFloatAsState(
       targetValue = if (params.isVisible) 1f else 0f,
-      animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+      animationSpec = tween(durationMillis = if (params.isVisible) 320 else 250, easing = FastOutSlowInEasing),
       label = "edge_light_visibility_alpha",
     )
 
@@ -156,25 +156,54 @@ fun EdgeLightPerimeterOverlay(
   }
 
   val orientation = LocalConfiguration.current.orientation
-  // Query hardware rounded corners once per config/orientation change when running inside Android window
-  val resolvedCornerRadii4: FloatArray =
-    remember(perCornerRadiiPx, params.cornerRadiusDp, density, orientation) {
-      if (perCornerRadiiPx != null && perCornerRadiiPx.size == 4) {
-        perCornerRadiiPx
-      } else {
-        val fallback = params.cornerRadiusDp * density
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          val ri = localView.rootWindowInsets
-          val tl = ri?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()?.takeIf { it > 4f } ?: fallback
-          val tr = ri?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f } ?: fallback
-          val br = ri?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f } ?: fallback
-          val bl = ri?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat()?.takeIf { it > 4f } ?: fallback
-          floatArrayOf(tl, tr, br, bl)
-        } else {
-          floatArrayOf(fallback, fallback, fallback, fallback)
+
+  fun queryHardwareCornerRadii(): FloatArray {
+    if (perCornerRadiiPx != null && perCornerRadiiPx.size == 4 && perCornerRadiiPx.all { it > 4f }) {
+      return perCornerRadiiPx
+    }
+    val fallback = (params.cornerRadiusDp.coerceAtLeast(40f)) * density
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val ri = localView.rootWindowInsets
+      val disp = localView.display ?: runCatching { localView.context.display }.getOrNull()
+      val tl =
+        ri?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: disp?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: fallback
+      val tr =
+        ri?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: disp?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: fallback
+      val br =
+        ri?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: disp?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: fallback
+      val bl =
+        ri?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: disp?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+          ?: fallback
+      return floatArrayOf(tl, tr, br, bl)
+    }
+    return floatArrayOf(fallback, fallback, fallback, fallback)
+  }
+
+  var resolvedCornerRadii4 by remember(perCornerRadiiPx, params.cornerRadiusDp, density, orientation) {
+    mutableStateOf(queryHardwareCornerRadii())
+  }
+
+  DisposableEffect(localView, perCornerRadiiPx, params.cornerRadiusDp, density, orientation) {
+    resolvedCornerRadii4 = queryHardwareCornerRadii()
+    val layoutListener =
+      android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        val updated = queryHardwareCornerRadii()
+        if (!updated.contentEquals(resolvedCornerRadii4)) {
+          resolvedCornerRadii4 = updated
         }
       }
-    }
+    localView.addOnLayoutChangeListener(layoutListener)
+    onDispose { localView.removeOnLayoutChangeListener(layoutListener) }
+  }
+
+  val outerClipPath = remember { Path() }
 
   Canvas(modifier = modifier.fillMaxSize().testTag("edge_light_perimeter_canvas")) {
     val w = size.width
@@ -183,11 +212,11 @@ fun EdgeLightPerimeterOverlay(
 
     val cx = w / 2f
     val cy = h / 2f
-    val baseStrokePx = (params.thicknessDp * this.density).coerceIn(3f, 26f)
-    val glowScale = params.glowScale.coerceIn(0.6f, 1.6f)
+    val baseStrokePx = (params.thicknessDp * this.density).coerceIn(8f, 28f)
+    val glowScale = params.glowScale.coerceIn(0.85f, 1.95f)
     val effectiveAlpha =
       (params.brightness * visibilityAlpha * pulse * (1f + params.voiceReactiveBoost * 0.18f))
-        .coerceIn(0.02f, 1.0f)
+        .coerceIn(0.02f, 0.99f)
 
     val shader: Shader =
       if (params.breathingOnly) {
@@ -212,6 +241,18 @@ fun EdgeLightPerimeterOverlay(
 
     drawIntoCanvas { canvas ->
       val nc = canvas.nativeCanvas
+      val maxScreenCorner = minOf(w, h) * 0.45f
+      val clipTL = resolvedCornerRadii4[0].coerceIn(6f, maxScreenCorner)
+      val clipTR = resolvedCornerRadii4[1].coerceIn(6f, maxScreenCorner)
+      val clipBR = resolvedCornerRadii4[2].coerceIn(6f, maxScreenCorner)
+      val clipBL = resolvedCornerRadii4[3].coerceIn(6f, maxScreenCorner)
+      val clipRadii8 = floatArrayOf(clipTL, clipTL, clipTR, clipTR, clipBR, clipBR, clipBL, clipBL)
+      rectF.set(0f, 0f, w, h)
+      outerClipPath.reset()
+      outerClipPath.addRoundRect(rectF, clipRadii8, Path.Direction.CW)
+
+      val saveCount = nc.save()
+      nc.clipPath(outerClipPath)
 
       fun drawSymmetricRim(
         strokeWidthPx: Float,
@@ -223,7 +264,7 @@ fun EdgeLightPerimeterOverlay(
         paint.alpha = (effectiveAlpha * alphaScale * 255f).toInt().coerceIn(2, 255)
         paint.maskFilter = getBlurFilter(blurRadiusPx)
 
-        val safeInset = insetPx.coerceIn(2f, minOf(w, h) * 0.16f)
+        val safeInset = insetPx.coerceIn(1f, minOf(w, h) * 0.12f)
         rectF.set(
           safeInset,
           safeInset,
@@ -231,10 +272,10 @@ fun EdgeLightPerimeterOverlay(
           (h - safeInset).coerceAtLeast(safeInset + 2f),
         )
         val maxCorner = minOf(rectF.width(), rectF.height()) * 0.45f
-        val rTL = (resolvedCornerRadii4[0] - safeInset).coerceIn(4f, maxCorner)
-        val rTR = (resolvedCornerRadii4[1] - safeInset).coerceIn(4f, maxCorner)
-        val rBR = (resolvedCornerRadii4[2] - safeInset).coerceIn(4f, maxCorner)
-        val rBL = (resolvedCornerRadii4[3] - safeInset).coerceIn(4f, maxCorner)
+        val rTL = (clipTL - safeInset).coerceIn(4f, maxCorner)
+        val rTR = (clipTR - safeInset).coerceIn(4f, maxCorner)
+        val rBR = (clipBR - safeInset).coerceIn(4f, maxCorner)
+        val rBL = (clipBL - safeInset).coerceIn(4f, maxCorner)
         val radii8 = floatArrayOf(rTL, rTL, rTR, rTR, rBR, rBR, rBL, rBL)
 
         borderPath.reset()
@@ -273,33 +314,35 @@ fun EdgeLightPerimeterOverlay(
         }
       }
 
-      // Layer 1: Wide diffused inward bloom
+      // Layer 1: Wide atmospheric inward RGB glow matching official Gemini video bloom
       if (params.glowLayerCount >= 3) {
         drawSymmetricRim(
-          strokeWidthPx = baseStrokePx * 3.8f * glowScale,
-          blurRadiusPx = baseStrokePx * 3.1f * glowScale,
-          alphaScale = 0.34f,
-          insetPx = (baseStrokePx * 1.35f).coerceAtLeast(7f),
+          strokeWidthPx = baseStrokePx * 3.45f * glowScale,
+          blurRadiusPx = baseStrokePx * 2.55f * glowScale,
+          alphaScale = 0.44f,
+          insetPx = (baseStrokePx * 0.62f).coerceAtLeast(3.5f),
         )
       }
 
-      // Layer 2: Balanced mid-glow wrapping all 4 rounded corners smoothly
+      // Layer 2: Luminous mid-halo wrapping all 4 hardware rounded corners flush
       if (params.glowLayerCount >= 2) {
         drawSymmetricRim(
-          strokeWidthPx = baseStrokePx * 2.15f * glowScale,
-          blurRadiusPx = baseStrokePx * 1.45f * glowScale,
-          alphaScale = 0.62f,
-          insetPx = (baseStrokePx * 0.85f).coerceAtLeast(5f),
+          strokeWidthPx = baseStrokePx * 1.88f * glowScale,
+          blurRadiusPx = baseStrokePx * 1.12f * glowScale,
+          alphaScale = 0.72f,
+          insetPx = (baseStrokePx * 0.36f).coerceAtLeast(2f),
         )
       }
 
-      // Layer 3: Bright crisp inner neon core aligned cleanly on both left/right and bottom corners
+      // Layer 3: Crisp saturated RGB bezel core aligned concentrically inside physical corners
       drawSymmetricRim(
-        strokeWidthPx = baseStrokePx * 1.0f,
-        blurRadiusPx = baseStrokePx * 0.35f,
-        alphaScale = 0.98f,
-        insetPx = (baseStrokePx * 0.48f).coerceAtLeast(3f),
+        strokeWidthPx = baseStrokePx * 0.94f,
+        blurRadiusPx = baseStrokePx * 0.22f,
+        alphaScale = 0.99f,
+        insetPx = (baseStrokePx * 0.28f).coerceAtLeast(1.5f),
       )
+
+      nc.restoreToCount(saveCount)
     }
   }
 }

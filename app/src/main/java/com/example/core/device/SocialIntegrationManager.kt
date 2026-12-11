@@ -17,6 +17,7 @@ import javax.inject.Singleton
 
 enum class SocialPlatform(val displayName: String, val packageName: String) {
   WHATSAPP("WhatsApp", "com.whatsapp"),
+  TELEGRAM("Telegram", "org.telegram.messenger"),
   INSTAGRAM("Instagram", "com.instagram.android"),
   FACEBOOK("Facebook", "com.facebook.katana"),
   YOUTUBE("YouTube", "com.google.android.youtube"),
@@ -59,9 +60,18 @@ class SocialIntegrationManager @Inject constructor(
       else -> null
     }
 
+  fun resolveInstalledTelegramPackage(): String? =
+    when {
+      visibilityManager.isPackageInstalled(SocialPlatform.TELEGRAM.packageName) -> SocialPlatform.TELEGRAM.packageName
+      visibilityManager.isPackageInstalled(TELEGRAM_X_PACKAGE) -> TELEGRAM_X_PACKAGE
+      visibilityManager.isPackageInstalled(TELEGRAM_FOSS_PACKAGE) -> TELEGRAM_FOSS_PACKAGE
+      else -> null
+    }
+
   fun isPlatformInstalled(platform: SocialPlatform): Boolean =
     visibilityManager.isPackageInstalled(platform.packageName) ||
-      (platform == SocialPlatform.WHATSAPP && visibilityManager.isPackageInstalled(WHATSAPP_BUSINESS_PACKAGE))
+      (platform == SocialPlatform.WHATSAPP && visibilityManager.isPackageInstalled(WHATSAPP_BUSINESS_PACKAGE)) ||
+      (platform == SocialPlatform.TELEGRAM && resolveInstalledTelegramPackage() != null)
 
   fun prepareWhatsAppMessage(
     phoneOrName: String,
@@ -172,6 +182,33 @@ class SocialIntegrationManager @Inject constructor(
         "Facebook restricts silent auto-posting; Mousomi copies your draft text and opens the share composer for manual review.",
     )
 
+  fun prepareTelegramMessage(
+    handleOrName: String,
+    messageText: String,
+  ): PendingSocialAction {
+    val cleanTarget = handleOrName.trim()
+    val cleanMsg = messageText.trim()
+    val installedPkg = resolveInstalledTelegramPackage()
+    return PendingSocialAction(
+      platform = SocialPlatform.TELEGRAM,
+      recipientOrHandle = cleanTarget,
+      captionOrMessage = cleanMsg,
+      summary =
+        buildString {
+          append("Open Telegram")
+          if (cleanTarget.isNotBlank()) append(" for $cleanTarget")
+          if (cleanMsg.isNotBlank()) append(" with message: \"${cleanMsg.take(80)}\"")
+          append(". Nothing is sent until you tap Send in Telegram.")
+        },
+      noteOrLimitation =
+        if (installedPkg == null) {
+          "Telegram is not installed; Mousomi can open Android Sharesheet or Telegram link fallback."
+        } else {
+          ""
+        },
+    )
+  }
+
   fun prepareYouTubeShare(
     descriptionOrQuery: String,
     mediaFilePath: String? = null,
@@ -221,6 +258,40 @@ class SocialIntegrationManager @Inject constructor(
     }
   }
 
+  fun buildTelegramIntent(handleOrName: String, messageText: String): Intent {
+    val tgPkg = resolveInstalledTelegramPackage()
+    val cleanHandle = handleOrName.trim().removePrefix("@")
+    val encodedText = Uri.encode(messageText.trim())
+    if (cleanHandle.isNotBlank() && Regex("^[A-Za-z0-9_]{4,32}$").matches(cleanHandle)) {
+      val tgUri =
+        if (messageText.isNotBlank()) {
+          Uri.parse("https://t.me/$cleanHandle?text=$encodedText")
+        } else {
+          Uri.parse("tg://resolve?domain=$cleanHandle")
+        }
+      val deepLinkIntent =
+        Intent(Intent.ACTION_VIEW, tgUri).apply {
+          if (tgPkg != null) setPackage(tgPkg)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      if (verifier.verifyIntentResolvable(deepLinkIntent)) return deepLinkIntent
+    }
+    val send =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, messageText.trim())
+        if (tgPkg != null) setPackage(tgPkg)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    return if (tgPkg != null && verifier.verifyIntentResolvable(send)) {
+      send
+    } else {
+      Intent.createChooser(send.apply { setPackage(null) }, "Send via Telegram").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    }
+  }
+
   fun buildShareToPlatformIntent(action: PendingSocialAction): Intent {
     val file = action.mediaFilePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
     if (action.platform == SocialPlatform.YOUTUBE && file == null && isPlatformInstalled(SocialPlatform.YOUTUBE)) {
@@ -256,8 +327,11 @@ class SocialIntegrationManager @Inject constructor(
       }
 
     val targetPkg =
-      if (action.platform == SocialPlatform.WHATSAPP) resolveInstalledWhatsAppPackage()
-      else action.platform.packageName.takeIf { visibilityManager.isPackageInstalled(it) }
+      when (action.platform) {
+        SocialPlatform.WHATSAPP -> resolveInstalledWhatsAppPackage()
+        SocialPlatform.TELEGRAM -> resolveInstalledTelegramPackage()
+        else -> action.platform.packageName.takeIf { visibilityManager.isPackageInstalled(it) }
+      }
 
     if (targetPkg != null) {
       base.setPackage(targetPkg)
@@ -275,7 +349,10 @@ class SocialIntegrationManager @Inject constructor(
 
   suspend fun executeConfirmedSocialAction(action: PendingSocialAction): DeviceActionResult {
     // Copy caption/description to clipboard so user can paste cleanly in Instagram/Facebook/YouTube
-    if (action.captionOrMessage.isNotBlank() && action.platform != SocialPlatform.WHATSAPP) {
+    if (action.captionOrMessage.isNotBlank() &&
+      action.platform != SocialPlatform.WHATSAPP &&
+      action.platform != SocialPlatform.TELEGRAM
+    ) {
       val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
       cm?.setPrimaryClip(ClipData.newPlainText("${action.platform.displayName} Draft", action.captionOrMessage))
     }
@@ -287,6 +364,12 @@ class SocialIntegrationManager @Inject constructor(
             buildShareToPlatformIntent(action)
           } else {
             buildWhatsAppIntent(action.recipientOrHandle, action.captionOrMessage)
+          }
+        SocialPlatform.TELEGRAM ->
+          if (!action.mediaFilePath.isNullOrBlank()) {
+            buildShareToPlatformIntent(action)
+          } else {
+            buildTelegramIntent(action.recipientOrHandle, action.captionOrMessage)
           }
         SocialPlatform.INSTAGRAM,
         SocialPlatform.FACEBOOK,
@@ -308,7 +391,10 @@ class SocialIntegrationManager @Inject constructor(
           verifiedDetail =
             if (installed) {
               "Opened ${action.platform.displayName} composer for your final confirmation." +
-                (if (action.platform != SocialPlatform.WHATSAPP && action.captionOrMessage.isNotBlank()) " Draft copied to clipboard." else "")
+                (if (action.platform != SocialPlatform.WHATSAPP &&
+                  action.platform != SocialPlatform.TELEGRAM &&
+                  action.captionOrMessage.isNotBlank()
+                ) " Draft copied to clipboard." else "")
             } else {
               "${action.platform.displayName} is not installed; opened Android Sharesheet fallback."
             },
@@ -332,6 +418,8 @@ class SocialIntegrationManager @Inject constructor(
 
   companion object {
     const val WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b"
+    const val TELEGRAM_X_PACKAGE = "org.telegram.plus"
+    const val TELEGRAM_FOSS_PACKAGE = "org.thunderdog.challegram"
 
     fun generateSocialDraftTemplate(
       platform: SocialPlatform,
@@ -345,7 +433,8 @@ class SocialIntegrationManager @Inject constructor(
           .take(24)
           .ifBlank { "update" }
       return when (platform) {
-        SocialPlatform.WHATSAPP -> cleanTopic
+        SocialPlatform.WHATSAPP,
+        SocialPlatform.TELEGRAM -> cleanTopic
         SocialPlatform.INSTAGRAM ->
           "$cleanTopic\n\n#${slugTag} #DailyHighlights #Photography"
         SocialPlatform.FACEBOOK ->
@@ -423,6 +512,72 @@ class SocialIntegrationManager @Inject constructor(
             "Prepare WhatsApp message" +
               (if (number.isNotBlank()) " to $number" else "") +
               ": \"${msgBody.take(70)}\".",
+        )
+      }
+
+      // 2. Telegram: supports "@handle", named recipient, or message body (English & Bengali)
+      if (("telegram" in lower || "টেলিগ্রাম" in clean) &&
+        ("send" in lower || "message" in lower || "chat" in lower || "@" in clean ||
+          lower.startsWith("telegram ") || "মেসেজ" in clean || "পাঠাও" in clean)
+      ) {
+        val namedPattern =
+          Regex(
+            "^(?:please\\s+)?(?:can\\s+you\\s+)?(?:send\\s+(?:a\\s+)?)?(?:telegram\\s+(?:message\\s+)?(?:to\\s+)?|message\\s+(?:to\\s+)?)(@?[A-Za-z0-9_][A-Za-z0-9_\\s.'-]{0,40}?)\\s+(?:saying|with\\s+message|:|that)\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+          ).find(clean)
+        if (namedPattern != null) {
+          val recipient =
+            namedPattern.groupValues[1]
+              .replace(Regex("\\bon\\s+telegram$", RegexOption.IGNORE_CASE), "")
+              .trim()
+          val msgBody = namedPattern.groupValues[2].trim()
+          if (recipient.isNotBlank() && msgBody.isNotBlank()) {
+            return PendingSocialAction(
+              platform = SocialPlatform.TELEGRAM,
+              recipientOrHandle = recipient,
+              captionOrMessage = msgBody,
+              summary = "Prepare Telegram message to $recipient: \"${msgBody.take(70)}\".",
+            )
+          }
+        }
+        val onTgPattern =
+          Regex(
+            "^(?:please\\s+)?(?:can\\s+you\\s+)?(?:send\\s+(?:a\\s+)?message\\s+to|message)\\s+(.+?)\\s+on\\s+telegram\\s+(?:saying|with\\s+message|:)\\s*(.+)$",
+            RegexOption.IGNORE_CASE,
+          ).find(clean)
+        if (onTgPattern != null) {
+          val recipient = onTgPattern.groupValues[1].trim()
+          val body = onTgPattern.groupValues[2].trim()
+          return PendingSocialAction(
+            platform = SocialPlatform.TELEGRAM,
+            recipientOrHandle = recipient,
+            captionOrMessage = body,
+            summary = "Prepare Telegram message to $recipient: \"${body.take(70)}\".",
+          )
+        }
+        val cleanedMsg =
+          clean
+            .replace(Regex("^(?:please\\s+)?(?:send\\s+)?(?:a\\s+)?telegram\\s*(?:message)?\\s*(?:to)?\\s*", RegexOption.IGNORE_CASE), "")
+            .replace("টেলিগ্রামে", "")
+            .replace("টেলিগ্রাম", "")
+            .replace("মেসেজ পাঠাও", "")
+            .trim()
+            .ifBlank { clean }
+        val handleMatch = Regex("(@[A-Za-z0-9_]{4,32})").find(cleanedMsg)?.groupValues?.getOrNull(1).orEmpty()
+        val finalMsg =
+          if (handleMatch.isNotBlank()) {
+            cleanedMsg.replace(handleMatch, "").trim(':', ' ', '-').ifBlank { clean }
+          } else {
+            cleanedMsg
+          }
+        return PendingSocialAction(
+          platform = SocialPlatform.TELEGRAM,
+          recipientOrHandle = handleMatch,
+          captionOrMessage = finalMsg,
+          summary =
+            "Prepare Telegram message" +
+              (if (handleMatch.isNotBlank()) " to $handleMatch" else "") +
+              ": \"${finalMsg.take(70)}\".",
         )
       }
 

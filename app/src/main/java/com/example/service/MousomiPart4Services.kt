@@ -21,6 +21,8 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ImageReader
 import android.media.MediaRecorder
@@ -115,6 +117,7 @@ import androidx.compose.material3.TextButton
 import com.example.core.device.AgentCommandIntent
 import com.example.core.device.AssistantAgentCommandRouter
 import com.example.core.device.DeviceActionExecutor
+import com.example.core.device.SoundFixAudioEngine
 import com.example.core.overlay.FloatingAssistantSessionStore
 import com.example.core.overlay.FloatingControlBarGeometry
 import com.example.core.overlay.OrbPositionHelper
@@ -975,6 +978,9 @@ open class MousomiOverlayService : Service() {
   @Inject lateinit var timerManager: TimerManager
   @Inject lateinit var notificationEngine: NotificationIntelligenceEngine
   @Inject lateinit var accessibilityController: AccessibilityAgentController
+  @Inject lateinit var torchController: com.example.core.device.TorchController
+  @Inject lateinit var phoneActionController: com.example.core.device.PhoneActionController
+  @Inject lateinit var soundFixAudioEngine: SoundFixAudioEngine
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var windowManager: WindowManager? = null
@@ -1031,6 +1037,30 @@ open class MousomiOverlayService : Service() {
   private var livePopupYFraction = 0.14f
   private var floatingAlertXFraction = 0.08f
   private var floatingAlertYFraction = 0.08f
+  private var overlayWakeLock: PowerManager.WakeLock? = null
+  private var overlayAudioFocusRequest: AudioFocusRequest? = null
+
+  private val overlayAudioFocusListener =
+    AudioManager.OnAudioFocusChangeListener { focusChange ->
+      when (focusChange) {
+        AudioManager.AUDIOFOCUS_LOSS -> {
+          if (isFloatingLivePopupMode.value && !isOverlayPaused.value) {
+            toggleOverlayPause()
+          }
+        }
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+          voiceController.stopListening()
+        }
+        AudioManager.AUDIOFOCUS_GAIN -> {
+          if (isFloatingLivePopupMode.value && !isOverlayPaused.value && !isOverlayMuted.value) {
+            acquireOverlayWakeLock()
+            if (geminiLiveVoiceEngine.status.value != LiveVoiceSessionStatus.Active) {
+              startOverlayFallbackStt()
+            }
+          }
+        }
+      }
+    }
 
   private val powerStateReceiver =
     object : BroadcastReceiver() {
@@ -1092,6 +1122,8 @@ open class MousomiOverlayService : Service() {
         sessionStateManager.onPausedChanged(true)
         geminiLiveVoiceEngine.pauseSession()
         voiceController.stopListening()
+        releaseOverlayWakeLock()
+        abandonOverlayAudioFocus()
         dismissPopupWindow()
         detachProfileQuickMenu()
         collapsePanelToBubble()
@@ -1104,6 +1136,8 @@ open class MousomiOverlayService : Service() {
         startForegroundOverlayNotification()
         attachEdgeLightWindow()
         if (isFloatingLivePopupMode.value) {
+          acquireOverlayWakeLock()
+          ensureOverlayAudioFocus()
           attachFloatingLivePopupWindow()
         } else {
           attachControlBar()
@@ -1124,6 +1158,8 @@ open class MousomiOverlayService : Service() {
         dismissPopupWindow()
         detachOverlayDrawingSelectionWindow()
         floatingSessionStore.setControlBarVisible(false)
+        acquireOverlayWakeLock()
+        ensureOverlayAudioFocus()
         startForegroundOverlayNotification()
         attachEdgeLightWindow()
         attachFloatingLivePopupWindow()
@@ -1324,7 +1360,16 @@ open class MousomiOverlayService : Service() {
         .build()
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+      val hasMicPermission =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+          PackageManager.PERMISSION_GRANTED
+      val fgsType =
+        if (hasMicPermission && !paused) {
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else {
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
+      startForeground(NOTIFICATION_ID, notification, fgsType)
     } else {
       startForeground(NOTIFICATION_ID, notification)
     }
@@ -1785,8 +1830,14 @@ open class MousomiOverlayService : Service() {
       geminiLiveVoiceEngine.pauseSession()
       voiceController.stopListening()
       voiceController.stopSpeaking()
+      releaseOverlayWakeLock()
+      abandonOverlayAudioFocus()
     } else {
       attachEdgeLightWindow()
+      if (isFloatingLivePopupMode.value) {
+        acquireOverlayWakeLock()
+        ensureOverlayAudioFocus()
+      }
       if (geminiLiveVoiceEngine.status.value == LiveVoiceSessionStatus.Paused) {
         geminiLiveVoiceEngine.resumeSession { startOverlayFallbackStt() }
       }
@@ -2107,6 +2158,8 @@ open class MousomiOverlayService : Service() {
     overlayVoiceCollectorJob?.cancel()
     overlayTtsLoopJob?.cancel()
     overlayTtsLoopJob = null
+    releaseOverlayWakeLock()
+    abandonOverlayAudioFocus()
     geminiLiveVoiceEngine.stopAndClose()
     liveVoiceSessionManager.onEnded(keepScreenShare = false)
     voiceController.stopListening()
@@ -2413,6 +2466,7 @@ open class MousomiOverlayService : Service() {
               },
               sources = overlayUi.latestSources,
               onTogglePause = { toggleOverlayPause() },
+              onRunSoundFix = { runOverlaySoundFix() },
               onEndLive = { endLiveAssistantSession(stopServiceCompletely = false) },
               onClearHistory = { floatingSessionStore.clearConversationHistory() },
               onExpandApp = { openMainAppRoute() },
@@ -2536,6 +2590,9 @@ open class MousomiOverlayService : Service() {
       )
       return
     }
+    acquireOverlayWakeLock()
+    ensureOverlayAudioFocus()
+    startForegroundOverlayNotification()
     scope.launch {
       val settings = settingsRepository.getSettingsSnapshot()
       if (geminiLiveVoiceEngine.isFirebaseAvailable()) {
@@ -2715,6 +2772,7 @@ open class MousomiOverlayService : Service() {
               onTogglePause = { toggleOverlayPause() },
               onToggleScreenShare = { toggleOverlayScreenShare() },
               onDrawArea = { attachOverlayDrawingSelectionWindow() },
+              onRunSoundFix = { runOverlaySoundFix() },
               onSendFollowUp = { q -> submitOverlayPrompt(q) },
               onStopLive = { endLiveAssistantSession(stopServiceCompletely = true) },
               onClosePopup = { endLiveAssistantSession(stopServiceCompletely = true) },
@@ -3239,12 +3297,16 @@ open class MousomiOverlayService : Service() {
             }
             is VoiceState.Error -> {
               floatingSessionStore.setStatusBanner(vState.message)
+              val permMissing = "permission" in vState.message.lowercase()
               if (isFloatingLivePopupMode.value &&
-                vState.isRecoverableSilence &&
                 !isOverlayPaused.value &&
-                !isOverlayMuted.value
+                !isOverlayMuted.value &&
+                !permMissing
               ) {
-                delay(520L)
+                delay(if (vState.isRecoverableSilence) 520L else 1100L)
+                if (!vState.isRecoverableSilence) {
+                  ensureOverlayAudioFocus()
+                }
                 val settings = settingsRepository.getSettingsSnapshot()
                 voiceController.startListening(settings.voicePreferences.preferredLanguage)
               }
@@ -3393,6 +3455,27 @@ open class MousomiOverlayService : Service() {
             if (prefs.autoSpeakResponses || isFloatingLivePopupMode.value) {
               voiceController.speakResponse("overlay_cmd", report.summaryText, prefs)
             }
+          }
+          return
+        }
+        is AgentCommandIntent.ToggleTorch -> {
+          floatingSessionStore.updatePromptText("")
+          val res = torchController.toggleTorch(cmd.enable)
+          val msg =
+            when (res) {
+              com.example.core.device.TorchToggleResult.HARDWARE_ON -> "Flashlight turned ON."
+              com.example.core.device.TorchToggleResult.HARDWARE_OFF -> "Flashlight turned OFF."
+              com.example.core.device.TorchToggleResult.SCREEN_TORCH_FALLBACK ->
+                "Open Mousomi app to use screen torch fallback (no flash hardware)."
+            }
+          floatingSessionStore.setStatusBanner(msg)
+          return
+        }
+        is AgentCommandIntent.NavigateMaps -> {
+          floatingSessionStore.updatePromptText("")
+          scope.launch {
+            val res = phoneActionController.openMapsOrNavigation(cmd.destination, cmd.turnByTurn)
+            floatingSessionStore.setStatusBanner(res.verifiedDetail)
           }
           return
         }
@@ -3676,7 +3759,87 @@ open class MousomiOverlayService : Service() {
     orbView = null
     orbLifecycle?.onDestroy()
     orbLifecycle = null
+    releaseOverlayWakeLock()
+    abandonOverlayAudioFocus()
     scope.cancel()
+  }
+
+  private fun runOverlaySoundFix() {
+    soundFixAudioEngine.resetAudioRoutingAndFocus()
+    ensureOverlayAudioFocus()
+    floatingSessionStore.setStatusBanner(soundFixAudioEngine.state.value.statusMessage)
+    if (isFloatingLivePopupMode.value &&
+      !isOverlayPaused.value &&
+      !isOverlayMuted.value &&
+      geminiLiveVoiceEngine.status.value != LiveVoiceSessionStatus.Active
+    ) {
+      startOverlayFallbackStt()
+    }
+  }
+
+  private fun acquireOverlayWakeLock() {
+    runCatching {
+      val existing = overlayWakeLock
+      if (existing != null && existing.isHeld) return
+      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+      val wl =
+        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mousomi:floating_overlay_wakelock").apply {
+          setReferenceCounted(false)
+          acquire(60 * 60 * 1000L)
+        }
+      overlayWakeLock = wl
+    }
+  }
+
+  private fun releaseOverlayWakeLock() {
+    runCatching {
+      overlayWakeLock?.let { wl ->
+        if (wl.isHeld) wl.release()
+      }
+      overlayWakeLock = null
+    }
+  }
+
+  private fun ensureOverlayAudioFocus() {
+    val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (overlayAudioFocusRequest != null) return
+        val req =
+          AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+              AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            )
+            .setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener(overlayAudioFocusListener)
+            .build()
+        overlayAudioFocusRequest = req
+        am.requestAudioFocus(req)
+      } else {
+        @Suppress("DEPRECATION")
+        am.requestAudioFocus(
+          overlayAudioFocusListener,
+          AudioManager.STREAM_VOICE_CALL,
+          AudioManager.AUDIOFOCUS_GAIN,
+        )
+      }
+    }
+  }
+
+  private fun abandonOverlayAudioFocus() {
+    val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        overlayAudioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+        overlayAudioFocusRequest = null
+      } else {
+        @Suppress("DEPRECATION")
+        am.abandonAudioFocus(overlayAudioFocusListener)
+      }
+    }
   }
 
   companion object {

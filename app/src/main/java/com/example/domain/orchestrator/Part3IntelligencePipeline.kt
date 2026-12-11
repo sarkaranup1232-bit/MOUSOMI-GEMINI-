@@ -12,6 +12,7 @@ import com.example.analytics.charts.ChartDataBuilder
 import com.example.analytics.parser.TabularDataParser
 import com.example.analytics.statistics.StatisticalAnalyzer
 import com.example.core.alarms.ReminderManager
+import com.example.core.device.AndroidSystemService
 import com.example.core.device.DeviceActionExecutor
 import com.example.data.repository.Part5Repository
 import com.example.domain.model.AgentTaskLifecycleState
@@ -63,6 +64,7 @@ class Part3IntelligencePipeline @Inject constructor(
   private val taskExecutionEngine: TaskExecutionEngine? = null,
   private val videoAndMusicService: VideoAndMusicGenerationService? = null,
   private val liveSearchCoordinator: LiveSearchCoordinator? = null,
+  private val androidSystemService: AndroidSystemService? = null,
 ) {
 
   suspend fun handleSpecialIntent(
@@ -384,17 +386,35 @@ class Part3IntelligencePipeline @Inject constructor(
       }
 
       IntelligenceIntent.MAPS_SEARCH -> {
-        collector.emit(OrchestrationEvent.StateChanged(AiResponseState.Searching("Searching verified Google Maps data…")))
+        val gpsLatLng = androidSystemService?.getForegroundLatLngOrNull()
+        val searchLabel =
+          if (gpsLatLng != null) "Searching Google Maps near your live GPS location…"
+          else "Searching verified Google Maps data…"
+        collector.emit(OrchestrationEvent.StateChanged(AiResponseState.Searching(searchLabel)))
         val mapsRes = searchService.searchMaps(cleanPrompt, settings)
         if (mapsRes.isFailure) {
           val reason = mapsRes.exceptionOrNull()?.message ?: "Maps search failed."
           return PipelinePreparation.Aborted("Maps Grounding Unavailable: $reason")
         }
-        val sources = mapsRes.getOrThrow().results
+        val sources =
+          mapsRes.getOrThrow().results.mapIndexed { idx, item ->
+            item.copy(
+              sourceNumber = if (item.sourceNumber > 0) item.sourceNumber else idx + 1,
+              faviconUrl =
+                item.faviconUrl
+                  ?: "https://www.google.com/s2/favicons?domain=maps.google.com&sz=64",
+            )
+          }
         val blocks =
           if (sources.isNotEmpty()) listOf(ResponseBlock.SourceCitations(sources)) else emptyList()
         collector.emit(OrchestrationEvent.BlocksUpdated(blocks))
-        val sourceContext = formatSourcesForPrompt(sources)
+        val gpsNote =
+          if (gpsLatLng != null) {
+            "LIVE DEVICE GPS ATTACHED: latitude=${gpsLatLng.first}, longitude=${gpsLatLng.second}. Prioritize nearby open places, distances, and direct Google Maps links.\n"
+          } else {
+            "LIVE DEVICE GPS UNAVAILABLE: Location permission or cached fix was not active; rely strictly on verified Maps sources and ask for area/city if needed.\n"
+          }
+        val sourceContext = (gpsNote + formatSourcesForPrompt(sources)).trim()
         PipelinePreparation.ContinueWithLlm(
           extraSystemContext = sourceContext,
           preEmittedBlocks = blocks,

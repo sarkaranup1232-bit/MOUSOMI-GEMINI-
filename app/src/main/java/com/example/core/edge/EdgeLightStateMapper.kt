@@ -60,6 +60,7 @@ object EdgeLightStateMapper {
     allowIdleAmbient: Boolean = true,
     isNavigationActive: Boolean = false,
     floatingAlertActive: Boolean = false,
+    screenSharePulseActive: Boolean = false,
   ): EdgeLightRenderParams {
     val visualState =
       when {
@@ -82,8 +83,7 @@ object EdgeLightStateMapper {
         responseState is AiResponseState.Generating ||
           responseState is AiResponseState.Streaming ||
           assistantSessionPhase == AssistantSessionPhase.DRAWING ||
-          assistantSessionPhase == AssistantSessionPhase.SCREEN_SHARING ||
-          screenShareStatus == ScreenShareStatus.ACTIVE ||
+          screenSharePulseActive ||
           screenShareStatus == ScreenShareStatus.ANALYZING -> EdgeLightVisualState.GENERATING
         responseState is AiResponseState.Completed -> EdgeLightVisualState.COMPLETED
         else -> EdgeLightVisualState.IDLE
@@ -93,16 +93,20 @@ object EdgeLightStateMapper {
     val sessionActiveForGlow =
       assistantSessionPhase != AssistantSessionPhase.INACTIVE &&
         assistantSessionPhase != AssistantSessionPhase.PAUSED &&
-        assistantSessionPhase != AssistantSessionPhase.STOPPING
+        assistantSessionPhase != AssistantSessionPhase.STOPPING &&
+        assistantSessionPhase != AssistantSessionPhase.SCREEN_SHARING
     val hasActiveStreamOrScreen =
-      screenShareStatus != ScreenShareStatus.STOPPED ||
+      screenSharePulseActive ||
+        screenShareStatus == ScreenShareStatus.ANALYZING ||
         voiceState is VoiceState.Listening ||
-        voiceState is VoiceState.Speaking
+        voiceState is VoiceState.Speaking ||
+        responseState !is AiResponseState.Idle
 
     val shouldShow =
       when {
         forcePreview -> config.enabled || config.assistantEdgeGlowEnabled
         notificationAlertActive || floatingAlertActive -> true
+        screenSharePulseActive -> scheduled && (config.enabled || config.assistantEdgeGlowEnabled)
         isAssistantSession -> {
           val standalone =
             config.enabled &&
@@ -163,9 +167,10 @@ object EdgeLightStateMapper {
     val effectiveBrightness =
       when {
         !shouldShow -> 0f
-        lowPower -> (rawBrightness * 0.45f).coerceIn(0.22f, 0.45f)
-        isIdleAmbient -> (rawBrightness * 0.78f).coerceIn(0.42f, 0.86f)
-        else -> rawBrightness.coerceIn(0.62f, 1.0f)
+        lowPower -> (rawBrightness * 0.42f).coerceIn(0.24f, 0.44f)
+        screenSharePulseActive -> 1.0f
+        isIdleAmbient -> (rawBrightness * 0.88f).coerceIn(0.56f, 0.92f)
+        else -> (rawBrightness * 1.04f).coerceIn(0.84f, 1.0f)
       }
 
     val effectiveSpeed =
@@ -173,19 +178,19 @@ object EdgeLightStateMapper {
         config.reducedMotion -> 0f
         lowPower -> (config.animationSpeed * 0.30f).coerceIn(0.15f, 0.48f)
         visualState == EdgeLightVisualState.LISTENING || visualState == EdgeLightVisualState.SPEAKING ->
-          (config.animationSpeed * (1f + voiceRmsNormalized * 0.5f)).coerceIn(0.4f, 2.4f)
-        isIdleAmbient -> (config.animationSpeed * 0.85f).coerceIn(0.3f, 1.8f)
-        else -> config.animationSpeed.coerceIn(0.3f, 2.5f)
+          (config.animationSpeed * (1f + voiceRmsNormalized * 0.42f)).coerceIn(0.4f, 2.2f)
+        isIdleAmbient -> (config.animationSpeed * 0.88f).coerceIn(0.3f, 1.6f)
+        else -> config.animationSpeed.coerceIn(0.3f, 2.2f)
       }
 
     val baseThickness = config.borderThicknessDp * intensity.thicknessMultiplier
     val effectiveThickness =
       when {
-        lowPower -> (baseThickness * 0.78f).coerceIn(3f, 9f)
+        lowPower -> (baseThickness * 0.72f).coerceIn(2.6f, 4.8f)
         visualState == EdgeLightVisualState.LISTENING || visualState == EdgeLightVisualState.SPEAKING ->
-          (baseThickness + voiceRmsNormalized * 2.8f).coerceIn(3.5f, 15f)
-        isIdleAmbient -> (baseThickness * 0.92f).coerceIn(3.2f, 10f)
-        else -> baseThickness.coerceIn(3.5f, 14f)
+          (baseThickness * 1.06f + voiceRmsNormalized * 2.0f).coerceIn(4.8f, 10.5f)
+        isIdleAmbient -> (baseThickness * 0.80f).coerceIn(3.8f, 6.6f)
+        else -> (baseThickness * 0.92f).coerceIn(4.6f, 8.2f)
       }
 
     val glowLayers =
@@ -202,7 +207,7 @@ object EdgeLightStateMapper {
       brightness = effectiveBrightness,
       speedMultiplier = effectiveSpeed,
       thicknessDp = effectiveThickness,
-      cornerRadiusDp = config.cornerRadiusDp.coerceIn(0f, 52f),
+      cornerRadiusDp = config.cornerRadiusDp.coerceIn(0f, 56f),
       colorArgs = colors,
       glowLayerCount = glowLayers,
       voiceReactiveBoost = if (config.reducedMotion) 0f else voiceRmsNormalized.coerceIn(0f, 1f),
@@ -212,8 +217,8 @@ object EdgeLightStateMapper {
           config.reducedMotion,
       glowScale =
         when {
-          lowPower -> 0.72f
-          else -> intensity.glowMultiplier
+          lowPower -> 0.85f
+          else -> (intensity.glowMultiplier * 1.42f).coerceIn(1.05f, 1.92f)
         },
       activationSignal = edgeActivationSignal,
     )
@@ -233,53 +238,67 @@ object EdgeLightStateMapper {
     return when (preset) {
       EdgeLightPreset.GEMINI_FLOW ->
         listOf(
-          0xFF06B6D4L, // Crisp Neon Cyan
-          0xFF22D3EEL, // Luminous Bright Cyan
-          0xFF3B82F6L, // Royal / Electric Blue
-          0xFF8B5CF6L, // Vibrant Violet
-          0xFFA855F7L, // Deep Neon Purple
-          0xFFEC4899L, // Magenta Pink
-          0xFFFDE68AL, // Soft Warm Gold (right/bottom-right transition)
-          0xFFEC4899L, // Magenta Return Bridge
-          0xFF3B82F6L, // Blue Return Bridge
-          0xFF06B6D4L, // Seamless Closure
+          0xFF4285F4L, // Official Google Blue
+          0xFF00D9FFL, // Luminous Cyan
+          0xFF34A853L, // Official Google Green
+          0xFFFBBC05L, // Official Google Yellow
+          0xFFEA4335L, // Official Google Red
+          0xFFEC4899L, // Luminous Pink
+          0xFFD946EFL, // Neon Magenta
+          0xFF873BFFL, // Violet
+          0xFF8B5CF6L, // Indigo Violet
+          0xFFA855F7L, // Purple Glow
+          0xFF3B82F6L, // Royal Blue
+          0xFF06B6D4L, // Deep Cyan
+          0xFFFDE68AL, // Soft Warm Gold
+          0xFF4285F4L, // Seamless Closure
         )
       EdgeLightPreset.RAINBOW_SWEEP ->
-        listOf(0xFFEF4444L, 0xFFF59E0BL, 0xFF10B981L, 0xFF22D3EEL, 0xFF3B82F6L, 0xFFA855F7L, 0xFFEF4444L)
+        listOf(0xFFEA4335L, 0xFFFBBC05L, 0xFF34A853L, 0xFF00D9FFL, 0xFF4285F4L, 0xFF873BFFL, 0xFFD946EFL, 0xFFEA4335L)
       EdgeLightPreset.BLUE_PURPLE_BREATHING ->
-        listOf(0xFF22D3EEL, 0xFF3B82F6L, 0xFF8B5CF6L, 0xFFA855F7L, 0xFF22D3EEL)
+        listOf(0xFF4285F4L, 0xFF00D9FFL, 0xFF06B6D4L, 0xFF3B82F6L, 0xFF873BFFL, 0xFFA855F7L, 0xFFD946EFL, 0xFF4285F4L)
       EdgeLightPreset.ROTATING_GRADIENT ->
-        listOf(0xFF22D3EEL, 0xFF3B82F6L, 0xFF6366F1L, 0xFFA855F7L, 0xFFEC4899L, 0xFF22D3EEL)
+        listOf(0xFF4285F4L, 0xFF34A853L, 0xFFFBBC05L, 0xFFEA4335L, 0xFF873BFFL, 0xFF00D9FFL, 0xFF4285F4L)
       EdgeLightPreset.AI_THINKING ->
-        listOf(0xFF2563EBL, 0xFF6366F1L, 0xFF8B5CF6L, 0xFFA855F7L, 0xFF2563EBL)
+        listOf(0xFF4285F4L, 0xFF00D9FFL, 0xFF873BFFL, 0xFFD946EFL, 0xFFEA4335L, 0xFFFBBC05L, 0xFF4285F4L)
       EdgeLightPreset.VOICE_LISTENING ->
         listOf(
+          0xFF4285F4L, // Google Blue
+          0xFF00D9FFL, // Cyan
           0xFF22D3EEL,
-          0xFF3B82F6L,
+          0xFF34A853L, // Google Green
+          0xFFFBBC05L, // Google Yellow
+          0xFFEA4335L, // Google Red
+          0xFFEC4899L,
+          0xFF873BFFL,
           0xFF8B5CF6L,
-          0xFFEC4899L,
-          0xFFFDE68AL,
-          0xFFEC4899L,
           0xFF3B82F6L,
-          0xFF22D3EEL,
+          0xFFFDE68AL,
+          0xFF4285F4L,
         )
       EdgeLightPreset.LIVE_SEARCH ->
-        listOf(0xFF0EA5E9L, 0xFF38BDF8L, 0xFF6366F1L, 0xFF8B5CF6L, 0xFF0EA5E9L)
+        listOf(0xFF0EA5E9L, 0xFF00D9FFL, 0xFF4285F4L, 0xFF873BFFL, 0xFF0EA5E9L)
       EdgeLightPreset.DEEP_RESEARCH ->
-        listOf(0xFF14B8A6L, 0xFF22D3EEL, 0xFF3B82F6L, 0xFFA855F7L, 0xFF14B8A6L)
+        listOf(0xFF14B8A6L, 0xFF00D9FFL, 0xFF287BFFL, 0xFF873BFFL, 0xFF14B8A6L)
       EdgeLightPreset.AI_GENERATING ->
         listOf(
+          0xFF287BFFL,
+          0xFF00D9FFL,
           0xFF22D3EEL,
           0xFF3B82F6L,
-          0xFF6366F1L,
+          0xFF873BFFL,
           0xFF8B5CF6L,
-          0xFFA855F7L,
+          0xFFD946EFL,
           0xFFEC4899L,
           0xFFFDE68AL,
-          0xFF22D3EEL,
+          0xFF4285F4L,
+          0xFFEA4335L,
+          0xFFFBBC05L,
+          0xFF34A853L,
+          0xFF287BFFL,
         )
       EdgeLightPreset.NOTIFICATION_ALERT ->
-        listOf(0xFF22D3EEL, 0xFF3B82F6L, 0xFFA855F7L, 0xFF22D3EEL)
+        listOf(0xFF00D9FFL, 0xFF287BFFL, 0xFFD946EFL, 0xFF00D9FFL)
       EdgeLightPreset.CUSTOM_GRADIENT ->
         listOf(
           config.primaryColorArgb,

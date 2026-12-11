@@ -4,8 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.ToneGenerator
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -729,8 +734,12 @@ class AndroidTextToSpeechEngine @Inject constructor(
           filterLang.isNullOrBlank() || v.locale.language.equals(filterLang, ignoreCase = true)
         }
         .sortedWith(
-          compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
+          compareByDescending<android.speech.tts.Voice> {
+            val n = it.name.lowercase()
+            n.contains("neural") || n.contains("wavenet") || n.contains("chirp") || n.contains("studio")
+          }
             .thenByDescending { it.quality }
+            .thenByDescending { it.isNetworkConnectionRequired }
             .thenBy { it.locale.toLanguageTag() }
         )
         .take(24)
@@ -1000,10 +1009,65 @@ class VoiceController @Inject constructor(
 
   fun playActivationChime(preferences: VoicePreferences) {
     if (!preferences.activationSoundEnabled) return
-    runCatching {
-      val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 48)
-      tg.startTone(ToneGenerator.TONE_PROP_ACK, 95)
-      Handler(Looper.getMainLooper()).postDelayed({ runCatching { tg.release() } }, 160L)
+    val ok =
+      runCatching {
+        val sampleRate = 24_000
+        val durationSec = 0.44
+        val count = (sampleRate * durationSec).toInt()
+        val samples = ShortArray(count)
+        // Sparkling futuristic 4-step ascending harmonic chord ("Jhakanaaka" startup signature)
+        val notesHz = doubleArrayOf(523.25, 659.25, 783.99, 1046.50) // C5 -> E5 -> G5 -> C6
+        val harmonicHz = doubleArrayOf(1046.50, 1318.51, 1567.98, 2093.00)
+        for (i in 0 until count) {
+          val t = i.toDouble() / sampleRate
+          var mix = 0.0
+          // Warm bass bloom underneath the opening note
+          val bassEnv = (t / 0.014).coerceAtMost(1.0) * exp(-t * 9.5)
+          mix += 0.24 * bassEnv * sin(2.0 * PI * 261.63 * t)
+
+          for (n in notesHz.indices) {
+            val onset = n * 0.055
+            if (t >= onset) {
+              val nt = t - onset
+              val env = (nt / 0.008).coerceAtMost(1.0) * exp(-nt * if (n == notesHz.lastIndex) 7.2 else 11.5)
+              val fundamental = sin(2.0 * PI * notesHz[n] * nt)
+              val overtone = 0.42 * sin(2.0 * PI * harmonicHz[n] * nt)
+              val shimmer = if (n >= 2) 0.16 * sin(2.0 * PI * (harmonicHz[n] * 1.5) * nt) else 0.0
+              mix += env * (0.42 * fundamental + overtone + shimmer)
+            }
+          }
+          val masterFadeOut = if (t > 0.36) ((0.44 - t) / 0.08).coerceIn(0.0, 1.0) else 1.0
+          samples[i] = (mix * masterFadeOut * 11_500.0).toInt().coerceIn(-32_767, 32_767).toShort()
+        }
+        val track =
+          AudioTrack.Builder()
+            .setAudioAttributes(
+              AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            )
+            .setAudioFormat(
+              AudioFormat.Builder()
+                .setSampleRate(sampleRate)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .build()
+            )
+            .setBufferSizeInBytes(samples.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+        track.write(samples, 0, samples.size)
+        track.play()
+        Handler(Looper.getMainLooper()).postDelayed({ runCatching { track.stop(); track.release() } }, 540L)
+        true
+      }.getOrDefault(false)
+    if (!ok) {
+      runCatching {
+        val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
+        tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 160)
+        Handler(Looper.getMainLooper()).postDelayed({ runCatching { tg.release() } }, 240L)
+      }
     }
   }
 

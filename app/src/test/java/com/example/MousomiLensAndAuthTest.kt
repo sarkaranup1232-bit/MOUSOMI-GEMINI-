@@ -191,7 +191,7 @@ class MousomiLensAndAuthTest {
         captureId = "cap_1",
         capturedFilePath = "/tmp/periwinkle.jpg",
         mode = LensMode.IDENTIFY,
-        modelUsed = "gemini-2.5-flash",
+        modelUsed = "gemini-4-hydrogen",
       )
 
     assertEquals("Catharanthus roseus (Madagascar Periwinkle)", parsed.identifiedName)
@@ -365,7 +365,7 @@ class MousomiLensAndAuthTest {
               caption = "Web Reference • Raspberry Pi",
             )
           ),
-        modelUsed = "gemini-2.5-flash",
+        modelUsed = "gemini-4-hydrogen",
       )
 
     var selectedId: String? = "comp_1"

@@ -83,6 +83,7 @@ enum class RichLinkKind(val label: String) {
   YOUTUBE("YouTube"),
   INSTAGRAM("Instagram"),
   WHATSAPP("WhatsApp"),
+  MAPS("Google Maps"),
   ANDROID_APP("Android App"),
   WEBSITE("Website"),
 }

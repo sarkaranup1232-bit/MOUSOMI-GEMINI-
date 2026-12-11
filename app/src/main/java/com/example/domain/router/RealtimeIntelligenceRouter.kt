@@ -94,11 +94,11 @@ class RealtimeIntelligenceRouter @Inject constructor(
       return IntelligenceIntent.CHART_VISUALIZATION
     }
 
-    if (mapsKeywords.any { it in q }) {
+    if (isMapsSearchQuery(q)) {
       return IntelligenceIntent.MAPS_SEARCH
     }
 
-    if (liveSearchKeywords.any { it in q }) {
+    if (isLiveSearchQuery(q)) {
       return IntelligenceIntent.LIVE_SEARCH
     }
 
@@ -154,6 +154,9 @@ class RealtimeIntelligenceRouter @Inject constructor(
   }
 
   private fun isDeviceActionCommand(q: String): Boolean {
+    if (q.startsWith("open now") || (q.startsWith("open ") && isMapsSearchQuery(q))) {
+      return false
+    }
     val directPrefixes = listOf("open ", "launch ", "search app", "find app", "copy ", "show installed apps")
     if (directPrefixes.any { q.startsWith(it) }) {
       return true
@@ -163,6 +166,7 @@ class RealtimeIntelligenceRouter @Inject constructor(
         "open youtube",
         "open chrome",
         "open whatsapp",
+        "open telegram",
         "open gallery",
         "open camera",
         "open settings",
@@ -182,6 +186,18 @@ class RealtimeIntelligenceRouter @Inject constructor(
     val composeVerb = listOf("compose ", "generate ", "create ", "make ", "produce ")
     val audioNoun = listOf("music", "song", "beat", "melody", "track", "instrumental", "soundtrack", "jingle")
     return composeVerb.any { it in q } && audioNoun.any { it in q }
+  }
+
+  private fun isLiveSearchQuery(q: String): Boolean {
+    if (liveSearchKeywords.any { it in q }) return true
+    return liveSearchWordPatterns.any { it.containsMatchIn(q) }
+  }
+
+  private fun isMapsSearchQuery(q: String): Boolean {
+    if (mapsKeywords.any { it in q }) return true
+    val placeNoun = mapsPlaceNouns.any { it in q }
+    val localQualifier = mapsLocalQualifiers.any { it in q }
+    return placeNoun && localQualifier
   }
 
   private fun isCasualGreeting(q: String): Boolean {
@@ -225,14 +241,23 @@ class RealtimeIntelligenceRouter @Inject constructor(
 
     private val liveSearchKeywords =
       listOf(
-        "today's", "today ", "latest ", "current ", "currently", "news", "breaking", "recent ",
-        "this week", "this month", "search ", "serch ", "look up", "find today", "up to date",
-        "chief minister", "cm of ", "prime minister", "president of ", "governor of ",
-        "who is the current", "youtube trends", "trending on youtube", "trending videos",
-        "live score", "stock price", "share price", "exchange rate", "bitcoin price", "gold price",
-        "weather", "release date", "latest version", "current version", "2026",
-        "আজকের", "সর্বশেষ", "খবর", "khobor", "মুখ্যমন্ত্রী", "প্রধানমন্ত্রী",
-        "ताज़ा", "समाचार", "मुख्यमंत्री", "प्रधानमंत्री",
+        "today's", "today", "right now", "this week", "this month", "look up", "find today",
+        "up to date", "up-to-date", "chief minister", "cm of ", "prime minister", "president of ",
+        "governor of ", "who is the current", "youtube trends", "trending on youtube",
+        "trending videos", "latest video", "new video", "youtube video", "watch video",
+        "live score", "match score", "cricket score", "football score", "stock price",
+        "share price", "exchange rate", "market rate", "bitcoin price", "gold price",
+        "petrol price", "weather", "forecast", "release date", "latest version",
+        "current version", "breaking news", "2026",
+        "আজকে", "আজকের", "এখন", "নতুন", "সাম্প্রতিক", "এই মুহূর্তের", "বর্তমান",
+        "সর্বশেষ", "খবর", "নিউজ", "আবহাওয়া", "আবহাওয়া", "বাজারদর", "খেলার স্কোর",
+        "স্কোর", "টাকার রেট", "সোনার দাম", "ভিডিও", "ইউটিউব", "khobor", "মুখ্যমন্ত্রী",
+        "প্রধানমন্ত্রী", "ताज़ा", "समाचार", "मुख्यमंत्री", "प्रधानमंत्री", "आज का", "मौसम",
+      )
+
+    private val liveSearchWordPatterns =
+      listOf(
+        Regex("\\b(?:latest|current|currently|recent|news|breaking|trending|score|scores|price|live|now|search|serch)\\b"),
       )
 
     private val chartKeywords =
@@ -269,10 +294,26 @@ class RealtimeIntelligenceRouter @Inject constructor(
 
     private val mapsKeywords =
       listOf(
-        "nearby ", "near me", "directions to", "route to", "google maps",
+        "nearby", "near me", "directions to", "route to", "google maps", "live route",
         "restaurants near", "restaurants in ", "hotels near", "hotels in ",
         "cafes near", "hospital near", "places to visit in", "how far is",
-        "distance from ", "map of ", "kothay ache", "কাছাকাছি ",
+        "distance from ", "map of ", "kothay ache", "কাছাকাছি", "আশেপাশে",
+        "যাওয়ার রাস্তা", "যাবার রাস্তা", "রাস্তা দেখাও", "কিভাবে যাব", "কীভাবে যাব",
+        "ম্যাপে দেখাও", "দিকনির্দেশ", "কোথায় অবস্থিত", "দূরত্ব", "খোলা থাকা দোকান",
+        "খোলা দোকান", "রেস্তোরাঁ", "রেস্টুরেন্ট",
+      )
+
+    private val mapsPlaceNouns =
+      listOf(
+        "restaurant", "shop", "store", "cafe", "hospital", "pharmacy", "clinic",
+        "atm", "bank", "hotel", "petrol", "fuel", "station",
+        "দোকান", "রেস্তোরাঁ", "হাসপাতাল", "ফার্মেসি", "ব্যাংক", "হোটেল", "পাম্প",
+      )
+
+    private val mapsLocalQualifiers =
+      listOf(
+        "open now", "open", "closest", "nearest", "around me", "location", "distance",
+        "route", "directions", "খোলা", "কাছে", "আশেপাশে", "লোকেশন", "দূরত্ব",
       )
   }
 }

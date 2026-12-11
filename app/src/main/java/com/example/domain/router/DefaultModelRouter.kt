@@ -337,6 +337,10 @@ class DefaultModelRouter @Inject constructor(
     val groqHelperSpec = VerifiedModelCatalog.createGroqHelperGuardSpec(settings.groqHelperGuardModelId)
     return when (req) {
       VerifiedModelCatalog.HYDROGEN_SLOT_ID, "GEMINI_4_HYDROGEN", "GEMINI_PRO", hydrogenSpec.id -> hydrogenSpec
+      VerifiedModelCatalog.NEON_GROUNDING_MODEL_ID, "gemini_4_neon", "GEMINI_4_NEON" ->
+        VerifiedModelCatalog.createNeonGroundingSpec()
+      VerifiedModelCatalog.ARGON_PRO_MODEL_ID, "gemini_4_argon", "GEMINI_4_ARGON" ->
+        VerifiedModelCatalog.createArgonProSpec()
       VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID -> VerifiedModelCatalog.createFlash38Spec()
       VerifiedModelCatalog.BALANCED_CODING_36_ID -> VerifiedModelCatalog.createFlash36Spec()
       VerifiedModelCatalog.POLLINATIONS_FLUX_ID -> VerifiedModelCatalog.createPollinationsFluxSpec()

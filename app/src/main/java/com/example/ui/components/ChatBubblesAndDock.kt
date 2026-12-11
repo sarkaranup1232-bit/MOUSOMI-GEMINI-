@@ -55,11 +55,13 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -105,14 +107,29 @@ import com.example.domain.model.ImageVersionRecord
 import com.example.domain.model.ManagedTaskItem
 import com.example.domain.model.MediaAttachmentKind
 import com.example.domain.model.OperatingMode
+import com.example.domain.model.VerifiedModelCatalog
 import com.example.ui.model.AiModelOption
 import com.example.ui.model.AttachmentPreview
 import com.example.ui.model.ChatMessage
 import com.example.ui.model.SuggestionIconType
 import com.example.ui.model.SuggestionItem
+import com.example.ui.model.TopBarModelVariant
 import com.example.ui.theme.GradientBlue
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ElectricBlue
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.platform.LocalUriHandler
+import com.example.domain.model.ResearchActivitySnapshot
+import com.example.domain.model.ResponseBlock
+import com.example.domain.model.SearchResultItem
+import com.example.ui.theme.GoogleAiModeCardDark
+import com.example.ui.theme.GoogleAiModeSurfaceDark
+import com.example.ui.theme.GoogleBlue
 import com.example.ui.theme.LocalMousomiColors
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -141,23 +158,33 @@ fun GeminiTopBar(
   onSelectOperatingMode: (OperatingMode) -> Unit = {},
   onOpenImageStudio: () -> Unit = {},
   onOpenSettings: () -> Unit = {},
+  hydrogenBackingModelId: String = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
+  onSelectTopBarVariant: (TopBarModelVariant) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalMousomiColors.current
   val onBg = MaterialTheme.colorScheme.onBackground
   var showQuickTitleMenu by remember { mutableStateOf(false) }
+  var showModelVariantMenu by remember { mutableStateOf(false) }
+
+  val activeVariant =
+    remember(selectedModel, hydrogenBackingModelId) {
+      TopBarModelVariant.resolveActive(selectedModel, hydrogenBackingModelId)
+    }
 
   val pillModelLabel =
     when {
       selectedModel == AiModelOption.MOUSOMI_AUTO && !resolvedAutoModelName.isNullOrBlank() ->
         resolvedAutoModelName
-      selectedModel == AiModelOption.MOUSOMI_AUTO -> "Gemini 1.5 Pro"
-      else -> selectedModel.displayName
+      selectedModel == AiModelOption.GEMINI_IMAGE_STUDIO || selectedModel == AiModelOption.GEMINI_LIVE_AUDIO ->
+        selectedModel.displayName
+      else -> activeVariant.title
     }
 
   val avatarInitial =
-    authSession?.displayName?.trim()?.takeIf { it.isNotEmpty() && it != "Mousomi User" }
-      ?.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+    authSession?.takeIf { it.isSignedIn && !it.isGuest }?.displayName?.trim()
+      ?.takeIf { it.isNotEmpty() && it != "Mousomi User" && it != "Guest User" }
+      ?.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
 
   Box(
     modifier =
@@ -284,33 +311,102 @@ fun GeminiTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Surface(
-          onClick = onOpenModelSelector,
-          shape = CircleShape,
-          color = if (colors.isDark) Color(0xFF171C26) else Color.White,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
-          modifier = Modifier.testTag("model_selector_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box {
+          Surface(
+            onClick = { showModelVariantMenu = true },
+            shape = CircleShape,
+            color = if (colors.isDark) Color(0xFF171C26) else Color.White,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
+            modifier = Modifier.testTag("model_selector_button"),
           ) {
-            Text(
-              text = pillModelLabel,
-              color = onBg,
-              fontFamily = DisplayFontFamily,
-              fontWeight = FontWeight.Medium,
-              fontSize = 13.5.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.widthIn(max = 176.dp),
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-            Icon(
-              imageVector = Icons.Rounded.ArrowDropDown,
-              contentDescription = stringResource(R.string.cd_model_selector),
-              tint = onBg,
-              modifier = Modifier.size(18.dp),
+            Row(
+              modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = pillModelLabel,
+                color = onBg,
+                fontFamily = DisplayFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 176.dp),
+              )
+              Spacer(modifier = Modifier.width(2.dp))
+              Icon(
+                imageVector = Icons.Rounded.ArrowDropDown,
+                contentDescription = stringResource(R.string.cd_model_selector),
+                tint = onBg,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+
+          DropdownMenu(
+            expanded = showModelVariantMenu,
+            onDismissRequest = { showModelVariantMenu = false },
+            modifier = Modifier.testTag("top_bar_model_dropdown"),
+          ) {
+            TopBarModelVariant.entries.forEach { variant ->
+              val isSelected =
+                variant == activeVariant &&
+                  selectedModel != AiModelOption.GEMINI_IMAGE_STUDIO &&
+                  selectedModel != AiModelOption.GEMINI_LIVE_AUDIO
+              DropdownMenuItem(
+                text = {
+                  Column {
+                    Text(
+                      text = variant.title,
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    )
+                    Text(
+                      text = variant.subtitle,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.mutedText,
+                    )
+                  }
+                },
+                trailingIcon =
+                  if (isSelected) {
+                    {
+                      Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Selected",
+                        tint = colors.liveButtonBlue,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  } else null,
+                onClick = {
+                  showModelVariantMenu = false
+                  onSelectTopBarVariant(variant)
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("topbar_variant_${variant.name}"),
+              )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            DropdownMenuItem(
+              text = {
+                Text(
+                  text = "Model Settings & Custom IDs…",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.Medium,
+                )
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Outlined.Tune,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+              },
+              onClick = {
+                showModelVariantMenu = false
+                onOpenModelSelector()
+              },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("topbar_variant_custom_settings"),
             )
           }
         }
@@ -404,11 +500,7 @@ fun GeminiWelcomeCanvas(
 ) {
   val colors = LocalMousomiColors.current
   val onBg = MaterialTheme.colorScheme.onBackground
-  val defaultGreetingName = stringResource(R.string.greeting_line_two)
-  val resolvedGreetingName =
-    authSession?.takeIf { it.isSignedIn && it.displayName.isNotBlank() && it.displayName != "Mousomi User" }
-      ?.displayName?.trim()?.substringBefore(" ")
-      ?: defaultGreetingName
+  val resolvedFirstName = com.example.domain.auth.resolveGreetingFirstName(authSession)
 
   BoxWithConstraints(
     modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -434,23 +526,25 @@ fun GeminiWelcomeCanvas(
         modifier = Modifier.padding(horizontal = 8.dp),
       ) {
         Text(
-          text = stringResource(R.string.greeting_line_one) + " ",
+          text = if (resolvedFirstName != null) "Hello, " else stringResource(R.string.greeting_line_one),
           color = onBg,
           fontFamily = DisplayFontFamily,
           fontWeight = FontWeight.Medium,
           fontSize = if (isCompactHeight) 26.sp else 33.sp,
           lineHeight = if (isCompactHeight) 32.sp else 40.sp,
         )
-        Text(
-          text = resolvedGreetingName,
-          color = if (colors.isDark) GradientBlue else Color(0xFF0B63F6),
-          fontFamily = DisplayFontFamily,
-          fontWeight = FontWeight.Medium,
-          fontSize = if (isCompactHeight) 26.sp else 33.sp,
-          lineHeight = if (isCompactHeight) 32.sp else 40.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        if (resolvedFirstName != null) {
+          Text(
+            text = resolvedFirstName,
+            color = if (colors.isDark) GradientBlue else Color(0xFF0B63F6),
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = if (isCompactHeight) 26.sp else 33.sp,
+            lineHeight = if (isCompactHeight) 32.sp else 40.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
 
       Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 26.dp))
@@ -562,6 +656,7 @@ fun ChatMessagesList(
   onSaveMusic: (GeneratedMusicResult) -> Unit = {},
   onShareMusic: (GeneratedMusicResult) -> Unit = {},
   onFollowUpSuggestionClick: (String) -> Unit = {},
+  researchActivity: ResearchActivitySnapshot? = null,
 ) {
   val listState = rememberLazyListState()
   val lastTextLen = messages.lastOrNull()?.text?.length ?: 0
@@ -608,6 +703,7 @@ fun ChatMessagesList(
         AssistantChatBubble(
           message = message,
           responseState = if (isLast) responseState else AiResponseState.Idle,
+          researchActivity = if (isLast) researchActivity else null,
           isSpeakingThis = voiceState is VoiceState.Speaking && voiceState.messageId == message.id,
           onOpenSettings = onOpenSettings,
           onRegenerate = { onRegenerateMessage(message) },
@@ -708,10 +804,12 @@ private fun UserChatBubble(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AssistantChatBubble(
   message: ChatMessage,
   responseState: AiResponseState,
+  researchActivity: ResearchActivitySnapshot? = null,
   isSpeakingThis: Boolean,
   onOpenSettings: () -> Unit,
   onRegenerate: () -> Unit,
@@ -739,6 +837,40 @@ private fun AssistantChatBubble(
   val context = LocalContext.current
   @Suppress("DEPRECATION")
   val clipboard = LocalClipboardManager.current
+  var activeSheetSources by remember { mutableStateOf<List<SearchResultItem>?>(null) }
+
+  val messageSources =
+    remember(message.blocks) {
+      message.blocks
+        .filterIsInstance<ResponseBlock.SourceCitations>()
+        .flatMap { it.sources }
+    }
+
+  val liveSearchFavicons =
+    remember(researchActivity, messageSources) {
+      val telemetryFavicons =
+        researchActivity?.liveSources.orEmpty().mapNotNull { live ->
+          live.faviconUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: live.domain.takeIf { it.isNotBlank() }?.let {
+              "https://www.google.com/s2/favicons?domain=$it&sz=64"
+            }
+        }
+      val blockFavicons =
+        messageSources.mapNotNull { src ->
+          src.faviconUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: src.sourceDomain.takeIf { it.isNotBlank() }?.let {
+              "https://www.google.com/s2/favicons?domain=$it&sz=64"
+            }
+        }
+      (telemetryFavicons + blockFavicons).distinct().take(4)
+    }
+
+  if (activeSheetSources != null) {
+    CitationSourcesBottomSheet(
+      sources = activeSheetSources.orEmpty(),
+      onDismiss = { activeSheetSources = null },
+    )
+  }
 
   Row(
     modifier = Modifier.fillMaxWidth().testTag("assistant_chat_bubble_${message.id}"),
@@ -755,7 +887,9 @@ private fun AssistantChatBubble(
 
     Surface(
       shape = RoundedCornerShape(topStart = 6.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 22.dp),
-      color = colors.assistantBubbleContainer.copy(alpha = if (colors.isDark) 0.82f else 0.95f),
+      color =
+        if (colors.isDark) GoogleAiModeSurfaceDark
+        else colors.assistantBubbleContainer.copy(alpha = 0.95f),
       border =
         BorderStroke(
           1.dp,
@@ -766,19 +900,35 @@ private fun AssistantChatBubble(
     ) {
       Column(modifier = Modifier.padding(16.dp)) {
         if (message.isStreaming && message.text.isBlank()) {
+          val isSearchingPhase = responseState is AiResponseState.Searching
           val statusLabel =
             when (responseState) {
-              is AiResponseState.Thinking -> responseState.detail
-              is AiResponseState.Searching -> responseState.detail
+              is AiResponseState.Thinking ->
+                if (responseState.detail.startsWith("Classifying", ignoreCase = true)) {
+                  stringResource(R.string.status_analysing_query)
+                } else {
+                  responseState.detail
+                }
+              is AiResponseState.Searching -> stringResource(R.string.status_searching_web)
               is AiResponseState.Generating -> "Generating with ${responseState.modelName}…"
-              AiResponseState.Loading -> "Preparing request…"
-              else -> "Thinking…"
+              AiResponseState.Loading -> stringResource(R.string.status_analysing_query)
+              else -> stringResource(R.string.status_analysing_query)
             }
-          StreamingResponseIndicator(statusText = statusLabel)
+          StreamingResponseIndicator(
+            statusText = statusLabel,
+            isSearching = isSearchingPhase,
+            faviconUrls = liveSearchFavicons,
+          )
         } else if (message.text.isNotBlank()) {
           MarkdownMessageContent(
             markdown = message.text,
             textColor = if (message.isError) Color(0xFFFCA5A5) else onBg,
+            sources = messageSources,
+            onCitationClick = { clickedSources ->
+              if (clickedSources.isNotEmpty()) {
+                activeSheetSources = clickedSources
+              }
+            },
           )
         }
 
@@ -1070,6 +1220,187 @@ fun InlineImagePreviewCard(
                 Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent))
               )
         )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CitationSourcesBottomSheet(
+  sources: List<SearchResultItem>,
+  onDismiss: () -> Unit,
+) {
+  val colors = LocalMousomiColors.current
+  val uriHandler = LocalUriHandler.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = if (colors.isDark) GoogleAiModeSurfaceDark else MaterialTheme.colorScheme.surface,
+    modifier = Modifier.testTag("citation_sources_bottom_sheet"),
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Sources for this point",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Surface(
+          shape = CircleShape,
+          color = GoogleBlue.copy(alpha = 0.16f),
+        ) {
+          Text(
+            text = "${sources.size} ${if (sources.size == 1) "source" else "sources"}",
+            color = if (colors.isDark) Color(0xFF8AB4F8) else GoogleBlue,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        sources.forEachIndexed { idx, src ->
+          val canOpen = src.url.startsWith("https://", ignoreCase = true)
+          val isMapLink =
+            src.url.contains("maps.google", ignoreCase = true) ||
+              src.url.contains("google.com/maps", ignoreCase = true)
+          val publisherLabel = src.publisher.ifBlank { src.sourceDomain }
+          val initialChar = publisherLabel.firstOrNull()?.uppercaseChar()?.toString() ?: "S"
+          val faviconModel =
+            src.faviconUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+              ?: src.sourceDomain.takeIf { it.isNotBlank() }?.let {
+                "https://www.google.com/s2/favicons?domain=$it&sz=64"
+              }
+
+          Surface(
+            onClick = { if (canOpen) runCatching { uriHandler.openUri(src.url) } },
+            shape = RoundedCornerShape(16.dp),
+            color = if (colors.isDark) GoogleAiModeCardDark else MaterialTheme.colorScheme.surfaceVariant,
+            border =
+              BorderStroke(
+                width = 1.dp,
+                color =
+                  if (colors.isDark) Color.White.copy(alpha = 0.10f)
+                  else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("sheet_source_item_$idx"),
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier =
+                    Modifier
+                      .size(24.dp)
+                      .clip(CircleShape)
+                      .background(
+                        if (isMapLink) NeonGreen.copy(alpha = 0.18f)
+                        else GoogleBlue.copy(alpha = 0.18f)
+                      ),
+                ) {
+                  if (isMapLink) {
+                    Icon(
+                      imageVector = Icons.Outlined.Place,
+                      contentDescription = "Google Maps",
+                      tint = NeonGreen,
+                      modifier = Modifier.size(14.dp),
+                    )
+                  } else {
+                    Text(
+                      text = initialChar,
+                      color = if (colors.isDark) Color(0xFF8AB4F8) else GoogleBlue,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    if (!faviconModel.isNullOrBlank()) {
+                      AsyncImage(
+                        model = faviconModel,
+                        contentDescription = "$publisherLabel favicon",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(18.dp).clip(CircleShape),
+                      )
+                    }
+                  }
+                }
+                Text(
+                  text = publisherLabel,
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.weight(1f),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                  imageVector = Icons.Outlined.OpenInNew,
+                  contentDescription = "Open ${src.url}",
+                  tint = if (canOpen) MaterialTheme.colorScheme.primary else colors.mutedText,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+
+              Text(
+                text = src.title.ifBlank { src.sourceDomain },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+
+              if (src.snippet.isNotBlank()) {
+                Text(
+                  text = src.snippet.take(180),
+                  color = colors.mutedText,
+                  style = MaterialTheme.typography.bodySmall,
+                  maxLines = 3,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Public,
+                  contentDescription = null,
+                  tint = colors.mutedText,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = src.sourceDomain,
+                  color = colors.mutedText,
+                  style = MaterialTheme.typography.labelSmall,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
       }
     }
   }

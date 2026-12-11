@@ -493,8 +493,8 @@ class OneTapApiActivationService @Inject constructor(
           val preferredHydrogen =
             rawIds.firstOrNull { it.contains("4-hydrogen") }
               ?: rawIds.firstOrNull { it.contains("3.8-flash") }
-              ?: rawIds.firstOrNull { it.contains("2.5-flash") }
-              ?: rawIds.firstOrNull { it.contains("flash") }
+              ?: rawIds.firstOrNull { it.contains("3.5-flash-lite") }
+              ?: rawIds.firstOrNull { it.contains("flash") && !it.contains("2.5") && !it.contains("2.0") }
               ?: existingSettings.hydrogenBackingModelId
           val preferredImageModel =
             rawIds.firstOrNull { it.contains("nano-banana") }

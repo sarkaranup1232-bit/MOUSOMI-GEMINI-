@@ -18,6 +18,8 @@ sealed interface AgentCommandIntent {
     val explanation: String,
     val fallbackSettingsQuery: String?,
   ) : AgentCommandIntent
+  data class ToggleTorch(val enable: Boolean?) : AgentCommandIntent
+  data class NavigateMaps(val destination: String, val turnByTurn: Boolean) : AgentCommandIntent
   data class GenerateImage(val imagePrompt: String) : AgentCommandIntent
   data class ExecuteAgentTask(val rawCommand: String) : AgentCommandIntent
 }
@@ -149,28 +151,92 @@ class AssistantAgentCommandRouter @Inject constructor() {
       return AgentCommandIntent.AnalyzeCurrentScreen(clean)
     }
 
-    // 5. OS-restricted silent hardware/system toggles on Android 12+
+    // 5. Real Hardware Flashlight / Torch commands (English + Bengali)
+    detectTorchCommand(clean, lower)?.let { return it }
+
+    // 6. Real Google Maps / Bengali Route Navigation commands
+    detectMapsCommand(clean, lower)?.let { return it }
+
+    // 7. OS-restricted silent hardware/system toggles on Android 12+
     val silentToggleMatch = detectUnsupportedSilentToggle(lower)
     if (silentToggleMatch != null) {
       return silentToggleMatch
     }
 
-    // 6. Voice / text AI Image Generation command
+    // 8. Voice / text AI Image Generation command
     MediaFileService.extractImageGenerationPrompt(clean)?.let { imgPrompt ->
       return AgentCommandIntent.GenerateImage(imgPrompt)
     }
 
-    // 7. System Agent Commands (Volume, Media, Favorite Music, YouTube search, WhatsApp call,
+    // 9. System Agent Commands (Volume, Media, Favorite Music, YouTube search, WhatsApp call,
     // Call History, Contact search, Battery/Device, Location, Files, Calendar, To-Do/Notes, Hotword check)
     if (isStructuredAgentTask(lower)) {
       return AgentCommandIntent.ExecuteAgentTask(clean)
     }
 
-    // 8. Verified direct app launches, settings panels, alarms, maps, clipboard
+    // 10. Verified direct app launches, settings panels, alarms, maps, clipboard
     if (isDirectDeviceAction(lower)) {
       return AgentCommandIntent.OpenTargetOrSetting(clean)
     }
 
+    return null
+  }
+
+  private fun detectTorchCommand(clean: String, lower: String): AgentCommandIntent.ToggleTorch? {
+    val isTorchMention =
+      "flashlight" in lower ||
+        "torch" in lower ||
+        "টর্চ" in clean ||
+        "ফ্ল্যাশলাইট" in clean
+    if (!isTorchMention) return null
+
+    val isOff =
+      "turn off" in lower || "switch off" in lower || "disable" in lower || lower.endsWith(" off") ||
+        "বন্ধ" in clean || "অফ" in clean || "নিভিয়ে" in clean || "নিভাও" in clean
+    val isOn =
+      "turn on" in lower || "switch on" in lower || "enable" in lower || lower.endsWith(" on") ||
+        "জ্বালাও" in clean || "চালু" in clean || "অন করো" in clean || "জ্বালা" in clean
+
+    return AgentCommandIntent.ToggleTorch(
+      enable = when {
+        isOff -> false
+        isOn -> true
+        else -> null
+      }
+    )
+  }
+
+  private fun detectMapsCommand(clean: String, lower: String): AgentCommandIntent.NavigateMaps? {
+    val turnByTurn =
+      lower.startsWith("navigate to ") ||
+        lower.startsWith("directions to ") ||
+        lower.startsWith("route to ") ||
+        "যাওয়ার রাস্তা" in clean ||
+        "রাস্তা দেখাও" in clean ||
+        "কিভাবে যাব" in clean ||
+        "কীভাবে যাব" in clean ||
+        "দিকনির্দেশ" in clean
+
+    val englishPrefixes = listOf("navigate to ", "directions to ", "find on maps ", "route to ", "open maps for ")
+    englishPrefixes.firstOrNull { lower.startsWith(it) }?.let { prefix ->
+      val dest = clean.drop(prefix.length).trim()
+      if (dest.isNotBlank() && dest.lowercase(Locale.US) != "settings") {
+        return AgentCommandIntent.NavigateMaps(destination = dest, turnByTurn = turnByTurn)
+      }
+    }
+
+    val bengaliMarkers = listOf("যাওয়ার রাস্তা দেখাও", "যাবার রাস্তা দেখাও", "যাওয়ার রাস্তা", "রাস্তা দেখাও", "কিভাবে যাব", "কীভাবে যাব", "ম্যাপে দেখাও")
+    val matchedMarker = bengaliMarkers.firstOrNull { it in clean }
+    if (matchedMarker != null) {
+      val dest =
+        clean
+          .replace(matchedMarker, "")
+          .replace("এ ", " ")
+          .replace("তে ", " ")
+          .trim()
+          .ifBlank { clean }
+      return AgentCommandIntent.NavigateMaps(destination = dest, turnByTurn = true)
+    }
     return null
   }
 
@@ -284,8 +350,7 @@ class AssistantAgentCommandRouter @Inject constructor() {
             "Android restricts silent toggling of $togglePrefix to system settings. Opening Android Settings so you can toggle it directly.",
           fallbackSettingsQuery = "settings",
         )
-      togglePrefix.contains("flashlight") || togglePrefix == "torch" ||
-        togglePrefix.contains("brightness") || togglePrefix.contains("dark mode") ->
+      togglePrefix.contains("brightness") || togglePrefix.contains("dark mode") ->
         AgentCommandIntent.UnsupportedSilentToggle(
           featureName = togglePrefix.replaceFirstChar { it.uppercase() },
           explanation =
@@ -325,7 +390,10 @@ class AssistantAgentCommandRouter @Inject constructor() {
       }
       return true
     }
-    return lower == "open alarms" || lower == "open camera" || lower == "open settings"
+    if (lower.endsWith(" খোলো") || lower.endsWith(" ওপেন করো") || lower.endsWith(" চালু করো")) {
+      return true
+    }
+    return lower == "open alarms" || lower == "open camera" || lower == "open settings" || lower == "open telegram"
   }
 
   private fun matchesAny(input: String, vararg phrases: String): Boolean =

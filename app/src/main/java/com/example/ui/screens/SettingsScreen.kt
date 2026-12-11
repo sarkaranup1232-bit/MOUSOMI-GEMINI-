@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -80,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.example.core.assistant.AssistantRoleHelper
@@ -101,6 +103,7 @@ import com.example.domain.model.LiveDiscoveredModel
 import com.example.domain.model.OneTapActivationResult
 import com.example.domain.model.ProviderConnectionHealth
 import com.example.domain.model.ProviderTestReport
+import com.example.domain.model.ProviderType
 import com.example.domain.model.ResponseLanguage
 import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.model.VoiceGender
@@ -282,6 +285,20 @@ fun SettingsScreen(
           isTesting = isTestingGemini,
           report = geminiTestReport,
           discoveredModels = discoveredGeminiModels,
+          providerType = ProviderType.GEMINI,
+          recommendedQuickSelectIds =
+            listOf(
+              VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
+              VerifiedModelCatalog.NEON_GROUNDING_MODEL_ID,
+              VerifiedModelCatalog.DEFAULT_LIVE_AUDIO_MODEL_ID,
+              VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
+              VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
+              VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+              "gemini-3.1-flash-lite-image",
+            ),
+          keyPortalLabel = "Get Gemini API Key (Google AI Studio)",
+          keyPortalUrl = "https://aistudio.google.com/app/apikey",
+          keyPortalTestTag = "open_gemini_key_link",
           onSaveKey = {
             if (onSaveSettings()) {
               scope.launch { snackbarHostState.showSnackbar("Google Gemini API key saved") }
@@ -307,6 +324,17 @@ fun SettingsScreen(
           isTesting = isTestingGroq,
           report = groqTestReport,
           discoveredModels = discoveredGroqModels,
+          providerType = ProviderType.GROQ,
+          recommendedQuickSelectIds =
+            listOf(
+              VerifiedModelCatalog.FALLBACK_GROQ_MODEL_ID,
+              VerifiedModelCatalog.GROQ_INSTANT_8B_MODEL_ID,
+              VerifiedModelCatalog.GROQ_WHISPER_STT_MODEL_ID,
+              VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID,
+            ),
+          keyPortalLabel = "Get Groq API Key (Groq Console)",
+          keyPortalUrl = "https://console.groq.com/keys",
+          keyPortalTestTag = "open_groq_key_link",
           onSaveKey = {
             if (onSaveSettings()) {
               scope.launch { snackbarHostState.showSnackbar("Groq API key saved") }
@@ -1196,6 +1224,11 @@ private fun ProviderConfigAndDiscoveryCard(
   isTesting: Boolean,
   report: ProviderTestReport?,
   discoveredModels: List<LiveDiscoveredModel>,
+  providerType: ProviderType = ProviderType.GEMINI,
+  recommendedQuickSelectIds: List<String> = emptyList(),
+  keyPortalLabel: String = "",
+  keyPortalUrl: String = "",
+  keyPortalTestTag: String = "",
   onSaveKey: () -> Unit,
   onTestConnection: () -> Unit,
   onSelectDiscoveredModel: (String) -> Unit,
@@ -1203,6 +1236,7 @@ private fun ProviderConfigAndDiscoveryCard(
   testButtonTestTag: String,
 ) {
   val colors = LocalMousomiColors.current
+  val uriHandler = LocalUriHandler.current
   val healthColor =
     when (report?.health) {
       ProviderConnectionHealth.CONNECTED -> NeonGreen
@@ -1214,8 +1248,11 @@ private fun ProviderConfigAndDiscoveryCard(
       else -> if (apiKey.isNotBlank()) NeonCyan else colors.mutedText
     }
   val statusLabel =
-    report?.health?.name?.replace('_', ' ')
-      ?: if (apiKey.isNotBlank()) "KEY SAVED" else "NOT CONFIGURED"
+    when (report?.health) {
+      ProviderConnectionHealth.CONNECTED -> "Verified & Active"
+      null -> if (apiKey.isNotBlank()) "KEY SAVED" else "NOT CONFIGURED"
+      else -> report.health.name.replace('_', ' ')
+    }
 
   Surface(
     shape = RoundedCornerShape(20.dp),
@@ -1260,6 +1297,26 @@ private fun ProviderConfigAndDiscoveryCard(
         style = MaterialTheme.typography.bodySmall,
         color = colors.mutedText,
       )
+
+      if (keyPortalUrl.isNotBlank() && keyPortalLabel.isNotBlank()) {
+        TextButton(
+          onClick = { runCatching { uriHandler.openUri(keyPortalUrl) } },
+          modifier = Modifier.testTag(keyPortalTestTag),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = null,
+            tint = NeonCyan,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = keyPortalLabel,
+            color = NeonCyan,
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+      }
 
       Text(
         text = "Selected backing model: $activeModelId",
@@ -1339,9 +1396,23 @@ private fun ProviderConfigAndDiscoveryCard(
         )
       }
 
-      if (discoveredModels.isNotEmpty()) {
+      val quickModels = remember(discoveredModels, recommendedQuickSelectIds) {
+        val discoveredById = discoveredModels.associateBy { it.id }
+        val mergedIds = (recommendedQuickSelectIds + discoveredModels.map { it.id }).distinct()
+        mergedIds.take(18).map { id ->
+          discoveredById[id] ?: LiveDiscoveredModel(
+            id = id,
+            displayName = id,
+            provider = providerType,
+          )
+        }
+      }
+
+      if (quickModels.isNotEmpty()) {
         Text(
-          text = "Live Discovered Models (${discoveredModels.size}) — tap to select:",
+          text =
+            if (discoveredModels.isNotEmpty()) "Live & Verified Models (${quickModels.size}) — tap to select:"
+            else "Quick Select Verified Models — tap to select:",
           style = MaterialTheme.typography.labelMedium,
           color = colors.mutedText,
         )
@@ -1350,7 +1421,7 @@ private fun ProviderConfigAndDiscoveryCard(
           verticalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth(),
         ) {
-          discoveredModels.take(18).forEach { model ->
+          quickModels.forEach { model ->
             val selected = model.id == activeModelId
             val caps = buildList {
               if (model.supportsGoogleSearchGrounding) add("Search")

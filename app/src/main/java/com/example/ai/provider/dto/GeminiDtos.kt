@@ -9,12 +9,30 @@ data class GeminiGenerateRequest(
   val systemInstruction: GeminiContent? = null,
   val generationConfig: GeminiGenerationConfig? = null,
   val tools: List<GeminiTool>? = null,
+  val toolConfig: GeminiToolConfig? = null,
+)
+
+@Serializable
+data class GeminiToolConfig(
+  val retrievalConfig: GeminiRetrievalConfig? = null,
+)
+
+@Serializable
+data class GeminiRetrievalConfig(
+  val latLng: GeminiLatLng? = null,
+)
+
+@Serializable
+data class GeminiLatLng(
+  val latitude: Double,
+  val longitude: Double,
 )
 
 @Serializable
 data class GeminiTool(
   val google_search: JsonObject? = null,
   val google_maps: JsonObject? = null,
+  val functionDeclarations: List<JsonObject>? = null,
 )
 
 @Serializable
@@ -24,9 +42,23 @@ data class GeminiContent(
 )
 
 @Serializable
+data class GeminiFunctionCallDto(
+  val name: String,
+  val args: JsonObject = JsonObject(emptyMap()),
+)
+
+@Serializable
+data class GeminiFunctionResponseDto(
+  val name: String,
+  val response: JsonObject,
+)
+
+@Serializable
 data class GeminiPart(
   val text: String? = null,
   val inlineData: GeminiInlineData? = null,
+  val functionCall: GeminiFunctionCallDto? = null,
+  val functionResponse: GeminiFunctionResponseDto? = null,
 )
 
 @Serializable
@@ -36,10 +68,16 @@ data class GeminiInlineData(
 )
 
 @Serializable
+data class GeminiThinkingConfig(
+  val thinkingLevel: String,
+)
+
+@Serializable
 data class GeminiGenerationConfig(
   val temperature: Double = 0.7,
   val responseModalities: List<String>? = null,
   val responseMimeType: String? = null,
+  val thinkingConfig: GeminiThinkingConfig? = null,
 )
 
 @Serializable

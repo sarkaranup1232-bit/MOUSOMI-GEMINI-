@@ -103,7 +103,8 @@ class InstalledAppRepository @Inject constructor(
       return when {
         "youtube" in q -> "com.google.android.youtube"
         "chrome" in q -> "com.android.chrome"
-        "whatsapp" in q -> "com.whatsapp"
+        "whatsapp" in q || "হোয়াটসঅ্যাপ" in q -> "com.whatsapp"
+        "telegram" in q || "টেলিগ্রাম" in q -> "org.telegram.messenger"
         "play store" in q || "playstore" in q -> "com.android.vending"
         "calculator" in q -> "com.google.android.calculator"
         "clock" in q || "alarm" in q -> "com.google.android.deskclock"
@@ -314,6 +315,7 @@ class DeviceActionExecutor @Inject constructor(
   fun parseTargetFromCommand(command: String): String {
     return command
       .replace(Regex("^(please\\s+)?(can you\\s+)?(open|launch|start|search apps? for|find app)\\s+", RegexOption.IGNORE_CASE), "")
+      .replace(Regex("\\s+(খোলো|ওপেন করো|চালু করো)$"), "")
       .trim()
       .trimEnd('.', '!', '?')
   }

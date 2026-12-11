@@ -11,7 +11,12 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.core.assistant.AssistantSessionStateManager
 import com.example.core.assistant.VoiceSubsystemPhase
+import com.example.core.device.PendingPhoneAction
+import com.example.core.device.PhoneFunctionCallingBridge
 import com.example.domain.model.VoicePreferences
+import com.example.ui.model.LiveTranslationDirection
+import com.google.firebase.ai.type.FunctionCallPart
+import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.liveAudioConversationConfig
@@ -31,6 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 sealed interface LiveVoiceSessionStatus {
   data object Disconnected : LiveVoiceSessionStatus
@@ -51,7 +58,8 @@ sealed interface LiveVoiceSessionStatus {
  * - Coordinates handshake through [LiveConnectionManager] (no fake Connected state before handshake).
  * - Acquires exclusive hardware mic ownership through [MicrophoneInputManager].
  * - Drives real outgoing AI playback metering through [AudioOutputAnalyzer] & [LiveVoiceSessionManager].
- * - Tolerates ordinary silent pauses cleanly without drops or fake audio spikes.
+ * - Bridges Live voice function calls (`prepare_phone_call`, `prepare_sms_message`) to [PhoneFunctionCallingBridge].
+ * - Supports live interpreter translation instructions via [LiveTranslationDirection].
  * - Manages Android AudioFocus cleanly for interruptions and phone calls.
  */
 @OptIn(PublicPreviewAPI::class)
@@ -64,6 +72,7 @@ class GeminiLiveVoiceEngine @Inject constructor(
   private val micManager: MicrophoneInputManager,
   private val liveVoiceSessionManager: LiveVoiceSessionManager,
   private val audioOutputAnalyzer: AudioOutputAnalyzer,
+  private val phoneFunctionCallingBridge: PhoneFunctionCallingBridge? = null,
 ) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -80,7 +89,9 @@ class GeminiLiveVoiceEngine @Inject constructor(
   private val isUserMuted = AtomicBoolean(false)
   private val isShuttingDown = AtomicBoolean(false)
   private var lastPreferences: VoicePreferences = VoicePreferences()
+  private var lastRawSystemInstruction: String? = null
   private var lastSystemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION
+  private var lastTranslationDirection: LiveTranslationDirection? = null
   private var lastAllowInterruptions: Boolean = true
   private var reconnectAttempts = 0
 
@@ -92,6 +103,9 @@ class GeminiLiveVoiceEngine @Inject constructor(
 
   private val _assistantTranscript = MutableStateFlow("")
   val assistantTranscript: StateFlow<String> = _assistantTranscript.asStateFlow()
+
+  private val _pendingPhoneAction = MutableStateFlow<PendingPhoneAction?>(null)
+  val pendingPhoneAction: StateFlow<PendingPhoneAction?> = _pendingPhoneAction.asStateFlow()
 
   private val focusListener =
     AudioManager.OnAudioFocusChangeListener { focusChange ->
@@ -112,15 +126,75 @@ class GeminiLiveVoiceEngine @Inject constructor(
 
   fun hasMicPermission(): Boolean = micManager.hasMicPermission()
 
+  fun clearPendingPhoneAction() {
+    _pendingPhoneAction.value = null
+  }
+
+  private fun handleLiveFunctionCall(call: FunctionCallPart): FunctionResponsePart {
+    val result = phoneFunctionCallingBridge?.executeFunctionCall(call.name, call.args)
+    return if (result != null) {
+      _pendingPhoneAction.value = result.pendingAction
+      FunctionResponsePart(call.name, result.responseJson, call.id)
+    } else {
+      FunctionResponsePart(
+        name = call.name,
+        response = buildJsonObject { put("error", "Unsupported function ${call.name}") },
+        id = call.id,
+      )
+    }
+  }
+
+  private fun buildConversationConfig(
+    allowInterruptions: Boolean,
+    onFallbackRequired: ((String) -> Unit)?,
+  ) = liveAudioConversationConfig {
+    enableInterruptions = allowInterruptions
+    if (phoneFunctionCallingBridge != null) {
+      functionCallHandler = { call -> handleLiveFunctionCall(call) }
+    }
+    transcriptHandler = { inputTranscript, outputTranscript ->
+      val userText = inputTranscript?.text?.trim().orEmpty()
+      val modelText = outputTranscript?.text?.trim().orEmpty()
+      if (userText.isNotBlank()) {
+        _userTranscript.value = userText
+        liveVoiceSessionManager.onUserSpeakingDetected()
+        sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.USER_SPEAKING)
+        scheduleSilenceReturnToListening()
+      }
+      if (modelText.isNotBlank()) {
+        _assistantTranscript.value = modelText
+        liveVoiceSessionManager.onAiSpeakingStarted(0)
+        audioOutputAnalyzer.onPlaybackAmplitudeSample(estimateSyllableImpulse(modelText))
+        sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.AI_RESPONDING)
+        scheduleOutputIdleReturn()
+      } else if (userText.isBlank() && !isUserPaused.get() && !isUserMuted.get()) {
+        liveVoiceSessionManager.onSilenceTick()
+        sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.LISTENING)
+      }
+    }
+    goAwayHandler = { _ ->
+      if (!isShuttingDown.get() && !isUserPaused.get()) {
+        scheduleBoundedReconnect(onFallbackRequired)
+      }
+    }
+  }
+
   fun startSession(
     preferences: VoicePreferences,
     systemInstruction: String? = null,
     allowInterruptions: Boolean = true,
+    translationDirection: LiveTranslationDirection? = null,
     onFallbackRequired: ((String) -> Unit)? = null,
   ) {
     lastPreferences = preferences
+    lastRawSystemInstruction = systemInstruction
+    lastTranslationDirection = translationDirection
     lastSystemInstruction =
-      connectionManager.buildSystemInstruction(systemInstruction, preferences.preferredLanguage)
+      connectionManager.buildSystemInstruction(
+        custom = systemInstruction,
+        language = preferences.preferredLanguage,
+        translationDirection = translationDirection,
+      )
     lastAllowInterruptions = allowInterruptions
 
     if (!hasMicPermission()) {
@@ -164,6 +238,7 @@ class GeminiLiveVoiceEngine @Inject constructor(
             connectionManager.openVerifiedLiveSession(
               preferences = preferences,
               systemInstruction = lastSystemInstruction,
+              includePhoneTools = phoneFunctionCallingBridge != null && translationDirection == null,
             )
           val session =
             connectResult.getOrElse { err ->
@@ -180,37 +255,7 @@ class GeminiLiveVoiceEngine @Inject constructor(
           liveVoiceSessionManager.onHandshakeSucceeded()
           sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.LISTENING)
 
-          val conversationConfig =
-            liveAudioConversationConfig {
-              enableInterruptions = allowInterruptions
-              transcriptHandler = { inputTranscript, outputTranscript ->
-                val userText = inputTranscript?.text?.trim().orEmpty()
-                val modelText = outputTranscript?.text?.trim().orEmpty()
-                if (userText.isNotBlank()) {
-                  _userTranscript.value = userText
-                  liveVoiceSessionManager.onUserSpeakingDetected()
-                  sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.USER_SPEAKING)
-                  scheduleSilenceReturnToListening()
-                }
-                if (modelText.isNotBlank()) {
-                  _assistantTranscript.value = modelText
-                  liveVoiceSessionManager.onAiSpeakingStarted(0)
-                  audioOutputAnalyzer.onPlaybackAmplitudeSample(
-                    estimateSyllableImpulse(modelText)
-                  )
-                  sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.AI_RESPONDING)
-                  scheduleOutputIdleReturn()
-                } else if (userText.isBlank() && !isUserPaused.get() && !isUserMuted.get()) {
-                  liveVoiceSessionManager.onSilenceTick()
-                  sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.LISTENING)
-                }
-              }
-              goAwayHandler = { _ ->
-                if (!isShuttingDown.get() && !isUserPaused.get()) {
-                  scheduleBoundedReconnect(onFallbackRequired)
-                }
-              }
-            }
+          val conversationConfig = buildConversationConfig(allowInterruptions, onFallbackRequired)
 
           if (
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
@@ -303,42 +348,28 @@ class GeminiLiveVoiceEngine @Inject constructor(
               throw SecurityException("Microphone permission is required for Live Voice.")
             }
             existing.startAudioConversation(
-              liveAudioConversationConfig {
-                enableInterruptions = lastAllowInterruptions
-                transcriptHandler = { inputTranscript, outputTranscript ->
-                  val userText = inputTranscript?.text?.trim().orEmpty()
-                  val modelText = outputTranscript?.text?.trim().orEmpty()
-                  if (userText.isNotBlank()) {
-                    _userTranscript.value = userText
-                    liveVoiceSessionManager.onUserSpeakingDetected()
-                    sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.USER_SPEAKING)
-                    scheduleSilenceReturnToListening()
-                  }
-                  if (modelText.isNotBlank()) {
-                    _assistantTranscript.value = modelText
-                    liveVoiceSessionManager.onAiSpeakingStarted(0)
-                    audioOutputAnalyzer.onPlaybackAmplitudeSample(
-                      estimateSyllableImpulse(modelText)
-                    )
-                    sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.AI_RESPONDING)
-                    scheduleOutputIdleReturn()
-                  }
-                }
-                goAwayHandler = {
-                  if (!isShuttingDown.get() && !isUserPaused.get()) {
-                    scheduleBoundedReconnect(onFallbackRequired)
-                  }
-                }
-              }
+              buildConversationConfig(lastAllowInterruptions, onFallbackRequired)
             )
           } catch (ce: CancellationException) {
             throw ce
           } catch (_: Throwable) {
-            startSession(lastPreferences, lastSystemInstruction, lastAllowInterruptions, onFallbackRequired)
+            startSession(
+              preferences = lastPreferences,
+              systemInstruction = lastRawSystemInstruction,
+              allowInterruptions = lastAllowInterruptions,
+              translationDirection = lastTranslationDirection,
+              onFallbackRequired = onFallbackRequired,
+            )
           }
         }
     } else {
-      startSession(lastPreferences, lastSystemInstruction, lastAllowInterruptions, onFallbackRequired)
+      startSession(
+        preferences = lastPreferences,
+        systemInstruction = lastRawSystemInstruction,
+        allowInterruptions = lastAllowInterruptions,
+        translationDirection = lastTranslationDirection,
+        onFallbackRequired = onFallbackRequired,
+      )
     }
   }
 
@@ -416,7 +447,13 @@ class GeminiLiveVoiceEngine @Inject constructor(
       scope.launch {
         delay(850L * reconnectAttempts)
         if (!isShuttingDown.get() && !isUserPaused.get()) {
-          startSession(lastPreferences, lastSystemInstruction, lastAllowInterruptions, onFallbackRequired)
+          startSession(
+            preferences = lastPreferences,
+            systemInstruction = lastRawSystemInstruction,
+            allowInterruptions = lastAllowInterruptions,
+            translationDirection = lastTranslationDirection,
+            onFallbackRequired = onFallbackRequired,
+          )
         }
       }
   }

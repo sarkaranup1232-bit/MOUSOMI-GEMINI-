@@ -67,6 +67,7 @@ data class SearchResultItem(
   val sourceNumber: Int = 0,
   val usedInAnswer: Boolean = false,
   val isLatestNews: Boolean = false,
+  val thumbnailUrl: String? = null,
 )
 
 @Serializable

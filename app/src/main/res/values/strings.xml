@@ -15,8 +15,8 @@
 
     <string name="top_bar_gemini">Gemini</string>
     <string name="top_bar_auto">Auto</string>
-    <string name="greeting_line_one">Hello,</string>
-    <string name="greeting_line_two">Anup</string>
+    <string name="greeting_line_one">Hello</string>
+    <string name="greeting_line_two">Guest</string>
 
     <string name="suggestion_story">Help me\nlearn</string>
     <string name="suggestion_captions">Get\nideas</string>
@@ -32,8 +32,11 @@
     <string name="mode_deep_research">Deep Research</string>
     <string name="create_image_chip">Create Image</string>
     <string name="image_studio_title">Image Studio</string>
-    <string name="input_placeholder_chat">Ask Mousomi...</string>
+    <string name="input_placeholder_chat">Ask MOUSOMI</string>
+    <string name="input_placeholder_ask_anything">Ask anything</string>
     <string name="input_placeholder_gemini">Ask Gemini</string>
+    <string name="status_analysing_query">Analysing query...</string>
+    <string name="status_searching_web">Searching</string>
     <string name="talk_live_label">Talk Live</string>
     <string name="input_placeholder_task">Assign a task to Mousomi...</string>
     <string name="input_placeholder_analysis">Ask Mousomi to analyze deeply...</string>

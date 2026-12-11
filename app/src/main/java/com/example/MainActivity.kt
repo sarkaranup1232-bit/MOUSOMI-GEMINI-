@@ -677,9 +677,10 @@ class MainActivity : ComponentActivity() {
             }
           }
 
+          val isFullLiveScreenHandlingEdgeLight =
+            uiState.isGeminiLiveOpen && !uiState.isGeminiLiveMinimized
           val isOverlayTimeActive =
-            uiState.isGeminiLiveOpen ||
-              uiState.isFloatingLiveModeActive ||
+            uiState.isFloatingLiveModeActive ||
               uiState.isDrawingOverlayOpen ||
               uiState.screenSelectionState.isActive
           val isNavigationGlowActive =
@@ -700,8 +701,11 @@ class MainActivity : ComponentActivity() {
               edgeActivationSignal = uiState.edgeActivationSignal,
               allowIdleAmbient = false,
               isNavigationActive = isNavigationGlowActive || isOverlayTimeActive,
+              screenSharePulseActive = uiState.screenSharePulseActive,
             )
-          EdgeLightPerimeterOverlay(params = edgeParams)
+          if (!isFullLiveScreenHandlingEdgeLight) {
+            EdgeLightPerimeterOverlay(params = edgeParams)
+          }
         }
       }
         }

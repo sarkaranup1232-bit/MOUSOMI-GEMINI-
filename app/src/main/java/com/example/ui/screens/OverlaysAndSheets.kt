@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,30 +43,40 @@ import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloseFullscreen
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FlashlightOff
+import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
@@ -148,11 +160,13 @@ import com.example.ui.components.DraggableLiveOrbStage
 import com.example.ui.components.EdgeLightPerimeterOverlay
 import com.example.ui.components.GeminiFourPointSparkle
 import com.example.ui.components.GeminiLiveAuroraWave
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.LiveVideoCameraStage
 import com.example.ui.components.RainbowLiveWaveformDiscButton
 import com.example.ui.components.VoiceWaveform
 import java.io.File
 import com.example.ui.model.AiModelOption
+import com.example.ui.model.LiveTranslationDirection
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LocalMousomiColors
@@ -178,6 +192,8 @@ fun MousomiDrawerContent(
   onTriggerEmergencyStop: () -> Unit = {},
   onOpenAssistantHub: () -> Unit = {},
   onOpenLens: () -> Unit = {},
+  onOpenAndroidBridge: () -> Unit = {},
+  onOpenLive: () -> Unit = {},
 ) {
   val colors = LocalMousomiColors.current
   val onSurface = MaterialTheme.colorScheme.onSurface
@@ -230,6 +246,17 @@ fun MousomiDrawerContent(
         icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
         colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = colors.activeChipContainer),
         modifier = Modifier.testTag("drawer_new_chat"),
+      )
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      NavigationDrawerItem(
+        label = { Text("Mousomi Live • Voice & Video") },
+        selected = false,
+        onClick = onOpenLive,
+        icon = { Icon(Icons.Outlined.GraphicEq, contentDescription = null, tint = NeonCyan) },
+        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFF0E294D).copy(alpha = 0.22f)),
+        modifier = Modifier.testTag("drawer_mousomi_live"),
       )
 
       Spacer(modifier = Modifier.height(6.dp))
@@ -426,6 +453,14 @@ fun MousomiDrawerContent(
         icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
         modifier = Modifier.testTag("drawer_settings"),
       )
+
+      NavigationDrawerItem(
+        label = { Text("Export Android APK Bridge") },
+        selected = false,
+        onClick = onOpenAndroidBridge,
+        icon = { Icon(Icons.Outlined.Code, contentDescription = null, tint = NeonCyan) },
+        modifier = Modifier.testTag("drawer_android_bridge"),
+      )
     }
   }
 }
@@ -611,6 +646,12 @@ fun AttachmentBottomSheet(
   onStartScreenSelection: () -> Unit = {},
   onAttachSamplePreview: () -> Unit,
   onOpenImageStudio: () -> Unit = {},
+  onOpenMapsNavigation: () -> Unit = {},
+  onOpenSoundFix: () -> Unit = {},
+  onToggleTorch: () -> Unit = {},
+  onOpenMiniApp: () -> Unit = {},
+  onTranscribeAudio: () -> Unit = onPickAudio,
+  isTorchOn: Boolean = false,
   onDismiss: () -> Unit,
 ) {
   val colors = LocalMousomiColors.current
@@ -631,11 +672,60 @@ fun AttachmentBottomSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "Add to prompt",
+        text = "Add & Quick Tools",
         fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 20.sp,
       )
+
+      // Compact 2-Row Attachment & Quick Tool Popover (43626.png Master Spec)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        AttachmentTile(
+          icon = Icons.Outlined.PhotoLibrary,
+          label = "Gallery",
+          onClick = onPickFromGallery,
+          modifier = Modifier.weight(1f).testTag("attach_gallery_button"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.CenterFocusWeak,
+          label = "Circle-to-Ask",
+          onClick = onStartScreenSelection,
+          modifier = Modifier.weight(1f).testTag("attach_screen_select_button"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.Map,
+          label = "Maps Nav",
+          onClick = onOpenMapsNavigation,
+          modifier = Modifier.weight(1f).testTag("attach_maps_nav_button"),
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        AttachmentTile(
+          icon = Icons.Outlined.GraphicEq,
+          label = "Sound Fix",
+          onClick = onOpenSoundFix,
+          modifier = Modifier.weight(1f).testTag("attach_sound_fix_button"),
+        )
+        AttachmentTile(
+          icon = if (isTorchOn) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
+          label = if (isTorchOn) "Torch On" else "Flashlight",
+          onClick = onToggleTorch,
+          modifier = Modifier.weight(1f).testTag("attach_torch_button"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.PhoneAndroid,
+          label = "Mini App",
+          onClick = onOpenMiniApp,
+          modifier = Modifier.weight(1f).testTag("attach_mini_app_button"),
+        )
+      }
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -648,16 +738,16 @@ fun AttachmentBottomSheet(
           modifier = Modifier.weight(1f).testTag("attach_camera_button"),
         )
         AttachmentTile(
-          icon = Icons.Outlined.PhotoLibrary,
-          label = "Photo",
-          onClick = onPickFromGallery,
-          modifier = Modifier.weight(1f).testTag("attach_gallery_button"),
-        )
-        AttachmentTile(
           icon = Icons.Outlined.Folder,
           label = "Multi (4)",
           onClick = onPickMultipleFromGallery,
           modifier = Modifier.weight(1f).testTag("attach_multi_button"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.VideoLibrary,
+          label = "Video",
+          onClick = onPickVideo,
+          modifier = Modifier.weight(1f).testTag("attach_video_button"),
         )
       }
 
@@ -665,12 +755,6 @@ fun AttachmentBottomSheet(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        AttachmentTile(
-          icon = Icons.Outlined.VideoLibrary,
-          label = "Video",
-          onClick = onPickVideo,
-          modifier = Modifier.weight(1f).testTag("attach_video_button"),
-        )
         AttachmentTile(
           icon = Icons.Outlined.AudioFile,
           label = "Audio",
@@ -683,18 +767,18 @@ fun AttachmentBottomSheet(
           onClick = onPickDocuments,
           modifier = Modifier.weight(1f).testTag("attach_document_button"),
         )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
         AttachmentTile(
           icon = Icons.Outlined.CenterFocusWeak,
           label = "Live Lens",
           onClick = onOpenLens,
           modifier = Modifier.weight(1f).testTag("attach_lens_button"),
         )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         AttachmentTile(
           icon = Icons.Outlined.ImageSearch,
           label = "Analyze Image",
@@ -707,6 +791,12 @@ fun AttachmentBottomSheet(
           onClick = onPickDocuments,
           modifier = Modifier.weight(1f).testTag("attach_analyze_doc_button"),
         )
+        AttachmentTile(
+          icon = Icons.Outlined.AutoAwesome,
+          label = "Image Studio",
+          onClick = onOpenImageStudio,
+          modifier = Modifier.weight(1f).testTag("attach_image_studio_button"),
+        )
       }
 
       Row(
@@ -714,10 +804,10 @@ fun AttachmentBottomSheet(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         AttachmentTile(
-          icon = Icons.Outlined.CenterFocusWeak,
-          label = "Select Screen",
-          onClick = onStartScreenSelection,
-          modifier = Modifier.weight(1f).testTag("attach_screen_select_button"),
+          icon = Icons.Outlined.Translate,
+          label = "Transcribe",
+          onClick = onTranscribeAudio,
+          modifier = Modifier.weight(1f).testTag("attach_transcribe_audio_button"),
         )
         AttachmentTile(
           icon = Icons.Outlined.Image,
@@ -725,12 +815,7 @@ fun AttachmentBottomSheet(
           onClick = onAttachSamplePreview,
           modifier = Modifier.weight(1f).testTag("attach_sample_button"),
         )
-        AttachmentTile(
-          icon = Icons.Outlined.AutoAwesome,
-          label = "Image Studio",
-          onClick = onOpenImageStudio,
-          modifier = Modifier.weight(1f).testTag("attach_image_studio_button"),
-        )
+        Spacer(modifier = Modifier.weight(1f))
       }
 
       Text(
@@ -1187,6 +1272,7 @@ fun VoiceInputDialog(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GeminiLiveOverlay(
   voiceState: VoiceState,
@@ -1197,6 +1283,8 @@ fun GeminiLiveOverlay(
   selectedModelLabel: String = "Mousomi Auto",
   voiceGender: VoiceGender = VoiceGender.FEMALE,
   latestAssistantText: String = "",
+  latestUserText: String = "",
+  showTranscript: Boolean = true,
   onSelectVoiceGender: (VoiceGender) -> Unit = {},
   onStartListening: () -> Unit,
   onStopListening: () -> Unit,
@@ -1222,6 +1310,11 @@ fun GeminiLiveOverlay(
   onLiveCameraCapturePhoto: (File) -> Unit = {},
   onSelectLivePhoto: (Int) -> Unit = {},
   onOpenLiveLens: () -> Unit = {},
+  onRunSoundFix: () -> Unit = {},
+  isTranslationMode: Boolean = false,
+  translationDirection: LiveTranslationDirection = LiveTranslationDirection.BENGALI_ENGLISH,
+  onToggleTranslationMode: () -> Unit = {},
+  onSelectTranslationDirection: (LiveTranslationDirection) -> Unit = {},
 ) {
   BackHandler(onBack = onClose)
 
@@ -1242,6 +1335,7 @@ fun GeminiLiveOverlay(
     }
   var followUpText by remember { mutableStateOf("") }
   var showControlsDrawer by remember { mutableStateOf(false) }
+  var transcriptVisible by remember { mutableStateOf(showTranscript) }
 
   if (isVideoCameraEnabled) {
     LiveVideoCameraStage(
@@ -1321,9 +1415,9 @@ fun GeminiLiveOverlay(
           assistantEdgeGlowEnabled = true,
           preset = EdgeLightPreset.GEMINI_FLOW,
           intensity = EdgeLightIntensity.BRIGHT,
-          brightness = 0.96f,
-          borderThicknessDp = 5.5f,
-          cornerRadiusDp = 34f,
+          brightness = 0.92f,
+          borderThicknessDp = 5.0f,
+          cornerRadiusDp = 42f,
         ),
       responseState = if (isThinking) AiResponseState.Thinking() else AiResponseState.Idle,
       voiceState = voiceState,
@@ -1336,137 +1430,126 @@ fun GeminiLiveOverlay(
     )
 
   val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
+  val liveGlassColor = Color(0xFF0E1526).copy(alpha = 0.48f)
 
   Box(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(Color.Transparent)
+        .background(Color(0xFF060912).copy(alpha = 0.90f))
         .testTag("mousomi_live_overlay")
   ) {
-    // Luminous cyan-blue-violet aurora horizon wave along lower third (matching full-screen Live reference)
+    // Subtle atmospheric bottom radial glow (matching 0:10-0:14 of the reference video)
     GeminiLiveAuroraWave(
       amplitude = liveAmplitude,
-      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(270.dp),
+      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(230.dp),
     )
 
-    // Full-screen rounded neon Border Light without blocking underlying content with black
+    // Clean crisp official Google 4-color / Cyan-Blue-Violet perimeter Edge Light
     EdgeLightPerimeterOverlay(params = edgeParams)
 
-    val hasLiveTranscriptOrDrawer =
-      showControlsDrawer ||
-        latestAssistantText.isNotBlank() ||
-        (voiceState is VoiceState.Listening && voiceState.partialTranscript.isNotBlank())
-    if (!hasLiveTranscriptOrDrawer) {
-      Column(
-        modifier = Modifier.align(Alignment.Center).padding(bottom = 84.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        GeminiFourPointSparkle(size = 40.dp, animated = !isPaused)
-        Text(
-          text = "Mousomi Live",
-          style =
-            TextStyle(
-              brush = Brush.linearGradient(listOf(NeonCyan, ElectricBlue, NeonPurple)),
-              fontFamily = DisplayFontFamily,
-              fontWeight = FontWeight.SemiBold,
-              fontSize = 26.sp,
-            ),
-        )
-        Text(
-          text = authenticStatusLabel,
-          color = Color.White.copy(alpha = 0.78f),
-          style = MaterialTheme.typography.bodyMedium,
-        )
-        VoiceWaveform(
-          isActive = !isPaused && !isMuted && (voiceState is VoiceState.Listening || voiceState is VoiceState.Speaking || isThinking),
-          rmsNormalized = liveAmplitude,
-          accentColor = if (isPaused || isMuted) WarmAmber else NeonCyan,
-          barCount = 14,
-        )
-      }
-    }
-
-    // Top minimal bar (status pill, timer, minimize, pause/stop controls)
-    Column(
-      modifier =
-        Modifier
-          .align(Alignment.TopCenter)
-          .fillMaxWidth()
-          .statusBarsPadding()
-          .padding(horizontal = 18.dp, vertical = 14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      // Clean Top Bar (Status + Timer on Left | Minimize + Pause on Right — zero collisions)
       Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      LiquidGlassSurface(
+        onClick = { showControlsDrawer = !showControlsDrawer },
+        shape = CircleShape,
+        cornerRadiusDp = 20.dp,
+        baseTint = liveGlassColor,
+        glowAlpha = 0.44f,
+        glowBlurDp = 9.dp,
+        blurRadius = 18.dp,
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Surface(
-            onClick = { showControlsDrawer = !showControlsDrawer },
-            shape = CircleShape,
-            color = Color(0xFF101524).copy(alpha = 0.85f),
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              GeminiFourPointSparkle(size = 16.dp, animated = !isPaused)
-              Text(
-                text = authenticStatusLabel,
-                color = if (isPaused || liveConnectionState is LiveConnectionState.Failed) WarmAmber else NeonCyan,
-                style = MaterialTheme.typography.labelSmall,
-              )
-            }
-          }
-
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+          GeminiFourPointSparkle(size = 16.dp, animated = !isPaused)
+          Text(
+            text = authenticStatusLabel,
+            color = if (isPaused || liveConnectionState is LiveConnectionState.Failed) WarmAmber else Color.White,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+          )
           if (liveElapsedSeconds > 0L) {
-            Surface(
-              shape = CircleShape,
-              color = Color(0xFF080D1B).copy(alpha = 0.86f),
-              border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+            Text(
+              text = "• ${LiveVoiceSessionManager.formatElapsedMmSs(liveElapsedSeconds)}",
+              color = NeonCyan.copy(alpha = 0.90f),
+              style = MaterialTheme.typography.labelSmall,
               modifier = Modifier.testTag("live_overlay_timer_pill"),
-            ) {
-              Text(
-                text = LiveVoiceSessionManager.formatElapsedMmSs(liveElapsedSeconds),
-                color = Color.White.copy(alpha = 0.94f),
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-              )
-            }
+            )
+          }
+        }
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        LiquidGlassSurface(
+          onClick = { showControlsDrawer = !showControlsDrawer },
+          shape = CircleShape,
+          cornerRadiusDp = 20.dp,
+          baseTint = if (showControlsDrawer) NeonCyan.copy(alpha = 0.35f) else liveGlassColor,
+          glowAlpha = 0.42f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.size(40.dp).testTag("live_overlay_menu_button"),
+        ) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Menu,
+              contentDescription = "Live Options Menu",
+              tint = Color.White,
+              modifier = Modifier.size(20.dp),
+            )
           }
         }
 
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        LiquidGlassSurface(
+          onClick = {
+            if (isPaused) onTogglePause()
+            else if (voiceState !is VoiceState.Listening && !isThinking) onStartListening()
+            else onTogglePause()
+          },
+          shape = CircleShape,
+          cornerRadiusDp = 20.dp,
+          baseTint = if (isPaused) NeonCyan.copy(alpha = 0.78f) else liveGlassColor,
+          glowAlpha = 0.42f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.size(40.dp).testTag("live_pause_toggle_button"),
         ) {
-          Surface(
-            onClick = {
-              if (isPaused) onTogglePause() else if (voiceState !is VoiceState.Listening && !isThinking) onStartListening() else onTogglePause()
-            },
-            shape = CircleShape,
-            color = if (isPaused) NeonCyan else Color(0xFF101524).copy(alpha = 0.85f),
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
-            modifier = Modifier.height(34.dp).testTag("live_pause_toggle_button"),
-          ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-              Text(
-                text = if (isPaused) "Resume" else "Pause",
-                color = if (isPaused) Color.Black else Color.White,
-                style = MaterialTheme.typography.labelSmall,
-              )
-            }
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+              contentDescription = if (isPaused) "Resume Live Voice" else "Pause Live Voice",
+              tint = if (isPaused) Color.Black else Color.White,
+              modifier = Modifier.size(20.dp),
+            )
           }
+        }
 
-          IconButton(
-            onClick = onMinimize,
-            modifier = Modifier.size(36.dp).testTag("minimize_gemini_live_button"),
-          ) {
+        LiquidGlassSurface(
+          onClick = onMinimize,
+          shape = CircleShape,
+          cornerRadiusDp = 20.dp,
+          baseTint = liveGlassColor,
+          glowAlpha = 0.42f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.size(40.dp).testTag("minimize_gemini_live_button"),
+        ) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(
               imageVector = Icons.Outlined.CloseFullscreen,
               contentDescription = "Minimize Live Assistant",
@@ -1474,43 +1557,176 @@ fun GeminiLiveOverlay(
               modifier = Modifier.size(18.dp),
             )
           }
+        }
+      }
+    }
 
-          Surface(
-            onClick = {
-              onEmergencyStop()
-              onClose()
-            },
-            shape = CircleShape,
-            color = Color(0xFF991B1B),
-            border = BorderStroke(1.dp, Color(0xFFEF4444)),
-            modifier = Modifier.size(34.dp).testTag("live_emergency_stop_button"),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(Icons.Rounded.Stop, contentDescription = "Emergency Stop", tint = Color.White, modifier = Modifier.size(16.dp))
-            }
-          }
+    // Centered Focus Stage: Sparkle, Mousomi Live, Voice Equalizer & Optional Live Captions
+    Box(
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+      contentAlignment = Alignment.Center,
+    ) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+      GeminiFourPointSparkle(size = 48.dp, animated = !isPaused)
+      Text(
+        text = "Mousomi Live",
+        style =
+          TextStyle(
+            brush = Brush.linearGradient(listOf(Color(0xFF4285F4), Color(0xFF00D9FF), Color(0xFFA855F7))),
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 26.sp,
+          ),
+      )
+      Box(modifier = Modifier.testTag("live_audio_waveform")) {
+        VoiceWaveform(
+          isActive =
+            !isPaused &&
+              !isMuted &&
+              (voiceState is VoiceState.Listening || voiceState is VoiceState.Speaking || isThinking),
+          rmsNormalized = liveAmplitude,
+          accentColor = if (isPaused || isMuted) WarmAmber else Color(0xFFE2E8F0),
+          barCount = 14,
+        )
+      }
 
-          Surface(
-            onClick = onClose,
+      val partialUser = (voiceState as? VoiceState.Listening)?.partialTranscript.orEmpty()
+      val activeUserTranscript = partialUser.ifBlank { latestUserText.trim() }
+
+      if (activeUserTranscript.isNotBlank() || latestAssistantText.isNotBlank()) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.Center,
+        ) {
+          LiquidGlassSurface(
+            onClick = { transcriptVisible = !transcriptVisible },
             shape = CircleShape,
-            color = Color(0xFFDC2626),
-            modifier = Modifier.size(34.dp).testTag("close_gemini_live_button"),
+            cornerRadiusDp = 18.dp,
+            baseTint = if (transcriptVisible) Color(0xFF102A43).copy(alpha = 0.62f) else liveGlassColor,
+            glowAlpha = 0.36f,
+            glowBlurDp = 7.dp,
+            blurRadius = 16.dp,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("live_transcript_toggle"),
           ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(Icons.Rounded.Close, contentDescription = "End Live Voice", tint = Color.White, modifier = Modifier.size(18.dp))
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.ClosedCaption,
+                contentDescription = if (transcriptVisible) "Hide Live Transcript" else "Show Live Transcript",
+                tint = if (transcriptVisible) NeonCyan else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = if (transcriptVisible) "Hide Transcript" else "Show Transcript",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+              )
             }
           }
         }
       }
 
-      if (showControlsDrawer) {
+      val liveErrorMessage =
+        when {
+          liveConnectionState is LiveConnectionState.Failed -> liveConnectionState.message
+          voiceState is VoiceState.Error -> voiceState.message
+          else -> null
+        }
+      if (!liveErrorMessage.isNullOrBlank()) {
         Surface(
           shape = RoundedCornerShape(18.dp),
-          color = Color(0xFF0E1320).copy(alpha = 0.90f),
-          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+          color = Color(0xFF2B1418).copy(alpha = 0.90f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+          modifier = Modifier.fillMaxWidth().testTag("live_error_banner"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = liveErrorMessage,
+              color = Color.White.copy(alpha = 0.92f),
+              style = MaterialTheme.typography.bodySmall,
+              modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+              onClick = {
+                if (isPaused) onTogglePause()
+                onStartListening()
+              },
+              border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.55f)),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("live_error_retry_button"),
+            ) {
+              Text("Retry", color = NeonCyan, style = MaterialTheme.typography.labelMedium)
+            }
+          }
+        }
+      }
+
+      if (transcriptVisible && (activeUserTranscript.isNotBlank() || latestAssistantText.isNotBlank())) {
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = Color(0xFF121622).copy(alpha = 0.86f),
+          border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.12f)),
+          modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).testTag("live_transcription_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            if (activeUserTranscript.isNotBlank()) {
+              Text(
+                text = "You: \"$activeUserTranscript\"",
+                color = Color(0xFF38BDF8),
+                style = MaterialTheme.typography.bodySmall,
+              )
+            }
+            if (latestAssistantText.isNotBlank()) {
+              Text(
+                text = "Mousomi: $latestAssistantText",
+                color = Color.White.copy(alpha = 0.94f),
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+          }
+        }
+      }
+      }
+    }
+
+    // Clean Bottom Live Section: Options Drawer (on '+') + Live Action Pills + Video-Exact 5-Element Live Dock
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .windowInsetsPadding(bottomInsets)
+          .padding(horizontal = 16.dp, vertical = 14.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      if (showControlsDrawer) {
+        LiquidGlassSurface(
+          shape = RoundedCornerShape(24.dp),
+          cornerRadiusDp = 24.dp,
+          baseTint = Color(0xFF0E1424).copy(alpha = 0.58f),
+          glowAlpha = 0.50f,
+          glowBlurDp = 10.dp,
+          blurRadius = 22.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
               text = "${voiceGender.label} • $selectedModelLabel",
               color = Color.White.copy(alpha = 0.80f),
@@ -1527,179 +1743,180 @@ fun GeminiLiveOverlay(
                   label = { Text(gender.label) },
                   colors =
                     FilterChipDefaults.filterChipColors(
-                      selectedContainerColor = NeonCyan.copy(alpha = 0.25f),
+                      selectedContainerColor = Color(0xFF287BFF).copy(alpha = 0.28f),
                       selectedLabelColor = Color.White,
-                      labelColor = Color.White.copy(alpha = 0.75f),
+                      labelColor = Color.White.copy(alpha = 0.78f),
                     ),
                   modifier = Modifier.testTag("live_voice_gender_${gender.name}"),
                 )
               }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+              modifier = Modifier.horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
               OutlinedButton(
-                onClick = onOpenCamera,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                onClick = {
+                  showControlsDrawer = false
+                  onOpenCamera()
+                },
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
               ) {
                 Icon(Icons.Outlined.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Camera Vision", color = Color.White, style = MaterialTheme.typography.labelMedium)
               }
               OutlinedButton(
-                onClick = onRunDeepSearch,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                onClick = {
+                  showControlsDrawer = false
+                  onRunDeepSearch()
+                },
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
               ) {
                 Icon(Icons.Outlined.Public, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Deep Research", color = Color.White, style = MaterialTheme.typography.labelMedium)
               }
             }
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(24.dp))
+                  .background(Color(0xFF1D2230))
+                  .padding(horizontal = 12.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(modifier = Modifier.weight(1f)) {
+                if (followUpText.isEmpty()) {
+                  Text(
+                    text = "Ask MOUSOMI...",
+                    color = Color.White.copy(alpha = 0.52f),
+                    fontSize = 14.sp,
+                  )
+                }
+                BasicTextField(
+                  value = followUpText,
+                  onValueChange = { followUpText = it },
+                  textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                  cursorBrush = SolidColor(NeonCyan),
+                  maxLines = 2,
+                  keyboardOptions =
+                    KeyboardOptions(
+                      capitalization = KeyboardCapitalization.Sentences,
+                      imeAction = ImeAction.Send,
+                    ),
+                  keyboardActions =
+                    KeyboardActions(
+                      onSend = {
+                        val q = followUpText.trim()
+                        if (q.isNotEmpty()) {
+                          followUpText = ""
+                          showControlsDrawer = false
+                          onSendFollowUp(q)
+                        }
+                      }
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("live_follow_up_input"),
+                )
+              }
+              IconButton(
+                onClick = {
+                  val q = followUpText.trim()
+                  if (q.isNotEmpty()) {
+                    followUpText = ""
+                    showControlsDrawer = false
+                    onSendFollowUp(q)
+                  }
+                },
+                modifier = Modifier.size(34.dp).testTag("live_follow_up_send"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Rounded.Send,
+                  contentDescription = "Send follow-up",
+                  tint = NeonCyan,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
           }
         }
       }
 
-      if (latestAssistantText.isNotBlank() ||
-        (voiceState is VoiceState.Listening && voiceState.partialTranscript.isNotBlank())
-      ) {
-        Surface(
-          shape = RoundedCornerShape(18.dp),
-          color = Color(0xFF0E1320).copy(alpha = 0.82f),
-          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-          modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp),
+      if (isTranslationMode) {
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .testTag("live_translation_directions_row"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState())) {
-            if (voiceState is VoiceState.Listening && voiceState.partialTranscript.isNotBlank()) {
-              Text(
-                text = "\"${voiceState.partialTranscript}\"",
-                color = NeonCyan,
-                style = MaterialTheme.typography.bodySmall,
-              )
-            }
-            if (latestAssistantText.isNotBlank()) {
-              Text(
-                text = latestAssistantText,
-                color = Color.White.copy(alpha = 0.94f),
-                style = MaterialTheme.typography.bodySmall,
-              )
-            }
+          LiveTranslationDirection.entries.forEach { dir ->
+            val selected = dir == translationDirection
+            FilterChip(
+              selected = selected,
+              onClick = { onSelectTranslationDirection(dir) },
+              label = { Text(dir.shortLabel, fontSize = 12.sp) },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Outlined.Translate,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp),
+                )
+              },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = Color(0xFF00D9FF).copy(alpha = 0.25f),
+                  selectedLabelColor = Color.White,
+                  selectedLeadingIconColor = Color(0xFF00D9FF),
+                  labelColor = Color.White.copy(alpha = 0.78f),
+                ),
+              modifier = Modifier.testTag("live_translate_dir_${dir.name}"),
+            )
           }
         }
       }
-    }
 
-    // Bottom Left-Aligned "Share screen with Live" Pill + Glassmorphic "Ask Mousomi..." Bar (Reference Image 2)
-    Column(
-      modifier =
-        Modifier
-          .align(Alignment.BottomCenter)
-          .fillMaxWidth()
-          .windowInsetsPadding(bottomInsets)
-          .padding(horizontal = 16.dp, vertical = 14.dp),
-      horizontalAlignment = Alignment.Start,
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      // Live Mode Liquid Glass Action Pills (Share Screen + Float Over Apps + Live Video + Live Lens + Translate)
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Surface(
-          onClick = {
-            if (hasCameraPermission) {
-              onToggleVideoCamera()
-            } else {
-              cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-            }
-          },
-          shape = RoundedCornerShape(24.dp),
-          color = Color(0xFF141824).copy(alpha = 0.88f),
-          border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.55f)),
-          shadowElevation = 10.dp,
-          modifier = Modifier.testTag("live_video_toggle_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.CameraAlt,
-              contentDescription = "Open Live Video Camera",
-              tint = NeonCyan,
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text = "Live Video",
-              color = Color.White.copy(alpha = 0.94f),
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Medium,
-            )
-          }
-        }
-
-        Surface(
-          onClick = onOpenLiveLens,
-          shape = RoundedCornerShape(24.dp),
-          color = Color(0xFF141824).copy(alpha = 0.88f),
-          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-          shadowElevation = 10.dp,
-          modifier = Modifier.testTag("live_open_lens_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.CenterFocusWeak,
-              contentDescription = "Open Live Lens",
-              tint = Color.White.copy(alpha = 0.92f),
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text = "Live Lens",
-              color = Color.White.copy(alpha = 0.94f),
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Medium,
-            )
-          }
-        }
-
-        Surface(
+        LiquidGlassSurface(
           onClick = onShareScreenWithLive,
-          shape = RoundedCornerShape(24.dp),
-          color = Color(0xFF141824).copy(alpha = 0.88f),
-          border =
-            BorderStroke(
-              width = 1.dp,
-              color =
-                if (isScreenShareActive) NeonCyan.copy(alpha = 0.75f)
-                else Color.White.copy(alpha = 0.16f),
-            ),
-          shadowElevation = 10.dp,
+          shape = CircleShape,
+          cornerRadiusDp = 22.dp,
+          baseTint = if (isScreenShareActive) Color(0xFF0E294D).copy(alpha = 0.64f) else liveGlassColor,
+          glowAlpha = if (isScreenShareActive) 0.64f else 0.44f,
+          glowBlurDp = 9.dp,
+          blurRadius = 18.dp,
           modifier = Modifier.testTag("live_share_screen_pill"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Outlined.ScreenShare,
               contentDescription = null,
-              tint = if (isScreenShareActive) NeonCyan else Color.White.copy(alpha = 0.92f),
-              modifier = Modifier.size(18.dp),
+              tint = if (isScreenShareActive) Color(0xFF00D9FF) else Color.White.copy(alpha = 0.92f),
+              modifier = Modifier.size(17.dp),
             )
             Text(
               text = if (isScreenShareActive) "Stop Screen Share" else "Share screen with Live",
-              color = Color.White.copy(alpha = 0.94f),
-              fontSize = 14.sp,
+              color = Color.White,
+              fontSize = 13.sp,
               fontWeight = FontWeight.Medium,
             )
           }
         }
 
         if (!canDrawOverlays) {
-          Surface(
+          LiquidGlassSurface(
             onClick = {
               if (onRequestOverlayPermission != null) {
                 onRequestOverlayPermission()
@@ -1714,21 +1931,23 @@ fun GeminiLiveOverlay(
                 runCatching { context.startActivity(intent) }
               }
             },
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF10192E).copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.72f)),
-            shadowElevation = 8.dp,
+            shape = CircleShape,
+            cornerRadiusDp = 22.dp,
+            baseTint = Color(0xFF102242).copy(alpha = 0.56f),
+            glowAlpha = 0.52f,
+            glowBlurDp = 9.dp,
+            blurRadius = 18.dp,
             modifier = Modifier.testTag("live_float_over_apps_pill"),
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+              modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               Icon(
                 imageVector = Icons.Outlined.Layers,
                 contentDescription = "Float Over Apps",
-                tint = NeonCyan,
+                tint = Color(0xFF38BDF8),
                 modifier = Modifier.size(16.dp),
               )
               Text(
@@ -1740,127 +1959,222 @@ fun GeminiLiveOverlay(
             }
           }
         }
+
+        LiquidGlassSurface(
+          onClick = {
+            if (hasCameraPermission) {
+              onToggleVideoCamera()
+            } else {
+              cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+          },
+          shape = CircleShape,
+          cornerRadiusDp = 22.dp,
+          baseTint = liveGlassColor,
+          glowAlpha = 0.40f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.testTag("live_video_toggle_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.CameraAlt,
+              contentDescription = "Open Live Video Camera",
+              tint = Color(0xFF4285F4),
+              modifier = Modifier.size(17.dp),
+            )
+            Text(
+              text = "Live Video",
+              color = Color.White,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
+
+        LiquidGlassSurface(
+          onClick = onOpenLiveLens,
+          shape = CircleShape,
+          cornerRadiusDp = 22.dp,
+          baseTint = liveGlassColor,
+          glowAlpha = 0.40f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.testTag("live_open_lens_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.CenterFocusWeak,
+              contentDescription = "Open Live Lens",
+              tint = Color.White.copy(alpha = 0.92f),
+              modifier = Modifier.size(17.dp),
+            )
+            Text(
+              text = "Live Lens",
+              color = Color.White,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
+
+        LiquidGlassSurface(
+          onClick = onToggleTranslationMode,
+          shape = CircleShape,
+          cornerRadiusDp = 22.dp,
+          baseTint = if (isTranslationMode) Color(0xFF0E294D).copy(alpha = 0.68f) else liveGlassColor,
+          glowAlpha = if (isTranslationMode) 0.66f else 0.42f,
+          glowBlurDp = 9.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.testTag("live_translate_toggle_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Translate,
+              contentDescription = "Live Translation",
+              tint = if (isTranslationMode) Color(0xFF00D9FF) else Color.White.copy(alpha = 0.92f),
+              modifier = Modifier.size(17.dp),
+            )
+            Text(
+              text = if (isTranslationMode) translationDirection.shortLabel else "Translate",
+              color = Color.White,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
       }
 
-      Surface(
-        shape = RoundedCornerShape(32.dp),
-        color = Color(0xFF121622).copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-        shadowElevation = 14.dp,
+      // Video-Exact 5-Element Centered Live Control Dock: [ + ] [Screen] [Glowing Pill] [Mic] [ × ]
+      Row(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
+        // 1. Plus Options (+)
+        LiquidGlassSurface(
+          onClick = { showControlsDrawer = !showControlsDrawer },
+          shape = CircleShape,
+          cornerRadiusDp = 24.dp,
+          baseTint = if (showControlsDrawer) Color(0xFF283552).copy(alpha = 0.72f) else liveGlassColor,
+          glowAlpha = 0.42f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.size(48.dp).testTag("live_plus_options_button"),
         ) {
-          IconButton(onClick = { showControlsDrawer = !showControlsDrawer }) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(
               imageVector = Icons.Rounded.Add,
               contentDescription = "Live options",
-              tint = Color.White.copy(alpha = 0.90f),
-              modifier = Modifier.size(23.dp),
-            )
-          }
-
-          Box(
-            modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
-            contentAlignment = Alignment.CenterStart,
-          ) {
-            if (followUpText.isEmpty()) {
-              Text(
-                text = "Ask Mousomi...",
-                color = Color.White.copy(alpha = 0.56f),
-                fontSize = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            BasicTextField(
-              value = followUpText,
-              onValueChange = { followUpText = it },
-              textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-              cursorBrush = SolidColor(NeonCyan),
-              maxLines = 3,
-              keyboardOptions =
-                KeyboardOptions(
-                  capitalization = KeyboardCapitalization.Sentences,
-                  imeAction = ImeAction.Send,
-                ),
-              keyboardActions =
-                KeyboardActions(
-                  onSend = {
-                    val q = followUpText.trim()
-                    if (q.isNotEmpty()) {
-                      followUpText = ""
-                      onSendFollowUp(q)
-                    }
-                  }
-                ),
-              modifier = Modifier.fillMaxWidth().testTag("live_follow_up_input"),
-            )
-          }
-
-          IconButton(
-            onClick = onToggleMute,
-            modifier = Modifier.testTag("live_mute_toggle_button"),
-          ) {
-            Icon(
-              imageVector = if (isMuted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
-              contentDescription = if (isMuted) "Unmute" else "Mute",
-              tint = if (isMuted) WarmAmber else Color.White.copy(alpha = 0.88f),
+              tint = Color.White,
               modifier = Modifier.size(22.dp),
             )
           }
+        }
 
-          Spacer(modifier = Modifier.width(4.dp))
+        // 2. Quick Screen Share Toggle Icon (matches video 0:11)
+        LiquidGlassSurface(
+          onClick = onShareScreenWithLive,
+          shape = CircleShape,
+          cornerRadiusDp = 24.dp,
+          baseTint = if (isScreenShareActive) Color(0xFF102A4C).copy(alpha = 0.68f) else liveGlassColor,
+          glowAlpha = if (isScreenShareActive) 0.62f else 0.42f,
+          glowBlurDp = 9.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.size(48.dp),
+        ) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.ScreenShare,
+              contentDescription = if (isScreenShareActive) "Stop Screen Share" else "Share screen",
+              tint = if (isScreenShareActive) Color(0xFF00D9FF) else Color.White,
+              modifier = Modifier.size(21.dp),
+            )
+          }
+        }
 
-          if (followUpText.isNotBlank()) {
-            Surface(
-              onClick = {
-                val q = followUpText.trim()
-                followUpText = ""
-                onSendFollowUp(q)
-              },
-              shape = CircleShape,
-              color = ElectricBlue,
-              modifier = Modifier.size(44.dp).testTag("live_follow_up_send"),
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Rounded.Send,
-                  contentDescription = "Send follow-up",
-                  tint = Color.White,
-                  modifier = Modifier.size(20.dp),
-                )
-              }
-            }
-          } else {
-            RainbowLiveWaveformDiscButton(
-              onClick = onClose,
-              size = 44.dp,
-              isLiveActive = true,
-              contentDescriptionText = "Return to Standard Assistant",
-              modifier = Modifier.testTag("live_follow_up_send"),
+        // 3. Center Glowing Google RGB + Cyan Liquid Glass Live Capsule
+        LiquidGlassSurface(
+          onClick = {
+            if (isPaused) onTogglePause()
+            else if (voiceState !is VoiceState.Listening && !isThinking) onStartListening()
+            else onToggleMute()
+          },
+          shape = CircleShape,
+          cornerRadiusDp = 26.dp,
+          baseTint = Color(0xFF123678).copy(alpha = (0.58f + liveAmplitude * 0.26f).coerceIn(0.55f, 0.86f)),
+          glowAlpha = 0.72f,
+          glowStrokeDp = 3.2.dp,
+          glowBlurDp = 12.dp,
+          blurRadius = 20.dp,
+          borderWidth = 1.3.dp,
+          modifier = Modifier.width(108.dp).height(52.dp).testTag("live_center_glow_capsule"),
+        ) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            GeminiFourPointSparkle(size = 24.dp, animated = !isPaused && !isMuted)
+          }
+        }
+
+        // 4. Mic Mute / Unmute
+        LiquidGlassSurface(
+          onClick = onToggleMute,
+          shape = CircleShape,
+          cornerRadiusDp = 24.dp,
+          baseTint = if (isMuted) Color(0xFF3B2314).copy(alpha = 0.68f) else liveGlassColor,
+          glowAlpha = if (isMuted) 0.36f else 0.46f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.size(48.dp).testTag("live_mute_toggle_button"),
+        ) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (isMuted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+              contentDescription = if (isMuted) "Unmute" else "Mute",
+              tint = if (isMuted) WarmAmber else Color.White,
+              modifier = Modifier.size(21.dp),
+            )
+          }
+        }
+
+        // 5. End Live ( × )
+        LiquidGlassSurface(
+          onClick = {
+            onEmergencyStop()
+            onClose()
+          },
+          shape = CircleShape,
+          cornerRadiusDp = 24.dp,
+          baseTint = Color(0xFF42141E).copy(alpha = 0.62f),
+          glowColors = listOf(Color(0xFFEA4335), Color(0xFFD946EF), Color(0xFFFBBC05), Color(0xFFEA4335)),
+          glowAlpha = 0.46f,
+          glowBlurDp = 8.dp,
+          blurRadius = 18.dp,
+          modifier = Modifier.size(48.dp).testTag("close_gemini_live_button"),
+        ) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = "End Live Voice",
+              tint = Color.White,
+              modifier = Modifier.size(22.dp),
             )
           }
         }
       }
     }
-
-    // Floating Draggable Iridescent Smoke Orb + Organic Audio Waveform above it (Reference Image 2)
-    DraggableLiveOrbStage(
-      reactiveFrame = effectiveFrame,
-      isPaused = isPaused,
-      isMuted = isMuted,
-      reducedMotion = false,
-      onOrbTap = {
-        if (isPaused) onTogglePause()
-        else if (voiceState !is VoiceState.Listening && !isThinking) onStartListening()
-        else onToggleMute()
-      },
-      onDismissLive = onClose,
-      modifier = Modifier.windowInsetsPadding(bottomInsets),
-    )
+    }
   }
 }
 

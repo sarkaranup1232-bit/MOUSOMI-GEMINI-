@@ -123,22 +123,47 @@ import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.SubtleGold
 import com.example.ui.theme.WarmAmber
 
+import android.os.Build
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.example.ui.theme.GoogleAiModeCardDark
+import com.example.ui.theme.GoogleAiModeSurfaceDark
+import com.example.ui.theme.GoogleBlue
+import com.example.ui.theme.GoogleGreen
+import com.example.ui.theme.GoogleRed
+import com.example.ui.theme.GoogleYellow
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
 /**
  * Centralized Design Tokens shared across Chat Composer, Screen Edge Light, and Floating AI Orb.
  */
 object MousomiDesignTokens {
+  val GoogleFourColorBorder =
+    listOf(
+      GoogleBlue,   // #4285F4
+      GoogleRed,    // #EA4335
+      GoogleYellow, // #FBBC05
+      GoogleGreen,  // #34A853
+      GoogleBlue,   // Seamless wrap
+    )
+
   val GoogleNeonSpectrum =
     listOf(
-      ElectricBlue,
+      GoogleBlue,
       NeonCyan,
-      NeonViolet,
-      NeonPurple,
+      GoogleGreen,
+      GoogleYellow,
+      GoogleRed,
       NeonMagenta,
-      NeonPink,
-      WarmAmber,
-      SubtleGold,
-      NeonGreen,
-      ElectricBlue,
+      NeonViolet,
+      GoogleBlue,
     )
 
   val ComposerCornerRadius: Dp = 28.dp
@@ -149,29 +174,17 @@ object MousomiDesignTokens {
   fun composerBorderColors(state: NeonComposerState): List<Color> =
     when (state) {
       NeonComposerState.IDLE -> GoogleNeonSpectrum
-      NeonComposerState.FOCUSED ->
-        listOf(
-          ElectricBlue,
-          NeonCyan,
-          NeonViolet,
-          NeonMagenta,
-          NeonPink,
-          SubtleGold,
-          NeonGreen,
-          ElectricBlue,
-        )
-      NeonComposerState.TYPING ->
-        listOf(NeonCyan, ElectricBlue, NeonViolet, NeonMagenta, WarmAmber, NeonCyan)
-      NeonComposerState.VOICE_ACTIVE ->
-        listOf(NeonCyan, ElectricBlue, NeonGreen, NeonCyan)
+      NeonComposerState.FOCUSED -> GoogleFourColorBorder
+      NeonComposerState.TYPING -> GoogleFourColorBorder
+      NeonComposerState.VOICE_ACTIVE -> GoogleFourColorBorder
       NeonComposerState.AI_THINKING ->
-        listOf(NeonViolet, NeonPurple, ElectricBlue, NeonMagenta, NeonViolet)
+        listOf(GoogleBlue, NeonViolet, GoogleRed, GoogleYellow, GoogleGreen, GoogleBlue)
       NeonComposerState.AI_SPEAKING ->
-        listOf(NeonGreen, NeonCyan, ElectricBlue, NeonPurple, NeonGreen)
+        listOf(GoogleGreen, NeonCyan, GoogleBlue, GoogleYellow, GoogleGreen)
       NeonComposerState.IMAGE_GENERATING ->
         listOf(NeonMagenta, NeonPink, NeonPurple, WarmAmber, SubtleGold, NeonCyan, NeonMagenta)
       NeonComposerState.COMPLETED ->
-        listOf(NeonGreen, NeonCyan, SubtleGold, NeonGreen)
+        listOf(GoogleGreen, NeonCyan, SubtleGold, GoogleGreen)
       NeonComposerState.ERROR ->
         listOf(Color(0xFFEF4444), WarmAmber, Color(0xFFDC2626), Color(0xFFEF4444))
     }
@@ -227,33 +240,133 @@ fun LiquidGlassButton(
 fun StreamingResponseIndicator(
   statusText: String,
   modifier: Modifier = Modifier,
+  isSearching: Boolean = false,
+  faviconUrls: List<String> = emptyList(),
 ) {
-  val transition = rememberInfiniteTransition(label = "streaming_pulse")
+  val colors = LocalMousomiColors.current
+  val transition = rememberInfiniteTransition(label = "streaming_shimmer_pulse")
   val alpha by
     transition.animateFloat(
-      initialValue = 0.35f,
+      initialValue = 0.45f,
       targetValue = 1.0f,
       animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
       label = "dot_alpha",
     )
+  val shimmerShift by
+    transition.animateFloat(
+      initialValue = -0.5f,
+      targetValue = 1.5f,
+      animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+      label = "shimmer_shift",
+    )
 
-  Row(
-    modifier = modifier,
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  val pillBg = if (colors.isDark) GoogleAiModeSurfaceDark else MaterialTheme.colorScheme.surfaceVariant
+  val shimmerHighlight =
+    if (colors.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.55f)
+  val shimmerBrush =
+    Brush.linearGradient(
+      colors = listOf(Color.Transparent, shimmerHighlight, Color.Transparent),
+      start = Offset((shimmerShift - 0.35f) * 380f, 0f),
+      end = Offset((shimmerShift + 0.35f) * 380f, 60f),
+    )
+
+  Surface(
+    shape = RoundedCornerShape(20.dp),
+    color = pillBg,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        brush =
+          Brush.linearGradient(
+            listOf(
+              GoogleBlue.copy(alpha = 0.55f),
+              GoogleRed.copy(alpha = 0.38f),
+              GoogleYellow.copy(alpha = 0.38f),
+              GoogleGreen.copy(alpha = 0.48f),
+            )
+          ),
+      ),
+    modifier = modifier.testTag("streaming_status_pill"),
   ) {
-    Box(
+    Row(
       modifier =
         Modifier
-          .size(10.dp)
-          .clip(CircleShape)
-          .background(NeonCyan.copy(alpha = alpha))
-    )
-    Text(
-      text = statusText,
-      color = LocalMousomiColors.current.mutedText,
-      style = MaterialTheme.typography.bodyMedium,
-    )
+          .background(shimmerBrush)
+          .padding(horizontal = 12.dp, vertical = 7.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .size(9.dp)
+            .clip(CircleShape)
+            .background(
+              if (isSearching) GoogleBlue.copy(alpha = alpha) else NeonCyan.copy(alpha = alpha)
+            )
+      )
+
+      AnimatedContent(
+        targetState = if (isSearching) "Searching" else statusText,
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+        label = "status_pill_label",
+      ) { label ->
+        Text(
+          text = label,
+          color = if (colors.isDark) Color(0xFFE3E5E8) else MaterialTheme.colorScheme.onSurface,
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Medium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (isSearching) {
+        val visibleUrls = remember(faviconUrls) { faviconUrls.distinct().take(4) }
+        val dotColors = remember { listOf(GoogleBlue, GoogleRed, GoogleYellow, GoogleGreen) }
+        val slotCount = if (visibleUrls.isNotEmpty()) visibleUrls.size else 3
+        Row(
+          modifier =
+            Modifier
+              .padding(start = 2.dp)
+              .testTag("searching_favicons_stack"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy((-6).dp),
+        ) {
+          for (i in 0 until slotCount) {
+            val faviconUrl = visibleUrls.getOrNull(i)
+            val accent = dotColors[i % dotColors.size]
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier
+                  .size(21.dp)
+                  .clip(CircleShape)
+                  .background(if (colors.isDark) GoogleAiModeCardDark else Color.White)
+                  .padding(1.5.dp)
+                  .clip(CircleShape)
+                  .background(accent.copy(alpha = 0.22f)),
+            ) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = alpha))
+              )
+              if (!faviconUrl.isNullOrBlank() && faviconUrl.startsWith("https://", ignoreCase = true)) {
+                AsyncImage(
+                  model = faviconUrl,
+                  contentDescription = "Searching source ${i + 1}",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.size(18.dp).clip(CircleShape),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -374,13 +487,14 @@ fun NeonChatComposer(
 
   val effectiveState =
     when {
+      isVoiceListening && !isInlineDictationPaused -> NeonComposerState.VOICE_ACTIVE
       composerState != NeonComposerState.IDLE -> composerState
       inputText.isNotEmpty() -> NeonComposerState.TYPING
       isFocused -> NeonComposerState.FOCUSED
       else -> NeonComposerState.IDLE
     }
 
-  // Strictly animate bright sweeping neon border ONLY during active AI/Voice/Image execution
+  // Activate vivid continuous glowing 4-color Google border when tapped/focused, typing, or voice listening
   val isVibrantExecutionActive =
     effectiveState in
       setOf(
@@ -390,6 +504,13 @@ fun NeonChatComposer(
         NeonComposerState.AI_SPEAKING,
         NeonComposerState.ERROR,
       )
+  val isInputActiveGlow =
+    isFocused ||
+      isVoiceListening ||
+      isInlineDictationActive ||
+      isVibrantExecutionActive ||
+      inputText.isNotEmpty() ||
+      effectiveState == NeonComposerState.FOCUSED
 
   val shouldSpinNeon = !reducedMotion
   val rotationDeg =
@@ -408,11 +529,11 @@ fun NeonChatComposer(
                       NeonComposerState.AI_THINKING,
                       NeonComposerState.IMAGE_GENERATING,
                       NeonComposerState.VOICE_ACTIVE,
-                      NeonComposerState.ERROR -> 1850
-                      NeonComposerState.AI_SPEAKING -> 2400
+                      NeonComposerState.ERROR -> 1750
+                      NeonComposerState.AI_SPEAKING -> 2200
                       NeonComposerState.FOCUSED,
                       NeonComposerState.TYPING,
-                      NeonComposerState.COMPLETED -> 3200
+                      NeonComposerState.COMPLETED -> 2400
                       NeonComposerState.IDLE -> 4200
                     },
                   easing = LinearEasing,
@@ -429,8 +550,8 @@ fun NeonChatComposer(
   val targetAlpha =
     when {
       isVibrantExecutionActive -> 1.0f
+      isFocused || effectiveState == NeonComposerState.FOCUSED || effectiveState == NeonComposerState.TYPING -> 0.96f
       effectiveState == NeonComposerState.COMPLETED -> 0.88f
-      isFocused || effectiveState == NeonComposerState.TYPING -> 0.85f
       else -> 0.68f
     } * glowIntensity.coerceIn(0.45f, 1.0f)
 
@@ -444,7 +565,7 @@ fun NeonChatComposer(
     targetValue =
       when {
         isVibrantExecutionActive -> MousomiDesignTokens.ComposerFocusedBorderWidth
-        isFocused || effectiveState != NeonComposerState.IDLE -> 2.3.dp
+        isFocused || effectiveState != NeonComposerState.IDLE -> 2.4.dp
         else -> MousomiDesignTokens.ComposerIdleBorderWidth
       },
     animationSpec = tween(200),
@@ -732,8 +853,8 @@ fun NeonChatComposer(
     val shaderMatrix = remember { Matrix() }
     val rectF = remember { RectF() }
 
-    val useCleanCapsuleFrame = cleanGeminiHomeStyle && !isVibrantExecutionActive
-    val effectiveGlowBleedDp = if (useCleanCapsuleFrame) 0.dp else glowBleedDp
+    val useCleanCapsuleFrame = cleanGeminiHomeStyle && !isInputActiveGlow
+    val effectiveGlowBleedDp = if (useCleanCapsuleFrame) 5.dp else glowBleedDp
     val effectiveBorderDp = if (useCleanCapsuleFrame) 1.dp else borderStrokeDp
 
     Box(
@@ -741,7 +862,7 @@ fun NeonChatComposer(
         Modifier
           .fillMaxWidth()
           .widthIn(max = 660.dp)
-          .padding(horizontal = if (useCleanCapsuleFrame) 14.dp else 10.dp)
+          .padding(horizontal = if (useCleanCapsuleFrame) 10.dp else 10.dp)
           .testTag("neon_chat_composer"),
     ) {
       if (!useCleanCapsuleFrame) {
@@ -796,25 +917,116 @@ fun NeonChatComposer(
             nc.drawRoundRect(rectF, haloCorner, haloCorner, paint)
           }
         }
+      } else {
+        // Luminous Google RGB multi-color underglow behind Ask MOUSOMI capsule pill
+        Canvas(modifier = Modifier.matchParentSize()) {
+          val w = size.width
+          val h = size.height
+          if (w <= 12f || h <= 12f) return@Canvas
+          val bleedPx = effectiveGlowBleedDp.toPx()
+          val cx = w / 2f
+          val cy = h / 2f
+          val underglowColors =
+            intArrayOf(
+              0xFF4285F4.toInt(),
+              0xFF00D9FF.toInt(),
+              0xFF34A853.toInt(),
+              0xFFFBBC05.toInt(),
+              0xFFEA4335.toInt(),
+              0xFFD946EF.toInt(),
+              0xFF873BFF.toInt(),
+              0xFF4285F4.toInt(),
+            )
+          val shader = SweepGradient(0f, 0f, underglowColors, null)
+          shaderMatrix.reset()
+          shaderMatrix.setRotate(if (reducedMotion) 28f else rotationDeg)
+          shaderMatrix.postScale((w - bleedPx) / 2f, (h - bleedPx) / 2f)
+          shaderMatrix.postTranslate(cx, cy)
+          shader.setLocalMatrix(shaderMatrix)
+          paint.shader = shader
+          rectF.set(bleedPx, bleedPx, w - bleedPx, h - bleedPx)
+          val radiusPx = 32.dp.toPx().coerceAtMost(minOf(rectF.width(), rectF.height()) * 0.5f)
+          drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            paint.strokeWidth = 4.5.dp.toPx()
+            paint.alpha = if (colors.isDark) 138 else 72
+            paint.maskFilter = BlurMaskFilter((bleedPx * 1.45f).coerceAtLeast(5f), BlurMaskFilter.Blur.NORMAL)
+            nc.drawRoundRect(rectF, radiusPx, radiusPx, paint)
+          }
+        }
       }
 
+      val rad = (rotationDeg * (PI / 180.0)).toFloat()
+      val sheenX = 0.5f + 0.36f * cos(rad)
+      val sheenY = 0.5f + 0.36f * sin(rad)
+      val composerShape = RoundedCornerShape(if (useCleanCapsuleFrame) 32.dp else innerCorner)
+      val baseGlassTint =
+        when {
+          useCleanCapsuleFrame && colors.isDark -> Color(0xFF0D1424).copy(alpha = 0.52f)
+          useCleanCapsuleFrame -> Color.White.copy(alpha = 0.78f)
+          colors.isDark -> Color(0xBC0B101E)
+          else -> colors.inputPillContainer.copy(alpha = 0.86f)
+        }
+
       Surface(
-        shape = RoundedCornerShape(if (useCleanCapsuleFrame) 32.dp else innerCorner),
-        color =
-          when {
-            useCleanCapsuleFrame && colors.isDark -> Color(0xFF171C26)
-            useCleanCapsuleFrame -> Color.White
-            colors.isDark -> Color(0xF20D111D)
-            else -> colors.inputPillContainer.copy(alpha = 0.98f)
-          },
+        shape = composerShape,
+        color = Color.Transparent,
         border =
           if (useCleanCapsuleFrame) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.9f))
+            BorderStroke(
+              1.15.dp,
+              Brush.linearGradient(
+                listOf(
+                  Color.White.copy(alpha = if (colors.isDark) 0.44f else 0.78f),
+                  Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.52f else 0.38f),
+                  Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.44f else 0.32f),
+                  Color(0xFF34A853).copy(alpha = if (colors.isDark) 0.28f else 0.22f),
+                  Color(0xFFFBBC05).copy(alpha = if (colors.isDark) 0.24f else 0.18f),
+                  Color(0xFFEA4335).copy(alpha = if (colors.isDark) 0.28f else 0.20f),
+                  Color(0xFF873BFF).copy(alpha = if (colors.isDark) 0.42f else 0.28f),
+                )
+              ),
+            )
           } else null,
-        shadowElevation = if (useCleanCapsuleFrame && !colors.isDark) 2.dp else 0.dp,
+        shadowElevation = if (useCleanCapsuleFrame) 4.dp else 0.dp,
         modifier = Modifier.fillMaxWidth().padding(effectiveGlowBleedDp + effectiveBorderDp),
       ) {
-        Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+        Box(modifier = Modifier.fillMaxWidth().clip(composerShape)) {
+          val glassBackdropMod =
+            Modifier
+              .matchParentSize()
+              .background(baseGlassTint)
+              .background(
+                Brush.radialGradient(
+                  colors =
+                    listOf(
+                      Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.24f else 0.14f),
+                      Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+                      Color(0xFF873BFF).copy(alpha = if (colors.isDark) 0.12f else 0.08f),
+                      Color.Transparent,
+                    ),
+                  center = Offset(sheenX * 720f, sheenY * 180f),
+                  radius = 520f,
+                )
+              )
+              .background(
+                Brush.linearGradient(
+                  listOf(
+                    Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.35f),
+                    Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.08f else 0.06f),
+                    Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.07f else 0.05f),
+                  )
+                )
+              )
+              .let { mod ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                  mod.blur(radius = 20.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                } else {
+                  mod
+                }
+              }
+          Box(modifier = glassBackdropMod)
+          Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
           if (isInlineDictationActive || !inlineDictationError.isNullOrBlank()) {
             ChatBarVoiceWaveformStrip(
               rmsNormalized = voiceRmsNormalized,
@@ -902,7 +1114,7 @@ fun NeonChatComposer(
                     color = onBg,
                     fontSize = 16.sp,
                   ),
-                cursorBrush = SolidColor(NeonCyan),
+                cursorBrush = SolidColor(GoogleBlue),
                 maxLines = 4,
                 keyboardOptions =
                   KeyboardOptions(
@@ -919,18 +1131,100 @@ fun NeonChatComposer(
               )
             }
 
-          IconButton(
-            onClick = onVoiceClick,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("voice_input_button"),
+            if (isVoiceListening && !isInlineDictationPaused) {
+              InlineVoiceListeningWave(
+                rmsNormalized = voiceRmsNormalized,
+                reducedMotion = reducedMotion,
+                modifier =
+                  Modifier
+                    .padding(end = 4.dp)
+                    .testTag("inline_input_voice_wave"),
+              )
+            }
+
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(48.dp),
           ) {
-            Icon(
-              imageVector = Icons.Outlined.Mic,
-              contentDescription = stringResource(R.string.cd_voice_input),
-              tint =
-                if (effectiveState == NeonComposerState.VOICE_ACTIVE) NeonCyan
-                else onBg.copy(alpha = 0.90f),
-              modifier = Modifier.size(23.dp),
+            val isMicPulsing = (isVoiceListening && !isInlineDictationPaused) || effectiveState == NeonComposerState.VOICE_ACTIVE
+            val micPulseScale =
+              if (isMicPulsing && !reducedMotion) {
+                val pulseTransition = rememberInfiniteTransition(label = "mic_pulse_ring")
+                val wavePulse by
+                  pulseTransition.animateFloat(
+                    initialValue = 0.94f,
+                    targetValue = 1.16f + (voiceRmsNormalized.coerceIn(0f, 1f) * 0.14f),
+                    animationSpec =
+                      infiniteRepeatable(
+                        animation = tween(680, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                      ),
+                    label = "mic_pulse_scale",
+                  )
+                wavePulse
+              } else {
+                1f
+              }
+            // Glowing frosted ring around Mic Button with animated pulse while listening
+            Box(
+              modifier =
+                Modifier
+                  .size(40.dp)
+                  .scale(micPulseScale)
+                  .clip(CircleShape)
+                  .testTag("voice_mic_pulse_ring")
+                  .background(
+                    when {
+                      isMicPulsing ->
+                        Brush.radialGradient(
+                          listOf(GoogleBlue.copy(alpha = 0.88f), GoogleRed.copy(alpha = 0.42f), NeonCyan.copy(alpha = 0.38f))
+                        )
+                      colors.isDark ->
+                        Brush.radialGradient(
+                          listOf(Color(0xFF287BFF).copy(alpha = 0.48f), Color(0xFF142854).copy(alpha = 0.36f))
+                        )
+                      else ->
+                        Brush.radialGradient(
+                          listOf(GoogleBlue.copy(alpha = 0.18f), Color(0xFF00D9FF).copy(alpha = 0.08f))
+                        )
+                    }
+                  )
             )
+            val conicRingColors =
+              remember {
+                listOf(
+                  GoogleBlue,
+                  GoogleRed,
+                  GoogleYellow,
+                  GoogleGreen,
+                  GoogleBlue,
+                )
+              }
+            Canvas(modifier = Modifier.size(40.dp).scale(micPulseScale)) {
+              val ringSweep = Brush.sweepGradient(conicRingColors)
+              drawCircle(
+                brush = ringSweep,
+                radius = size.minDimension / 2f,
+                alpha = if (isMicPulsing) 1.0f else 0.78f,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (isMicPulsing) 2.2.dp.toPx() else 1.6.dp.toPx()),
+              )
+            }
+            IconButton(
+              onClick = onVoiceClick,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("voice_input_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Mic,
+                contentDescription = stringResource(R.string.cd_voice_input),
+                tint =
+                  when {
+                    isMicPulsing -> Color.White
+                    colors.isDark -> Color.White
+                    else -> onBg.copy(alpha = 0.92f)
+                  },
+                modifier = Modifier.size(21.dp),
+              )
+            }
           }
 
           Spacer(modifier = Modifier.width(2.dp))
@@ -969,7 +1263,9 @@ fun NeonChatComposer(
                 Surface(
                   onClick = onSendClick,
                   shape = CircleShape,
-                  color = ElectricBlue,
+                  color = GoogleBlue,
+                  border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.35f)),
+                  shadowElevation = 4.dp,
                   modifier = Modifier.size(44.dp).testTag("send_message_button"),
                 ) {
                   Box(contentAlignment = Alignment.Center) {
@@ -987,10 +1283,12 @@ fun NeonChatComposer(
                     Surface(
                       onClick = onLiveClick,
                       shape = CircleShape,
-                      color = if (colors.isDark) Color(0xFF1D3566) else Color(0xFFD3E3FD),
+                      color = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFD3E3FD),
+                      border =
+                        if (colors.isDark) BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)) else null,
                       modifier =
                         Modifier
-                          .size(44.dp)
+                          .size(42.dp)
                           .semantics { contentDescription = liveCd }
                           .testTag("gemini_live_button"),
                     ) {
@@ -1015,6 +1313,7 @@ fun NeonChatComposer(
               }
             }
           }
+        }
         }
       }
     }
@@ -1050,5 +1349,48 @@ private fun ComposerModePill(
       maxLines = 1,
       softWrap = false,
     )
+  }
+}
+
+@Composable
+private fun InlineVoiceListeningWave(
+  rmsNormalized: Float,
+  reducedMotion: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val barColors = remember { listOf(GoogleBlue, GoogleRed, GoogleYellow, GoogleGreen) }
+  val phase =
+    if (!reducedMotion) {
+      val transition = rememberInfiniteTransition(label = "inline_voice_wave")
+      val animated by
+        transition.animateFloat(
+          initialValue = 0f,
+          targetValue = (2f * PI).toFloat(),
+          animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+          label = "wave_phase",
+        )
+      animated
+    } else {
+      0.8f
+    }
+  val energy = rmsNormalized.coerceIn(0.18f, 1f)
+
+  Row(
+    modifier = modifier.height(22.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(3.dp),
+  ) {
+    barColors.forEachIndexed { idx, tint ->
+      val waveFactor = ((sin(phase + idx * 1.15f) + 1f) * 0.5f).coerceIn(0.2f, 1f)
+      val barHeightDp = (6f + waveFactor * 14f * energy).dp
+      Box(
+        modifier =
+          Modifier
+            .width(3.dp)
+            .height(barHeightDp)
+            .clip(CircleShape)
+            .background(tint)
+      )
+    }
   }
 }

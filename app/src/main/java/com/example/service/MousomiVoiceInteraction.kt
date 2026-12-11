@@ -156,6 +156,8 @@ interface VoiceInteractionEntryPoint {
   fun accessibilityAgentController(): AccessibilityAgentController
   fun hotwordCapabilityManager(): HotwordCapabilityManager
   fun preferenceConfirmationManager(): PreferenceConfirmationManager
+  fun torchController(): com.example.core.device.TorchController
+  fun soundFixAudioEngine(): com.example.core.device.SoundFixAudioEngine
 }
 
 /**
@@ -555,6 +557,7 @@ class MousomiAssistantSession(
             onOpenDrawingStudio = { enterInlineDrawingMode() },
             onOpenPhotoPicker = { launchPhotoPickerFromSession() },
             onOpenVideoPicker = { launchVideoPickerFromSession() },
+            onRunSoundFix = { runSoundFixFromSession() },
             isDeepSearchEnabled = isDeepSearchEnabledState,
             onToggleDeepSearch = { isDeepSearchEnabledState = !isDeepSearchEnabledState },
             onEditSelectionImage = {
@@ -959,6 +962,25 @@ class MousomiAssistantSession(
     ep.assistantSessionStateManager().dismissLiveToStandard()
   }
 
+  private fun runSoundFixFromSession() {
+    val ep = entryPoint
+    val engine = ep.soundFixAudioEngine()
+    engine.resetAudioRoutingAndFocus()
+    statusBannerState = engine.state.value.statusMessage
+    val isLive = ep.assistantSessionStateManager().visualState.value == AssistantVisualState.LIVE_ASSISTANT
+    if (isLive &&
+      hasMicPermission() &&
+      !usingLiveSocketState &&
+      !ep.liveVoiceSessionManager().isPaused.value &&
+      !ep.liveVoiceSessionManager().isMuted.value
+    ) {
+      sessionScope.launch {
+        val settings = ep.settingsRepository().getSettingsSnapshot()
+        ep.voiceController().interruptSpeakingAndListen(settings.voicePreferences.preferredLanguage)
+      }
+    }
+  }
+
   private fun toggleMicOrDictation() {
     val ep = entryPoint
     if (!hasMicPermission()) {
@@ -1197,6 +1219,22 @@ class MousomiAssistantSession(
               }
               is AgentCommandIntent.OpenTargetOrSetting -> {
                 val res = ep.deviceActionExecutor().executeNaturalCommand(agentCmd.command)
+                assistantResponseState = "${res.statusLabel}: ${res.verifiedDetail}"
+                return@launch
+              }
+              is AgentCommandIntent.ToggleTorch -> {
+                val res = ep.torchController().toggleTorch(agentCmd.enable)
+                assistantResponseState =
+                  when (res) {
+                    com.example.core.device.TorchToggleResult.HARDWARE_ON -> "Flashlight turned ON."
+                    com.example.core.device.TorchToggleResult.HARDWARE_OFF -> "Flashlight turned OFF."
+                    com.example.core.device.TorchToggleResult.SCREEN_TORCH_FALLBACK ->
+                      "Open Mousomi app to use white screen torch fallback."
+                  }
+                return@launch
+              }
+              is AgentCommandIntent.NavigateMaps -> {
+                val res = ep.phoneActionController().openMapsOrNavigation(agentCmd.destination, agentCmd.turnByTurn)
                 assistantResponseState = "${res.statusLabel}: ${res.verifiedDetail}"
                 return@launch
               }

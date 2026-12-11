@@ -1,9 +1,11 @@
 package com.example.ai.provider
 
+import com.example.core.device.PendingPhoneAction
 import com.example.domain.model.AiModelSpec
 import com.example.domain.model.AppSettings
 import com.example.domain.model.ProcessedImagePayload
 import com.example.domain.model.ProviderType
+import com.example.domain.model.SearchResultItem
 import com.example.domain.model.TokenUsage
 import kotlinx.coroutines.flow.Flow
 
@@ -19,12 +21,19 @@ data class AiChatRequest(
   val turns: List<AiTurn>,
   val settings: AppSettings,
   val temperature: Double = 0.7,
+  val enablePhoneTools: Boolean = false,
+  val enableGoogleSearchGrounding: Boolean = false,
+  val highReasoning: Boolean = false,
 )
 
 sealed interface AiStreamEvent {
   data class Delta(val text: String) : AiStreamEvent
 
   data class Usage(val usage: TokenUsage) : AiStreamEvent
+
+  data class PhoneActionRequested(val action: PendingPhoneAction) : AiStreamEvent
+
+  data class GroundedSources(val sources: List<SearchResultItem>) : AiStreamEvent
 
   data object Completed : AiStreamEvent
 }

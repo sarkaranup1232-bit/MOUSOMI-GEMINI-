@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -30,7 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Close
@@ -69,19 +70,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.core.screen.DrawingBitmapRenderer
 import com.example.core.screen.DrawingController
-import com.example.core.screen.InternalViewCaptureHelper
-import com.example.core.screen.RegionCropper
 import com.example.core.storage.TempMediaCacheManager
 import com.example.domain.model.AnnotationStroke
 import com.example.domain.model.DrawingTool
@@ -90,7 +91,9 @@ import com.example.domain.model.NormPoint
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.NeonCyan
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -129,8 +132,8 @@ fun DrawingAnnotationOverlay(
   var pendingTextLocation by remember { mutableStateOf<NormPoint?>(null) }
   var textInput by remember { mutableStateOf("") }
   var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+  var canvasSize by remember { mutableStateOf(IntSize.Zero) }
   val textMeasurer = rememberTextMeasurer()
-  val localView = LocalView.current
   val localContext = LocalContext.current
   val scope = rememberCoroutineScope()
 
@@ -158,7 +161,7 @@ fun DrawingAnnotationOverlay(
       Modifier
         .fillMaxSize()
         .background(
-          Color.Black.copy(alpha = if (backgroundImagePath != null || backgroundImageUri != null) 0.94f else 0.34f)
+          Color.Black.copy(alpha = if (backgroundImagePath != null || backgroundImageUri != null) 0.94f else 0.72f)
         )
         // Consume any stray background pointer events so chat/welcome items behind never fire
         .pointerInput(Unit) {
@@ -177,7 +180,7 @@ fun DrawingAnnotationOverlay(
         model = bgModel,
         contentDescription = "Target image for region selection",
         contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxSize().padding(bottom = 175.dp),
+        modifier = Modifier.fillMaxSize(),
       )
     }
 
@@ -185,6 +188,7 @@ fun DrawingAnnotationOverlay(
       modifier =
         Modifier
           .fillMaxSize()
+          .onSizeChanged { canvasSize = it }
           .pointerInput(drawState.selectedTool, drawState.selectedColorArgb, drawState.strokeWidthPx, drawState.strokeAlpha) {
             val touchSlop = viewConfiguration.touchSlop
             awaitEachGesture {
@@ -260,6 +264,26 @@ fun DrawingAnnotationOverlay(
 
       allToRender.forEach { stroke ->
         drawAnnotationStroke(stroke = stroke, canvasSize = size, textMeasurer = textMeasurer)
+      }
+    }
+
+    if (drawState.strokes.isEmpty() && drawState.activePoints.isEmpty() && !isMinimized) {
+      Surface(
+        shape = CircleShape,
+        color = Color(0xFF0C1222).copy(alpha = 0.84f),
+        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.35f)),
+        modifier =
+          Modifier
+            .align(Alignment.TopCenter)
+            .statusBarsPadding()
+            .padding(top = 18.dp, start = 20.dp, end = 20.dp),
+      ) {
+        Text(
+          text = "Draw anything — tap Add to Chat to analyze",
+          color = Color.White.copy(alpha = 0.90f),
+          fontSize = 12.5.sp,
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
       }
     }
 
@@ -383,34 +407,6 @@ fun DrawingAnnotationOverlay(
               valueRange = 0.25f..1.0f,
               modifier = Modifier.weight(1f),
             )
-            if (onAttachMarkedRegion != null) {
-              OutlinedButton(
-                onClick = {
-                  val box = controller.computeTargetBoundingBox()
-                  val finalStrokes = drawState.strokes
-                  controller.markSaved()
-                  scope.launch {
-                    val internalCapture =
-                      if (backgroundImagePath == null && backgroundImageUri == null) {
-                        val cache = TempMediaCacheManager(localContext.applicationContext)
-                        InternalViewCaptureHelper.captureInternalRootView(
-                          rootView = localView.rootView,
-                          window = InternalViewCaptureHelper.findWindow(localView),
-                          tempMediaCacheManager = cache,
-                        )?.file
-                      } else {
-                        null
-                      }
-                    onAttachMarkedRegion(box, finalStrokes, internalCapture)
-                  }
-                },
-                enabled = drawState.strokes.isNotEmpty(),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.height(44.dp).testTag("drawing_attach_button"),
-              ) {
-                Text("Attach", color = NeonCyan, fontSize = 12.sp)
-              }
-            }
             if (onSaveDrawing != null) {
               OutlinedButton(
                 onClick = {
@@ -420,7 +416,7 @@ fun DrawingAnnotationOverlay(
                 },
                 enabled = drawState.strokes.isNotEmpty(),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.height(44.dp).testTag("drawing_save_button"),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("drawing_save_button"),
               ) {
                 Icon(Icons.Outlined.BookmarkAdded, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -432,15 +428,36 @@ fun DrawingAnnotationOverlay(
                 val box = controller.computeTargetBoundingBox()
                 val finalStrokes = drawState.strokes
                 controller.markSaved()
-                onAnalyzeMarkedRegion(box, finalStrokes)
+                if (onAttachMarkedRegion != null) {
+                  scope.launch {
+                    val renderedFile =
+                      withContext(Dispatchers.Default) {
+                        val cache = TempMediaCacheManager(localContext.applicationContext)
+                        DrawingBitmapRenderer.renderDrawingToFile(
+                          strokes = finalStrokes,
+                          box = box,
+                          tempMediaCacheManager = cache,
+                          backgroundImagePath = backgroundImagePath,
+                          backgroundImageUri = backgroundImageUri,
+                          canvasWidthPx = canvasSize.width,
+                          canvasHeightPx = canvasSize.height,
+                          context = localContext.applicationContext,
+                        )
+                      }
+                    onAttachMarkedRegion(box, finalStrokes, renderedFile)
+                  }
+                } else {
+                  onAnalyzeMarkedRegion(box, finalStrokes)
+                }
               },
+              enabled = drawState.strokes.isNotEmpty(),
               colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
               shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.height(44.dp).testTag("drawing_analyze_button"),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("drawing_attach_button"),
             ) {
-              Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+              Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(17.dp))
               Spacer(modifier = Modifier.width(5.dp))
-              Text("Submit", color = Color.White, fontSize = 12.sp)
+              Text("Add to Chat", color = Color.White, fontSize = 12.sp)
             }
           }
         }

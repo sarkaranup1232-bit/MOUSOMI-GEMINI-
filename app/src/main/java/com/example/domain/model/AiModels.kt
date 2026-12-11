@@ -118,6 +118,8 @@ object VerifiedModelCatalog {
   const val MOUSOMI_AUTO_SLOT_ID = "mousomi_auto"
 
   const val DEFAULT_HYDROGEN_BACKING_MODEL_ID = "gemini-4-hydrogen"
+  const val NEON_GROUNDING_MODEL_ID = "gemini-4-neon"
+  const val ARGON_PRO_MODEL_ID = "gemini-4-argon"
   const val FLAGSHIP_FLASH_38_ID = "gemini-3.8-flash"
   const val LEGACY_HYDROGEN_FALLBACK_ID = FLAGSHIP_FLASH_38_ID
   const val BALANCED_CODING_36_ID = "gemini-3.6-flash"
@@ -125,10 +127,12 @@ object VerifiedModelCatalog {
   const val DEFAULT_IMAGE_MODEL_ID = "gemini-nano-banana-2.1"
   const val DEPRECATED_IMAGE_MODEL_ID = "gemini-3.1-flash-image"
   const val DEFAULT_FLASH_LITE_MODEL_ID = "gemini-3.5-flash-lite"
-  const val DEFAULT_LIVE_AUDIO_MODEL_ID = "gemini-3.1-flash-live-preview"
+  const val DEFAULT_LIVE_AUDIO_MODEL_ID = "gemini-4-live"
   const val DEFAULT_GROQ_REASONING_MODEL_ID = "qwen/qwen3.8-27b"
   const val FALLBACK_GROQ_REASONING_MODEL_ID = "openai/gpt-oss-120b"
   const val FALLBACK_GROQ_MODEL_ID = "llama-3.3-70b-versatile"
+  const val GROQ_INSTANT_8B_MODEL_ID = "llama-3.1-8b-instant"
+  const val GROQ_WHISPER_STT_MODEL_ID = "whisper-large-v3-turbo"
   const val DEFAULT_GROQ_HELPER_MODEL_ID = "openai/gpt-oss-20b"
   const val GROQ_SAFEGUARD_MODEL_ID = "openai/gpt-oss-safeguard-20b"
 
@@ -153,9 +157,55 @@ object VerifiedModelCatalog {
           supportsVideoFrameAnalysis = true,
         ),
       description = "Advanced Intelligence & Multimodal Reasoning · Search Grounding",
-      fallbackModelIds = listOf(LEGACY_HYDROGEN_FALLBACK_ID, "gemini-2.5-flash"),
+      fallbackModelIds = listOf(LEGACY_HYDROGEN_FALLBACK_ID, DEFAULT_FLASH_LITE_MODEL_ID),
     )
   }
+
+  fun createArgonProSpec(): AiModelSpec =
+    AiModelSpec(
+      id = ARGON_PRO_MODEL_ID,
+      selectorSlotId = HYDROGEN_SLOT_ID,
+      displayName = "Gemini 4 Argon (Pro)",
+      shortLabel = "4 Argon Pro",
+      provider = ProviderType.GEMINI,
+      latencyTier = LatencyTier.DEEP_REASONING,
+      capabilities =
+        AiCapabilities(
+          supportsStreaming = true,
+          supportsVision = true,
+          supportsMultiImage = true,
+          supportsSystemInstruction = true,
+          maxContextTokens = 1_048_576,
+          supportsGoogleSearchGrounding = true,
+          supportsAudioInput = true,
+          supportsVideoFrameAnalysis = true,
+        ),
+      description = "Deep Reasoning, STEM & Complex Coding",
+      fallbackModelIds = listOf(DEFAULT_HYDROGEN_BACKING_MODEL_ID, DEFAULT_FLASH_LITE_MODEL_ID),
+    )
+
+  fun createNeonGroundingSpec(): AiModelSpec =
+    AiModelSpec(
+      id = NEON_GROUNDING_MODEL_ID,
+      selectorSlotId = HYDROGEN_SLOT_ID,
+      displayName = "Gemini 4 Neon (Search & Maps)",
+      shortLabel = "4 Neon",
+      provider = ProviderType.GEMINI,
+      latencyTier = LatencyTier.BALANCED,
+      capabilities =
+        AiCapabilities(
+          supportsStreaming = true,
+          supportsVision = true,
+          supportsMultiImage = true,
+          supportsSystemInstruction = true,
+          maxContextTokens = 1_048_576,
+          supportsGoogleSearchGrounding = true,
+          supportsAudioInput = true,
+          supportsVideoFrameAnalysis = true,
+        ),
+      description = "Real-time Freshness, Live Search & Google Maps Grounding",
+      fallbackModelIds = listOf(DEFAULT_HYDROGEN_BACKING_MODEL_ID, DEFAULT_FLASH_LITE_MODEL_ID),
+    )
 
   fun createImageStudioSpec(imageModelId: String = DEFAULT_IMAGE_MODEL_ID): AiModelSpec {
     val cleanId = imageModelId.trim().ifBlank { DEFAULT_IMAGE_MODEL_ID }
@@ -200,7 +250,7 @@ object VerifiedModelCatalog {
           supportsVideoFrameAnalysis = true,
         ),
       description = "Ultra-Fast Live News, Multimodal & Voice",
-      fallbackModelIds = listOf(BALANCED_CODING_36_ID, "gemini-2.5-flash"),
+      fallbackModelIds = listOf(BALANCED_CODING_36_ID, DEFAULT_FLASH_LITE_MODEL_ID),
     )
 
   fun createFlash36Spec(): AiModelSpec =
@@ -223,7 +273,7 @@ object VerifiedModelCatalog {
           supportsVideoFrameAnalysis = true,
         ),
       description = "Balanced Coding & Smart Tasks",
-      fallbackModelIds = listOf(FLAGSHIP_FLASH_38_ID, "gemini-2.5-flash"),
+      fallbackModelIds = listOf(FLAGSHIP_FLASH_38_ID, DEFAULT_FLASH_LITE_MODEL_ID),
     )
 
   fun createPollinationsFluxSpec(): AiModelSpec =
@@ -267,7 +317,7 @@ object VerifiedModelCatalog {
           supportsVideoFrameAnalysis = true,
         ),
       description = "Ultra-Fast Intelligence · Low Latency Everyday Tasks",
-      fallbackModelIds = listOf("gemini-2.5-flash-lite", LEGACY_HYDROGEN_FALLBACK_ID),
+      fallbackModelIds = listOf(LEGACY_HYDROGEN_FALLBACK_ID, BALANCED_CODING_36_ID),
     )
 
   val geminiLiveAudio =

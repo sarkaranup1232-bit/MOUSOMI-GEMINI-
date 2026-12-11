@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -79,6 +82,9 @@ import com.example.domain.model.ManagedTaskItem
 import com.example.domain.model.ReminderEntry
 import com.example.domain.model.ResponseBlock
 import com.example.domain.model.SearchResultItem
+import com.example.ui.theme.GoogleAiModeCardDark
+import com.example.ui.theme.GoogleAiModeSurfaceDark
+import com.example.ui.theme.GoogleBlue
 import com.example.ui.theme.LocalMousomiColors
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -704,122 +710,121 @@ private fun SourceCitationsBlockCard(
       style = MaterialTheme.typography.labelMedium,
       fontWeight = FontWeight.SemiBold,
     )
-    sources.forEachIndexed { idx, src ->
-      val sourceNum = if (src.sourceNumber > 0) src.sourceNumber else idx + 1
-      val isMapLink =
-        src.url.contains("maps.google", ignoreCase = true) ||
-          src.url.contains("google.com/maps", ignoreCase = true)
-      val publisherLabel = src.publisher.ifBlank { src.sourceDomain }
-      val initialChar = publisherLabel.firstOrNull()?.uppercaseChar()?.toString() ?: "W"
-      val faviconModel =
-        src.faviconUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
-          ?: "https://www.google.com/s2/favicons?domain=${src.sourceDomain}&sz=64"
-      val canOpen = src.url.startsWith("https://", ignoreCase = true)
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.fillMaxWidth().testTag("source_citations_carousel"),
+    ) {
+      itemsIndexed(items = sources, key = { idx, src -> "${src.id}_$idx" }) { idx, src ->
+        val sourceNum = if (src.sourceNumber > 0) src.sourceNumber else idx + 1
+        val isMapLink =
+          src.url.contains("maps.google", ignoreCase = true) ||
+            src.url.contains("google.com/maps", ignoreCase = true)
+        val publisherLabel = src.publisher.ifBlank { src.sourceDomain }
+        val initialChar = publisherLabel.firstOrNull()?.uppercaseChar()?.toString() ?: "W"
+        val faviconModel =
+          src.faviconUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: "https://www.google.com/s2/favicons?domain=${src.sourceDomain}&sz=64"
+        val thumbModel = src.thumbnailUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+        val canOpen = src.url.startsWith("https://", ignoreCase = true)
 
-      Surface(
-        onClick = { if (canOpen) runCatching { uriHandler.openUri(src.url) } },
-        shape = RoundedCornerShape(14.dp),
-        color = colors.activeChipContainer.copy(alpha = 0.72f),
-        border =
-          BorderStroke(
-            width = 1.dp,
-            color =
-              if (src.usedInAnswer) NeonCyan.copy(alpha = 0.55f)
-              else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-          ),
-        modifier = Modifier.fillMaxWidth().testTag("source_citation_card_$idx"),
-      ) {
-        Column(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+          onClick = { if (canOpen) runCatching { uriHandler.openUri(src.url) } },
+          shape = RoundedCornerShape(16.dp),
+          color =
+            if (colors.isDark) GoogleAiModeSurfaceDark
+            else colors.activeChipContainer.copy(alpha = 0.72f),
+          border =
+            BorderStroke(
+              width = 1.dp,
+              color =
+                if (src.usedInAnswer) NeonCyan.copy(alpha = 0.55f)
+                else if (colors.isDark) Color.White.copy(alpha = 0.12f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+            ),
+          modifier = Modifier.width(276.dp).testTag("source_citation_card_$idx"),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier
-                  .size(30.dp)
-                  .clip(CircleShape)
-                  .background(
-                    if (isMapLink) NeonGreen.copy(alpha = 0.16f)
-                    else NeonCyan.copy(alpha = 0.14f)
-                  ),
+            // 1. Website Favicon + Site Name at the top
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              if (isMapLink) {
-                Icon(
-                  imageVector = Icons.Outlined.Place,
-                  contentDescription = "Google Maps location",
-                  tint = NeonGreen,
-                  modifier = Modifier.size(18.dp),
-                )
-              } else {
-                Text(
-                  text = initialChar,
-                  color = NeonCyan,
-                  style = MaterialTheme.typography.labelMedium,
-                  fontWeight = FontWeight.Bold,
-                )
-                AsyncImage(
-                  model = faviconModel,
-                  contentDescription = "$publisherLabel logo",
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier.size(22.dp).clip(CircleShape),
-                )
-              }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(
+                      if (isMapLink) NeonGreen.copy(alpha = 0.18f)
+                      else GoogleBlue.copy(alpha = 0.18f)
+                    ),
               ) {
-                Surface(
-                  shape = RoundedCornerShape(6.dp),
-                  color = NeonCyan.copy(alpha = 0.16f),
-                ) {
+                if (isMapLink) {
+                  Icon(
+                    imageVector = Icons.Outlined.Place,
+                    contentDescription = "Google Maps location",
+                    tint = NeonGreen,
+                    modifier = Modifier.size(16.dp),
+                  )
+                } else {
                   Text(
-                    text = "#$sourceNum",
-                    color = NeonCyan,
+                    text = initialChar,
+                    color = if (colors.isDark) Color(0xFF8AB4F8) else GoogleBlue,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                  )
+                  AsyncImage(
+                    model = faviconModel,
+                    contentDescription = "$publisherLabel logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(20.dp).clip(CircleShape),
                   )
                 }
-                Text(
-                  text = publisherLabel,
-                  style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.SemiBold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f, fill = false),
-                )
-                if (src.usedInAnswer) {
+              }
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                   Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = NeonGreen.copy(alpha = 0.16f),
+                    color = NeonCyan.copy(alpha = 0.16f),
                   ) {
                     Text(
-                      text = "Used in answer",
-                      color = NeonGreen,
+                      text = "#$sourceNum",
+                      color = NeonCyan,
                       style = MaterialTheme.typography.labelSmall,
-                      fontWeight = FontWeight.SemiBold,
-                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                      fontWeight = FontWeight.Bold,
+                      modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                     )
                   }
+                  Text(
+                    text = publisherLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                  )
+                  if (src.usedInAnswer) {
+                    Surface(
+                      shape = RoundedCornerShape(6.dp),
+                      color = NeonGreen.copy(alpha = 0.16f),
+                    ) {
+                      Text(
+                        text = "Used in answer",
+                        color = NeonGreen,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                      )
+                    }
+                  }
                 }
-              }
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-              ) {
-                Icon(
-                  imageVector = if (isMapLink) Icons.Outlined.Place else Icons.Outlined.Public,
-                  contentDescription = null,
-                  tint = NeonCyan,
-                  modifier = Modifier.size(12.dp),
-                )
                 Text(
                   text =
                     buildString {
@@ -836,43 +841,68 @@ private fun SourceCitationsBlockCard(
                 )
               }
             }
-          }
 
-          Text(
-            text = src.title.ifBlank { src.sourceDomain },
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-
-          if (src.snippet.isNotBlank()) {
+            // 2. Article/Page Title (max 2 lines, bold)
             Text(
-              text = src.snippet.take(180),
-              color = colors.mutedText.copy(alpha = 0.92f),
-              style = MaterialTheme.typography.bodySmall,
-              maxLines = 3,
+              text = src.title.ifBlank { src.sourceDomain },
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.Bold,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis,
             )
-          }
 
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = if (canOpen) "Open Original Source" else "Unverified Source URL",
-              color = if (canOpen) MaterialTheme.colorScheme.primary else colors.mutedText,
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Icon(
-              imageVector = Icons.Outlined.OpenInNew,
-              contentDescription = "Open source ${src.url}",
-              modifier = Modifier.size(15.dp),
-              tint = if (canOpen) MaterialTheme.colorScheme.primary else colors.mutedText,
-            )
+            // 3. Short snippet + optional small thumbnail on right/bottom
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalAlignment = Alignment.Top,
+            ) {
+              Text(
+                text = src.snippet.ifBlank { src.sourceDomain }.take(160),
+                color = colors.mutedText.copy(alpha = 0.92f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+              if (thumbModel != null) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier =
+                    Modifier
+                      .size(54.dp)
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(if (colors.isDark) GoogleAiModeCardDark else MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                  AsyncImage(
+                    model = thumbModel,
+                    contentDescription = "${src.title} preview thumbnail",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
+                  )
+                }
+              }
+            }
+
+            // 4. Direct Open Original Source action bar
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = if (canOpen) "Open Original Source" else "Unverified Source URL",
+                color = if (canOpen) MaterialTheme.colorScheme.primary else colors.mutedText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Icon(
+                imageVector = Icons.Outlined.OpenInNew,
+                contentDescription = "Open source ${src.url}",
+                modifier = Modifier.size(15.dp),
+                tint = if (canOpen) MaterialTheme.colorScheme.primary else colors.mutedText,
+              )
+            }
           }
         }
       }

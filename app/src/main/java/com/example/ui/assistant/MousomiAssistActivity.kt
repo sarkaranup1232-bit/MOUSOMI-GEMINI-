@@ -33,6 +33,7 @@ import com.example.core.assistant.AssistantSurfaceState
 import com.example.core.assistant.AssistantVisualState
 import com.example.core.assistant.EdgeActivationEdge
 import com.example.core.device.AgentCommandIntent
+import com.example.core.device.SoundFixAudioEngine
 import com.example.core.device.DeviceActionExecutor
 import com.example.core.device.PendingPhoneAction
 import com.example.core.device.PendingPhoneActionType
@@ -96,6 +97,7 @@ class MousomiAssistActivity : ComponentActivity() {
   @Inject lateinit var timerManager: TimerManager
   @Inject lateinit var accessibilityAgentController: AccessibilityAgentController
   @Inject lateinit var preferenceConfirmationManager: PreferenceConfirmationManager
+  @Inject lateinit var soundFixAudioEngine: SoundFixAudioEngine
 
   private var queryJob: Job? = null
   private var ownerToken: Long = 0L
@@ -255,6 +257,16 @@ class MousomiAssistActivity : ComponentActivity() {
           onOpenScreenSelection = { openMainApp() },
           onOpenDrawingStudio = { openMainApp() },
           onOpenPhotoPicker = { openMainApp() },
+          onRunSoundFix = {
+            soundFixAudioEngine.resetAudioRoutingAndFocus()
+            statusBannerState = soundFixAudioEngine.state.value.statusMessage
+            if (sessionStateManager.visualState.value == AssistantVisualState.LIVE_ASSISTANT &&
+              hasMicPermission() &&
+              !usingLiveSocketState
+            ) {
+              startFallbackDictation()
+            }
+          },
           onCollapseToOrb = { dismissFallbackActivity() },
           onCloseSession = { dismissFallbackActivity() },
           isGenerating = isGeneratingState,

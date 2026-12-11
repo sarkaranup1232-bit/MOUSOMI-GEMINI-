@@ -3,6 +3,8 @@ package com.example.ai.provider.dto
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+import kotlinx.serialization.json.JsonObject
+
 @Serializable
 data class GroqChatRequest(
   val model: String,
@@ -10,6 +12,8 @@ data class GroqChatRequest(
   val stream: Boolean = true,
   val temperature: Double = 0.7,
   @SerialName("stream_options") val streamOptions: GroqStreamOptions? = GroqStreamOptions(),
+  val tools: List<JsonObject>? = null,
+  @SerialName("tool_choice") val toolChoice: String? = null,
 )
 
 @Serializable
@@ -18,9 +22,26 @@ data class GroqStreamOptions(
 )
 
 @Serializable
+data class GroqToolCallFunction(
+  val name: String? = null,
+  val arguments: String? = null,
+)
+
+@Serializable
+data class GroqToolCall(
+  val index: Int = 0,
+  val id: String? = null,
+  val type: String? = null,
+  val function: GroqToolCallFunction? = null,
+)
+
+@Serializable
 data class GroqMessage(
   val role: String,
-  val content: String,
+  val content: String? = null,
+  @SerialName("tool_calls") val toolCalls: List<GroqToolCall>? = null,
+  @SerialName("tool_call_id") val toolCallId: String? = null,
+  val name: String? = null,
 )
 
 @Serializable
@@ -38,6 +59,7 @@ data class GroqChoice(
 @Serializable
 data class GroqDelta(
   val content: String? = null,
+  @SerialName("tool_calls") val toolCalls: List<GroqToolCall>? = null,
 )
 
 @Serializable

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Shop
 import androidx.compose.material3.AlertDialog
@@ -98,6 +99,7 @@ fun RichAppCard(
       RichLinkKind.YOUTUBE -> Color(0xFFFF3B30)
       RichLinkKind.INSTAGRAM -> NeonMagenta
       RichLinkKind.WHATSAPP -> Color(0xFF25D366)
+      RichLinkKind.MAPS -> Color(0xFF34A853)
       RichLinkKind.ANDROID_APP -> NeonCyan
       RichLinkKind.WEBSITE -> ElectricBlue
     }
@@ -108,6 +110,7 @@ fun RichAppCard(
       RichLinkKind.YOUTUBE -> Icons.Outlined.PlayCircleOutline
       RichLinkKind.INSTAGRAM -> Icons.Outlined.Android
       RichLinkKind.WHATSAPP -> Icons.Outlined.Forum
+      RichLinkKind.MAPS -> Icons.Outlined.Map
       RichLinkKind.ANDROID_APP -> Icons.Outlined.Android
       RichLinkKind.WEBSITE -> Icons.Outlined.Language
     }
@@ -138,8 +141,9 @@ fun RichAppCard(
             modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)),
           )
         } else if (!card.domain.isNullOrBlank()) {
+          val faviconSize = if (card.kind == RichLinkKind.MAPS) 128 else 64
           SubcomposeAsyncImage(
-            model = "https://www.google.com/s2/favicons?sz=64&domain=${card.domain}",
+            model = "https://www.google.com/s2/favicons?sz=$faviconSize&domain=${card.domain}",
             contentDescription = card.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)),

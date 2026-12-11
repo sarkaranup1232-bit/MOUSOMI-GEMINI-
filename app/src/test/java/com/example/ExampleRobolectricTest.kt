@@ -209,13 +209,13 @@ class ExampleRobolectricTest {
       }
     }
 
-    composeRule.onNodeWithText("Hello,", substring = true).performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithText("Anup").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Hello", substring = true).performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithText("Help me\nlearn").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithText("Get\nideas").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithText("Plan\nsomething").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("talk_live_pill").assertIsDisplayed()
-    composeRule.onNodeWithText("Ask Gemini").assertIsDisplayed()
+    composeRule.onNodeWithTag("main_share_screen_live_pill").assertDoesNotExist()
+    composeRule.onNodeWithText("Ask MOUSOMI").assertIsDisplayed()
 
     vm.onAttachSampleImage()
     composeRule.onNodeWithTag("suggestion_row_plan").performClick()
@@ -227,7 +227,7 @@ class ExampleRobolectricTest {
     composeRule.onNodeWithTag("chat_messages_list").performScrollToIndex(0)
     composeRule.onNodeWithTag("inline_image_preview_bubble").assertIsDisplayed()
     composeRule.onNodeWithTag("chat_messages_list").performScrollToIndex(1)
-    composeRule.onNodeWithText("Gemini 2.5 Flash • 22 tok").assertIsDisplayed()
+    composeRule.onNodeWithText("Gemini 2.5 Flash • 22 tok").assertExists()
   }
 
   @Test

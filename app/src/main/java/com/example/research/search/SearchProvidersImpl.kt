@@ -7,9 +7,13 @@ import com.example.ai.provider.dto.ExternalSearchRequest
 import com.example.ai.provider.dto.GeminiContent
 import com.example.ai.provider.dto.GeminiGenerateRequest
 import com.example.ai.provider.dto.GeminiGenerationConfig
+import com.example.ai.provider.dto.GeminiLatLng
 import com.example.ai.provider.dto.GeminiPart
+import com.example.ai.provider.dto.GeminiRetrievalConfig
 import com.example.ai.provider.dto.GeminiTool
+import com.example.ai.provider.dto.GeminiToolConfig
 import com.example.ai.provider.dto.ProxySearchRequest
+import com.example.core.device.AndroidSystemService
 import com.example.core.network.RetryPolicy
 import com.example.core.security.SecurityValidator
 import com.example.domain.model.AppSettings
@@ -34,6 +38,7 @@ data class RetrievedPageMetadata(
   val publishedDate: String? = null,
   val publisherName: String? = null,
   val faviconUrl: String? = null,
+  val thumbnailUrl: String? = null,
 )
 
 @Singleton
@@ -66,11 +71,19 @@ class HttpPageRetriever @Inject constructor(
             rawFavicon
               ?.let { href -> runCatching { URI(url).resolve(href).toString() }.getOrNull() }
               ?.takeIf { securityValidator.validateHttpsResourceUrl(it) }
+          val rawThumb =
+            extractMetaContent(html, "og:image")
+              ?: extractMetaContent(html, "twitter:image")
+          val resolvedThumb =
+            rawThumb
+              ?.let { href -> runCatching { URI(url).resolve(href).toString() }.getOrNull() }
+              ?.takeIf { securityValidator.validateHttpsResourceUrl(it) }
           RetrievedPageMetadata(
             excerpt = excerpt,
             publishedDate = publishedDate,
             publisherName = publisherName,
             faviconUrl = resolvedFavicon,
+            thumbnailUrl = resolvedThumb,
           )
         }
       }.getOrNull()
@@ -279,6 +292,7 @@ class ExternalSearchApiProvider @Inject constructor(
 class GeminiGroundingSearchProvider @Inject constructor(
   private val geminiApiService: GeminiApiService,
   private val securityValidator: SecurityValidator,
+  private val androidSystemService: AndroidSystemService? = null,
 ) : SearchProvider {
   override val providerName: String = "Gemini Google Search Grounding"
 
@@ -331,11 +345,7 @@ class GeminiGroundingSearchProvider @Inject constructor(
           val web = chunk.web ?: return@mapIndexedNotNull null
           val uri = web.uri?.trim().orEmpty()
           if (uri.isBlank()) return@mapIndexedNotNull null
-          val domain =
-            web.domain?.takeIf { it.isNotBlank() }
-              ?: runCatching { URI(uri).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank {
-                web.title ?: "Google Search"
-              }
+          val domain = resolveSourceDomain(rawDomain = web.domain, uri = uri, title = web.title)
           val matchingSnippets =
             supports
               .filter { idx in it.groundingChunkIndices }
@@ -349,7 +359,7 @@ class GeminiGroundingSearchProvider @Inject constructor(
             id = "gem_grd_$idx",
             title = web.title?.ifBlank { domain } ?: domain,
             url = uri,
-            publisher = web.title ?: domain,
+            publisher = web.title?.takeIf { it.isNotBlank() } ?: domain,
             snippet = snippetText,
             publishedTimestamp = null,
             retrievedTimestampMs = now,
@@ -362,6 +372,7 @@ class GeminiGroundingSearchProvider @Inject constructor(
                 SourceVerificationStatus.UNVERIFIED_FORMAT
               },
             sourceDomain = domain,
+            faviconUrl = buildFaviconUrl(domain),
             relevanceScore = (1.0 - idx * 0.04).coerceAtLeast(0.3),
           )
         }
@@ -380,8 +391,20 @@ class GeminiGroundingSearchProvider @Inject constructor(
     runCatching {
       val apiKey = settings.geminiApiKey.trim()
       require(apiKey.isNotEmpty()) { "Gemini API key is required for direct Google Maps tool grounding." }
+      val gpsLatLng = androidSystemService?.getForegroundLatLngOrNull()
       val prompt =
-        "Provide real, verified Google Maps places, addresses, coordinates/areas, and map links for: \"$query\"."
+        buildString {
+          append("Provide real, verified Google Maps places, addresses, open-now hours if available, distance/route context, and map links for: \"$query\".")
+          if (gpsLatLng != null) {
+            append(" Use device GPS location (${gpsLatLng.first}, ${gpsLatLng.second}) for nearby ranking and distance estimates.")
+          }
+        }
+      val toolConfig =
+        gpsLatLng?.let { (lat, lon) ->
+          GeminiToolConfig(
+            retrievalConfig = GeminiRetrievalConfig(latLng = GeminiLatLng(latitude = lat, longitude = lon))
+          )
+        }
       val modelId =
         settings.hydrogenBackingModelId.ifBlank { VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID }
       val resp =
@@ -394,6 +417,7 @@ class GeminiGroundingSearchProvider @Inject constructor(
                 contents = listOf(GeminiContent(role = "user", parts = listOf(GeminiPart(text = prompt)))),
                 generationConfig = GeminiGenerationConfig(temperature = 0.2),
                 tools = listOf(GeminiTool(google_maps = JsonObject(emptyMap()))),
+                toolConfig = toolConfig,
               ),
           )
         }
@@ -418,7 +442,12 @@ class GeminiGroundingSearchProvider @Inject constructor(
           if (uri.isBlank()) return@mapIndexedNotNull null
           val title = maps?.title?.ifBlank { null } ?: web?.title?.ifBlank { null } ?: "Google Maps Place"
           val domain =
-            runCatching { URI(uri).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { "maps.google.com" }
+            resolveSourceDomain(
+              rawDomain = web?.domain,
+              uri = uri,
+              title = if (maps != null) null else web?.title,
+              fallback = "maps.google.com",
+            )
           SearchResultItem(
             id = "gem_maps_$idx",
             title = title,
@@ -431,6 +460,9 @@ class GeminiGroundingSearchProvider @Inject constructor(
               if (securityValidator.validateHttpsResourceUrl(uri)) SourceVerificationStatus.VERIFIED_HTTPS
               else SourceVerificationStatus.UNVERIFIED_FORMAT,
             sourceDomain = domain,
+            faviconUrl =
+              if (maps != null) "https://www.google.com/s2/favicons?domain=maps.google.com&sz=64"
+              else buildFaviconUrl(domain),
             relevanceScore = (1.0 - idx * 0.04).coerceAtLeast(0.35),
           )
         }
@@ -444,6 +476,42 @@ class GeminiGroundingSearchProvider @Inject constructor(
         retrievedAtMs = now,
       )
     }
+
+  private fun resolveSourceDomain(
+    rawDomain: String?,
+    uri: String,
+    title: String?,
+    fallback: String = "google.com",
+  ): String {
+    val cleanRaw = rawDomain?.trim()?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+    if (cleanRaw != null) return cleanRaw
+
+    val titleHost =
+      title
+        ?.trim()
+        ?.lowercase()
+        ?.removePrefix("www.")
+        ?.takeIf { candidate ->
+          '.' in candidate &&
+            ' ' !in candidate &&
+            !candidate.startsWith('.') &&
+            !candidate.endsWith('.')
+        }
+    if (titleHost != null) return titleHost
+
+    val uriHost =
+      runCatching { URI(uri).host?.removePrefix("www.") }.getOrNull().orEmpty()
+    return when {
+      uriHost.isNotBlank() && uriHost != "vertexaisearch.cloud.google.com" -> uriHost
+      else -> fallback
+    }
+  }
+
+  private fun buildFaviconUrl(domain: String): String {
+    val cleanDomain =
+      domain.trim().removePrefix("www.").takeIf { '.' in it && ' ' !in it } ?: "google.com"
+    return "https://www.google.com/s2/favicons?domain=$cleanDomain&sz=64"
+  }
 }
 
 @Singleton
@@ -524,6 +592,7 @@ class CompositeSearchService @Inject constructor(
                   publishedTimestamp = item.publishedTimestamp ?: meta.publishedDate,
                   publisher = meta.publisherName?.takeIf { it.isNotBlank() } ?: item.publisher,
                   faviconUrl = item.faviconUrl ?: meta.faviconUrl,
+                  thumbnailUrl = item.thumbnailUrl ?: meta.thumbnailUrl,
                 )
               } else {
                 item

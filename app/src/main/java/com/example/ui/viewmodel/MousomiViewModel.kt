@@ -38,6 +38,9 @@ import com.example.core.device.PendingSocialAction
 import com.example.core.device.PhoneActionController
 import com.example.core.device.ResolvedContact
 import com.example.core.device.SocialIntegrationManager
+import com.example.core.device.SoundFixAudioEngine
+import com.example.core.device.TorchController
+import com.example.core.device.TorchToggleResult
 import com.example.core.image.ImageProcessor
 import com.example.core.image.ImageStudioFacade
 import com.example.core.notifications.NotificationIntelligenceEngine
@@ -131,6 +134,8 @@ import com.example.domain.model.ProviderTestReport
 import com.example.domain.model.ReminderItemType
 import com.example.domain.model.ResponseBlock
 import com.example.domain.model.ResponseLanguage
+import com.example.domain.model.RichLinkKind
+import com.example.domain.model.RichLinkMetadata
 import com.example.domain.model.ScreenIntelligenceConfig
 import com.example.domain.model.ScreenShareStatus
 import com.example.domain.model.TokenUsage
@@ -227,6 +232,8 @@ class MousomiViewModel @Inject constructor(
   private val hotwordCapabilityManager: HotwordCapabilityManager? = null,
   private val calendarReminderService: CalendarReminderService? = null,
   private val imageStudioFacade: ImageStudioFacade? = null,
+  private val torchController: TorchController? = null,
+  private val soundFixAudioEngine: SoundFixAudioEngine? = null,
 ) : ViewModel() {
 
   constructor(
@@ -290,6 +297,8 @@ class MousomiViewModel @Inject constructor(
     hotwordCapabilityManager = null,
     calendarReminderService = null,
     imageStudioFacade = null,
+    torchController = null,
+    soundFixAudioEngine = null,
   )
 
   val geometryEngineForUi: SelectionGeometryEngine by lazy {
@@ -327,6 +336,8 @@ class MousomiViewModel @Inject constructor(
 
   private var activeGenerationJob: Job? = null
   private var completedPulseJob: Job? = null
+  private var screenSharePulseJob: Job? = null
+  private var lastScreenShareStatus: ScreenShareStatus = ScreenShareStatus.STOPPED
   private var messagesObserverJob: Job? = null
   private var imageVersionsObserverJob: Job? = null
   private var firestoreConversationsJob: Job? = null
@@ -338,6 +349,7 @@ class MousomiViewModel @Inject constructor(
   private var nextRequestImageGenFlag: Boolean = false
   private var nextRequestDeepResearchFlag: Boolean = false
   private var pendingOpenLiveAfterPermission: Boolean = false
+  private var pendingLiveGreeting: Boolean = false
   private var dictationCommittedPrefix: String = ""
 
   init {
@@ -650,6 +662,22 @@ class MousomiViewModel @Inject constructor(
                   isLiveVoicePaused = false,
                 )
               }
+              if (pendingLiveGreeting) {
+                pendingLiveGreeting = false
+                val st = _uiState.value
+                val firstName = com.example.domain.auth.resolveGreetingFirstName(st.authSession)
+                val greetingPrompt = buildLiveGreetingPrompt(firstName, st.voicePreferences.preferredLanguage)
+                viewModelScope.launch {
+                  delay(320L)
+                  if (_uiState.value.isGeminiLiveOpen &&
+                    _uiState.value.isUsingGeminiLiveSocket &&
+                    !_uiState.value.isLiveVoicePaused &&
+                    !_uiState.value.isLiveVoiceMuted
+                  ) {
+                    engine.sendFollowUpText(greetingPrompt)
+                  }
+                }
+              }
             }
             LiveVoiceSessionStatus.Paused -> {
               _uiState.update { it.copy(voiceState = VoiceState.Idle) }
@@ -699,10 +727,33 @@ class MousomiViewModel @Inject constructor(
           }
         }
       }
+      viewModelScope.launch {
+        engine.pendingPhoneAction.collect { action ->
+          if (action != null) {
+            _uiState.update { it.copy(pendingPhoneAction = action) }
+            engine.clearPendingPhoneAction()
+          }
+        }
+      }
     }
     screenShareSessionManager?.let { mgr ->
       viewModelScope.launch {
         mgr.status.collectLatest { s ->
+          val transitionedToActive =
+            s == ScreenShareStatus.ACTIVE && lastScreenShareStatus != ScreenShareStatus.ACTIVE
+          lastScreenShareStatus = s
+          if (transitionedToActive) {
+            screenSharePulseJob?.cancel()
+            screenSharePulseJob = viewModelScope.launch {
+              _uiState.update { it.copy(screenSharePulseActive = true) }
+              delay(3000L)
+              _uiState.update { it.copy(screenSharePulseActive = false) }
+            }
+          } else if (s == ScreenShareStatus.STOPPED) {
+            screenSharePulseJob?.cancel()
+            screenSharePulseJob = null
+            _uiState.update { it.copy(screenSharePulseActive = false) }
+          }
           _uiState.update { it.copy(screenShareStatus = s) }
           assistantSessionStateManager?.onScreenSharingChanged(s != ScreenShareStatus.STOPPED)
           onRefreshPermissions()
@@ -713,6 +764,20 @@ class MousomiViewModel @Inject constructor(
       }
       viewModelScope.launch {
         mgr.lastStatusMessage.collectLatest { msg -> _uiState.update { it.copy(screenShareStatusMessage = msg) } }
+      }
+    }
+    torchController?.let { torch ->
+      viewModelScope.launch {
+        torch.isTorchOn.collectLatest { on ->
+          _uiState.update { it.copy(isTorchOn = on) }
+        }
+      }
+    }
+    soundFixAudioEngine?.let { audioEngine ->
+      viewModelScope.launch {
+        audioEngine.state.collectLatest { sfState ->
+          _uiState.update { it.copy(soundFixState = sfState) }
+        }
       }
     }
     screenRecordingManager?.let { recMgr ->
@@ -1144,6 +1209,24 @@ class MousomiViewModel @Inject constructor(
     persistCurrentSettings()
   }
 
+  fun onSelectTopBarVariant(variant: com.example.ui.model.TopBarModelVariant) {
+    _uiState.update { state ->
+      state.copy(
+        selectedModel = variant.modelOption,
+        hydrogenBackingModelId =
+          if (variant.modelOption == AiModelOption.GEMINI_4_HYDROGEN && !variant.backingModelId.isNullOrBlank()) {
+            variant.backingModelId
+          } else {
+            state.hydrogenBackingModelId
+          },
+        resolvedAutoModelName =
+          if (variant.modelOption == AiModelOption.MOUSOMI_AUTO) null else variant.title,
+        isModelMenuOpen = false,
+      )
+    }
+    persistCurrentSettings()
+  }
+
   fun onToggleAttachmentSheet(open: Boolean) {
     _uiState.update { it.copy(isAttachmentSheetOpen = open) }
   }
@@ -1184,6 +1267,18 @@ class MousomiViewModel @Inject constructor(
     _uiState.update { state ->
       val updated = (state.pendingAttachments + AttachmentPreview.MediaFile(item)).take(4)
       state.copy(pendingAttachments = updated, isAttachmentSheetOpen = false)
+    }
+  }
+
+  fun onPrepareAudioTranscriptionPrompt() {
+    _uiState.update { state ->
+      val nextText =
+        if (state.inputText.isBlank()) {
+          "Transcribe and translate this audio clearly with timestamps, key points, and summary."
+        } else {
+          state.inputText
+        }
+      state.copy(inputText = nextText, isAttachmentSheetOpen = false)
     }
   }
 
@@ -1946,6 +2041,18 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onTriggerEmergencyStop() {
+    screenSharePulseJob?.cancel()
+    screenSharePulseJob = null
+    soundFixAudioEngine?.stopAll()
+    if (_uiState.value.isTorchOn) {
+      torchController?.toggleTorch(false)
+    }
+    _uiState.update {
+      it.copy(
+        screenSharePulseActive = false,
+        isScreenTorchFallbackOpen = false,
+      )
+    }
     if (emergencyStopController != null) {
       emergencyStopController.triggerEmergencyStop("Emergency Stop triggered by user.")
     } else {
@@ -2147,6 +2254,11 @@ class MousomiViewModel @Inject constructor(
                 }
                 is OrchestrationEvent.ResearchTelemetry -> {
                   _uiState.update { it.copy(researchActivity = event.snapshot) }
+                }
+                is OrchestrationEvent.PendingPhoneActionTriggered -> {
+                  val resolved =
+                    phoneActionController?.resolveAndPreparePhoneAction(event.action) ?: event.action
+                  _uiState.update { it.copy(pendingPhoneAction = resolved) }
                 }
                 is OrchestrationEvent.BlocksUpdated -> {
                   latestBlocks = event.blocks
@@ -2816,46 +2928,63 @@ class MousomiViewModel @Inject constructor(
         promptNote = notesFromLabels,
       )
 
-      val croppedFile = cropAnnotationRegionToFile(targetImage?.filePath, internalCaptureFile, box, strokes)
-      internalCaptureFile?.let { f -> if (f.exists()) tempMediaCacheManager?.cleanupFile(f) }
-      if (croppedFile == null) {
-        val shareStatus = screenShareSessionManager?.status?.value
-        val reason =
-          if (shareStatus == null || shareStatus == ScreenShareStatus.STOPPED || shareStatus == ScreenShareStatus.REQUESTING_CONSENT) {
-            "No image source or active Screen Share frame. Turn on Share Screen to capture external content, or open an image first."
-          } else {
-            "Unable to crop the selected region cleanly. Please redraw around the target."
+      val bgPath =
+        targetImage?.filePath?.takeIf { it.isNotBlank() && File(it).exists() }
+          ?: screenShareSessionManager?.getLatestFrame()?.filePath?.takeIf { it.isNotBlank() && File(it).exists() }
+
+      val renderedFile =
+        if (bgPath != null && tempMediaCacheManager != null) {
+          // Composite strokes onto the target/screen-share image cleanly
+          val composited =
+            com.example.core.screen.DrawingBitmapRenderer.renderDrawingToFile(
+              strokes = strokes,
+              box = box,
+              tempMediaCacheManager = tempMediaCacheManager,
+              backgroundImagePath = bgPath,
+            )
+          if (composited != null && internalCaptureFile != null && internalCaptureFile.absolutePath != composited.absolutePath) {
+            tempMediaCacheManager.cleanupFile(internalCaptureFile)
           }
-        _uiState.update { it.copy(statusToastMessage = reason) }
+          composited ?: cropAnnotationRegionToFile(bgPath, internalCaptureFile, box, strokes)
+        } else if (internalCaptureFile != null && internalCaptureFile.exists() && internalCaptureFile.length() > 0L) {
+          internalCaptureFile
+        } else {
+          cropAnnotationRegionToFile(targetImage?.filePath, null, box, strokes)
+        }
+
+      if (renderedFile == null || !renderedFile.exists()) {
+        _uiState.update {
+          it.copy(statusToastMessage = "Draw a shape or line first so it can be added to the chat box.")
+        }
         return@launch
       }
 
       val attachMgr = imageAttachmentManager
       val detectedShape = inferShapeFromStrokes(strokes)
-      val sourceForEdit = targetImage?.filePath ?: screenShareSessionManager?.getLatestFrame()?.filePath
+      val sourceForEdit = bgPath ?: renderedFile.absolutePath
+      val uriString = Uri.fromFile(renderedFile).toString()
       if (attachMgr != null) {
         attachMgr.attachCroppedVisual(
-          croppedFile = croppedFile,
+          croppedFile = renderedFile,
           sourceFrameFilePath = sourceForEdit,
           captureMetadata = null,
           normCropRect = box,
           detectedShape = detectedShape,
           isSettling = false,
         )
-      } else {
-        val uriString = Uri.fromFile(croppedFile).toString()
-        _uiState.update { state ->
-          val updated = (state.pendingAttachments + AttachmentPreview.PickedPhotoUri(uriString)).distinct().take(4)
-          state.copy(pendingAttachments = updated)
-        }
       }
 
-      _uiState.update {
-        it.copy(
+      _uiState.update { state ->
+        val preview = AttachmentPreview.PickedPhotoUri(uriString)
+        val updatedPending =
+          if (preview in state.pendingAttachments) state.pendingAttachments
+          else (state.pendingAttachments + preview).takeLast(4)
+        state.copy(
+          pendingAttachments = updatedPending,
           shouldRequestComposerFocus = true,
           inputText =
-            if (it.inputText.isBlank() && notesFromLabels.isNotBlank()) notesFromLabels else it.inputText,
-          statusToastMessage = "Cropped selection attached to Chat Bar.",
+            if (state.inputText.isBlank() && notesFromLabels.isNotBlank()) notesFromLabels else state.inputText,
+          statusToastMessage = "Drawing added to chat box — send to analyze!",
         )
       }
     }
@@ -2865,46 +2994,8 @@ class MousomiViewModel @Inject constructor(
     box: NormBoundingBox,
     strokes: List<AnnotationStroke>,
   ) {
-    val targetImage = _uiState.value.drawingTargetImage
-    _uiState.update { it.copy(isDrawingOverlayOpen = false, drawingTargetImage = null) }
-    val notesFromLabels =
-      strokes.mapNotNull { it.textLabel.takeIf { lbl -> lbl.isNotBlank() } }.joinToString(", ")
-
-    viewModelScope.launch {
-      part5Repository?.saveDrawingAnnotation(
-        targetMediaId = targetImage?.mediaId,
-        strokes = strokes,
-        box = box,
-        promptNote = notesFromLabels,
-      )
-
-      val croppedFile = cropAnnotationRegionToFile(targetImage?.filePath, null, box, strokes)
-      if (croppedFile == null) {
-        _uiState.update {
-          it.copy(
-            statusToastMessage =
-              "Cannot capture external screen without active Screen Share. Enable Share Screen or attach an image first."
-          )
-        }
-        return@launch
-      }
-
-      val cropUriString = Uri.fromFile(croppedFile).toString()
-      val prompt =
-        buildString {
-          append(if (targetImage != null) "Analyze this selected region of the image" else "Analyze this annotated screen region")
-          if (notesFromLabels.isNotBlank()) {
-            append(" (user annotations: $notesFromLabels)")
-          }
-          append(". Explain clearly what is shown.")
-        }
-
-      executePrompt(
-        conversationId = _uiState.value.activeConversationId,
-        prompt = prompt,
-        attachments = listOf(AttachmentPreview.PickedPhotoUri(cropUriString)),
-      )
-    }
+    // Route drawing straight into the chat composer box as an image ready for analysis
+    onAttachAnnotatedRegion(box = box, strokes = strokes, internalCaptureFile = null)
   }
 
   private fun inferShapeFromStrokes(strokes: List<AnnotationStroke>): DetectedRegionShape {
@@ -2927,7 +3018,22 @@ class MousomiViewModel @Inject constructor(
       targetFilePath?.takeIf { it.isNotBlank() && File(it).exists() }
         ?: screenShareSessionManager?.getLatestFrame()?.filePath?.takeIf { it.isNotBlank() && File(it).exists() }
         ?: internalCaptureFile?.takeIf { it.exists() && it.length() > 0L }?.absolutePath
-        ?: return null
+
+    val cache = tempMediaCacheManager
+    if (cache != null) {
+      val rendered =
+        com.example.core.screen.DrawingBitmapRenderer.renderDrawingToFile(
+          strokes = strokes,
+          box = box,
+          tempMediaCacheManager = cache,
+          backgroundImagePath = sourcePath,
+        )
+      if (rendered != null) {
+        return rendered
+      }
+    }
+
+    if (sourcePath == null) return null
 
     val shape = inferShapeFromStrokes(strokes)
     val contour =
@@ -2956,7 +3062,7 @@ class MousomiViewModel @Inject constructor(
       }
     }
 
-    if (tempMediaCacheManager == null) return null
+    if (cache == null) return null
     val raw = BitmapFactory.decodeFile(sourcePath) ?: return null
     val cropped = RegionCropper.cropBitmapToNormBox(raw, box)
     raw.recycle()
@@ -2964,7 +3070,7 @@ class MousomiViewModel @Inject constructor(
     val baos = ByteArrayOutputStream()
     cropped.compress(Bitmap.CompressFormat.JPEG, 88, baos)
     cropped.recycle()
-    return tempMediaCacheManager.saveTempJpeg(baos.toByteArray(), prefix = "sel_annotated_")
+    return cache.saveTempJpeg(baos.toByteArray(), prefix = "sel_annotated_")
   }
 
   fun analyzeLatestScreenFrameOrPrompt(onRequestScreenShare: () -> Unit = {}) {
@@ -3490,6 +3596,7 @@ class MousomiViewModel @Inject constructor(
   fun onShareScreenWithLive(
     onRequestStartScreenShare: () -> Unit,
     onRequestStopScreenShare: () -> Unit = {},
+    openLiveOverlay: Boolean = true,
   ) {
     val active =
       _uiState.value.screenShareStatus != ScreenShareStatus.STOPPED &&
@@ -3498,11 +3605,105 @@ class MousomiViewModel @Inject constructor(
       onRequestStopScreenShare()
       return
     }
-    if (!_uiState.value.isGeminiLiveOpen) {
+    if (openLiveOverlay && !_uiState.value.isGeminiLiveOpen) {
       onToggleGeminiLive(true)
     }
     if (_uiState.value.screenShareStatus == ScreenShareStatus.STOPPED) {
       onRequestStartScreenShare()
+    }
+  }
+
+  fun onToggleTorch(enable: Boolean? = null) {
+    val result = torchController?.toggleTorch(enable)
+    when (result) {
+      TorchToggleResult.HARDWARE_ON -> {
+        _uiState.update {
+          it.copy(
+            isTorchOn = true,
+            isScreenTorchFallbackOpen = false,
+            statusToastMessage = "Flashlight turned ON.",
+          )
+        }
+      }
+      TorchToggleResult.HARDWARE_OFF -> {
+        _uiState.update {
+          it.copy(
+            isTorchOn = false,
+            isScreenTorchFallbackOpen = false,
+            statusToastMessage = "Flashlight turned OFF.",
+          )
+        }
+      }
+      TorchToggleResult.SCREEN_TORCH_FALLBACK, null -> {
+        val nextOn = enable ?: !_uiState.value.isTorchOn
+        _uiState.update {
+          it.copy(
+            isTorchOn = nextOn,
+            isScreenTorchFallbackOpen = nextOn,
+            statusToastMessage =
+              if (nextOn) "No camera flash hardware detected; using white screen torch."
+              else "Screen torch turned OFF.",
+          )
+        }
+      }
+    }
+  }
+
+  fun onDismissScreenTorchFallback() {
+    torchController?.toggleTorch(false)
+    _uiState.update { it.copy(isTorchOn = false, isScreenTorchFallbackOpen = false) }
+  }
+
+  fun onToggleSoundFixWizard(open: Boolean) {
+    if (!open) {
+      soundFixAudioEngine?.stopAll()
+    } else {
+      soundFixAudioEngine?.refreshDeviceDiagnostics()
+    }
+    _uiState.update { it.copy(isSoundFixWizardOpen = open) }
+  }
+
+  fun onRefreshSoundFixDiagnostics() {
+    soundFixAudioEngine?.refreshDeviceDiagnostics()
+  }
+
+  fun onStartSoundFixSweep() {
+    soundFixAudioEngine?.startSpeakerCleanSweep()
+  }
+
+  fun onTestSoundFixChannel(left: Boolean, right: Boolean) {
+    soundFixAudioEngine?.playStereoChannelTest(left = left, right = right)
+  }
+
+  fun onRunSoundFixMicCheck() {
+    soundFixAudioEngine?.runMicrophoneLoopbackCheck()
+  }
+
+  fun onResetSoundFixAudioRouting() {
+    soundFixAudioEngine?.resetAudioRoutingAndFocus()
+  }
+
+  fun onStopSoundFixTests() {
+    soundFixAudioEngine?.stopAll()
+  }
+
+  fun onToggleAndroidBridgeExport(open: Boolean) {
+    _uiState.update { it.copy(isAndroidBridgeExportOpen = open) }
+  }
+
+  fun onShowStatusToast(message: String) {
+    _uiState.update { it.copy(statusToastMessage = message) }
+  }
+
+  fun onOpenMapsNavigationQuickAction() {
+    viewModelScope.launch {
+      val res = phoneActionController?.openMapsOrNavigation(query = "", turnByTurnNavigation = false)
+      _uiState.update {
+        it.copy(
+          statusToastMessage =
+            res?.verifiedDetail ?: "Ask me any place or Bengali route like 'কলকাতা এয়ারপোর্ট যাওয়ার রাস্তা দেখাও'.",
+        )
+      }
     }
   }
 
@@ -3705,6 +3906,93 @@ class MousomiViewModel @Inject constructor(
         }
         true
       }
+      is AgentCommandIntent.ToggleTorch -> {
+        val convId = _uiState.value.activeConversationId
+        val wasOn = _uiState.value.isTorchOn
+        onToggleTorch(intent.enable)
+        val nowOn = intent.enable ?: !wasOn
+        _uiState.update { it.copy(inputText = "") }
+        viewModelScope.launch {
+          val now = System.currentTimeMillis()
+          chatRepository.upsertMessage(
+            DomainMessage(
+              id = "msg_${UUID.randomUUID()}",
+              conversationId = convId,
+              isUser = true,
+              text = rawInput,
+              timestampMs = now,
+            )
+          )
+          chatRepository.upsertMessage(
+            DomainMessage(
+              id = "msg_${UUID.randomUUID()}",
+              conversationId = convId,
+              isUser = false,
+              text =
+                if (nowOn) "Flashlight turned ON."
+                else "Flashlight turned OFF.",
+              timestampMs = now + 1,
+              modelUsed = "Device Agent",
+            )
+          )
+        }
+        true
+      }
+      is AgentCommandIntent.NavigateMaps -> {
+        val convId = _uiState.value.activeConversationId
+        _uiState.update { it.copy(inputText = "") }
+        viewModelScope.launch {
+          val now = System.currentTimeMillis()
+          val res =
+            phoneActionController?.openMapsOrNavigation(
+              query = intent.destination,
+              turnByTurnNavigation = intent.turnByTurn,
+            )
+          val encoded = runCatching {
+            java.net.URLEncoder.encode(intent.destination, "UTF-8")
+          }.getOrDefault(intent.destination.replace(" ", "+"))
+          val mapsUrl = "https://www.google.com/maps/search/?api=1&query=$encoded"
+          val mapsCard =
+            RichLinkMetadata(
+              id = "maps_${UUID.randomUUID()}",
+              kind = RichLinkKind.MAPS,
+              title = "Google Maps • ${intent.destination}",
+              subtitle = if (intent.turnByTurn) "Turn-by-turn directions" else "View location on Maps",
+              url = mapsUrl,
+              packageName = "com.google.android.apps.maps",
+              domain = "maps.google.com",
+              isInstalledApp = false,
+              actionLabel = "Navigate",
+            )
+          val summary =
+            buildString {
+              append(res?.verifiedDetail ?: "Prepared route for '${intent.destination}'.")
+              append("\n")
+              append(mapsUrl)
+            }
+          chatRepository.upsertMessage(
+            DomainMessage(
+              id = "msg_${UUID.randomUUID()}",
+              conversationId = convId,
+              isUser = true,
+              text = rawInput,
+              timestampMs = now,
+            )
+          )
+          chatRepository.upsertMessage(
+            DomainMessage(
+              id = "msg_${UUID.randomUUID()}",
+              conversationId = convId,
+              isUser = false,
+              text = summary,
+              timestampMs = now + 1,
+              modelUsed = "Google Maps Agent",
+              blocks = listOf(ResponseBlock.RichLinkCardBlock(cards = listOf(mapsCard))),
+            )
+          )
+        }
+        true
+      }
       is AgentCommandIntent.GenerateImage -> false
     }
   }
@@ -3733,11 +4021,14 @@ class MousomiViewModel @Inject constructor(
         expandPanel = false,
       )
       voiceController.playActivationChime(prefs)
+      val firstName = com.example.domain.auth.resolveGreetingFirstName(_uiState.value.authSession)
+      val fallbackGreetingText = buildLiveFallbackGreetingText(firstName, prefs.preferredLanguage)
       val canUseLiveSocket =
         geminiLiveVoiceEngine != null &&
           geminiLiveVoiceEngine.isFirebaseAvailable() &&
           _uiState.value.hasAudioPermission
       if (canUseLiveSocket) {
+        pendingLiveGreeting = true
         _uiState.update {
           it.copy(
             isGeminiLiveOpen = true,
@@ -3748,41 +4039,68 @@ class MousomiViewModel @Inject constructor(
             liveAssistantTranscript = "",
           )
         }
+        val liveTranslationDir =
+          if (_uiState.value.isLiveTranslationMode) _uiState.value.liveTranslationDirection else null
         geminiLiveVoiceEngine.startSession(
           preferences = prefs,
           allowInterruptions = allowInterrupt,
+          translationDirection = liveTranslationDir,
           onFallbackRequired = { reason ->
             viewModelScope.launch {
+              val shouldSpeakGreeting = pendingLiveGreeting
+              pendingLiveGreeting = false
               _uiState.update { current ->
                 current.copy(
                   isUsingGeminiLiveSocket = false,
+                  liveAssistantTranscript = if (shouldSpeakGreeting) fallbackGreetingText else current.liveAssistantTranscript,
                   statusToastMessage = "Switched to voice fallback: $reason",
                 )
               }
               if (_uiState.value.isGeminiLiveOpen && _uiState.value.hasAudioPermission && !_uiState.value.isLiveVoicePaused) {
-                voiceController.interruptSpeakingAndListen(prefs.preferredLanguage)
+                if (shouldSpeakGreeting) {
+                  voiceController.speakResponse(
+                    messageId = "live_greeting_${System.currentTimeMillis()}",
+                    text = fallbackGreetingText,
+                    preferences = prefs,
+                  )
+                } else {
+                  voiceController.interruptSpeakingAndListen(prefs.preferredLanguage)
+                }
               }
             }
           },
         )
         return
       } else {
+        pendingLiveGreeting = false
         liveVoiceSessionManager?.onBeginSession(prefs, allowInterrupt)
-        voiceController.interruptSpeakingAndListen(prefs.preferredLanguage)
-      }
-      _uiState.update {
-        it.copy(
-          isGeminiLiveOpen = true,
-          isGeminiLiveMinimized = false,
-          isLiveVoicePaused = false,
-          isLiveVoiceMuted = false,
-          isUsingGeminiLiveSocket = false,
-          liveAssistantTranscript = "",
-        )
+        _uiState.update {
+          it.copy(
+            isGeminiLiveOpen = true,
+            isGeminiLiveMinimized = false,
+            isLiveVoicePaused = false,
+            isLiveVoiceMuted = false,
+            isUsingGeminiLiveSocket = false,
+            liveAssistantTranscript = fallbackGreetingText,
+          )
+        }
+        viewModelScope.launch {
+          delay(360L)
+          val latest = _uiState.value
+          if (latest.isGeminiLiveOpen && !latest.isUsingGeminiLiveSocket && !latest.isLiveVoicePaused && !latest.isLiveVoiceMuted) {
+            voiceController.speakResponse(
+              messageId = "live_greeting_${System.currentTimeMillis()}",
+              text = fallbackGreetingText,
+              preferences = prefs,
+            )
+          }
+        }
+        return
       }
     } else {
       silentRetryCount = 0
       pendingOpenLiveAfterPermission = false
+      pendingLiveGreeting = false
       val startedAt = liveSessionStartedAtMs
       if (startedAt != null) {
         val convId = _uiState.value.activeConversationId
@@ -3825,6 +4143,80 @@ class MousomiViewModel @Inject constructor(
           liveAssistantTranscript = "",
         )
       }
+    }
+  }
+
+  fun onToggleLiveTranslation(enabled: Boolean? = null) {
+    val nextEnabled = enabled ?: !_uiState.value.isLiveTranslationMode
+    _uiState.update { it.copy(isLiveTranslationMode = nextEnabled) }
+    val st = _uiState.value
+    if (st.isGeminiLiveOpen && st.isUsingGeminiLiveSocket && geminiLiveVoiceEngine != null) {
+      pendingLiveGreeting = true
+      geminiLiveVoiceEngine.startSession(
+        preferences = st.voicePreferences,
+        allowInterruptions = st.privacyPerformanceConfig.allowVoiceInterruption,
+        translationDirection = if (nextEnabled) st.liveTranslationDirection else null,
+      )
+    } else if (nextEnabled) {
+      onShowStatusToast("Live Translator (${st.liveTranslationDirection.shortLabel}) ready.")
+    }
+  }
+
+  fun onSelectLiveTranslationDirection(direction: com.example.ui.model.LiveTranslationDirection) {
+    _uiState.update {
+      it.copy(
+        liveTranslationDirection = direction,
+        isLiveTranslationMode = true,
+      )
+    }
+    val st = _uiState.value
+    if (st.isGeminiLiveOpen && st.isUsingGeminiLiveSocket && geminiLiveVoiceEngine != null) {
+      pendingLiveGreeting = true
+      geminiLiveVoiceEngine.startSession(
+        preferences = st.voicePreferences,
+        allowInterruptions = st.privacyPerformanceConfig.allowVoiceInterruption,
+        translationDirection = direction,
+      )
+    }
+  }
+
+  private fun buildLiveGreetingPrompt(firstName: String?, language: ResponseLanguage): String {
+    if (_uiState.value.isLiveTranslationMode) {
+      val dirLabel = _uiState.value.liveTranslationDirection.label
+      return "Briefly announce in one short spoken sentence that Live $dirLabel interpreter mode is ready, and invite the user to speak."
+    }
+    val namePart = firstName?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+    return when (language) {
+      ResponseLanguage.ENGLISH,
+      ResponseLanguage.ENGLISH_IN,
+      ResponseLanguage.ENGLISH_US ->
+        "Greet the user warmly in one short natural spoken sentence right now: say 'Hello$namePart! Is everything good? How can I help you today?'"
+      ResponseLanguage.HINDI,
+      ResponseLanguage.HINDI_IN ->
+        "Greet the user warmly in one short natural spoken Hindi sentence right now: say 'नमस्ते$namePart! सब ठीक है न? आज मैं आपकी क्या मदद कर सकती हूँ?'"
+      ResponseLanguage.BENGALI,
+      ResponseLanguage.BENGALI_IN,
+      ResponseLanguage.BENGALI_BD,
+      ResponseLanguage.AUTO ->
+        "Greet the user warmly in one short natural spoken sentence right now (friendly Bengali or English matching user): say 'হ্যালো$namePart! সব ঠিক আছে তো? আজ কিভাবে সাহায্য করতে পারি?'"
+    }
+  }
+
+  private fun buildLiveFallbackGreetingText(firstName: String?, language: ResponseLanguage): String {
+    val namePart = firstName?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+    return when (language) {
+      ResponseLanguage.ENGLISH,
+      ResponseLanguage.ENGLISH_IN,
+      ResponseLanguage.ENGLISH_US ->
+        "Hello$namePart! Is everything good? How can I help you today?"
+      ResponseLanguage.HINDI,
+      ResponseLanguage.HINDI_IN ->
+        "नमस्ते$namePart! सब ठीक है न? मैं मौसमी हूँ, आज मैं आपकी क्या मदद कर सकती हूँ?"
+      ResponseLanguage.BENGALI,
+      ResponseLanguage.BENGALI_IN,
+      ResponseLanguage.BENGALI_BD,
+      ResponseLanguage.AUTO ->
+        "হ্যালো$namePart! সব ঠিক আছে তো? আমি মৌসুমী, আজ কিভাবে সাহায্য করতে পারি?"
     }
   }
 
@@ -5176,6 +5568,8 @@ class MousomiViewModel @Inject constructor(
 
   override fun onCleared() {
     super.onCleared()
+    screenSharePulseJob?.cancel()
+    soundFixAudioEngine?.stopAll()
     voiceController.release()
     tempMediaCacheManager?.cleanupAllTempFiles()
   }

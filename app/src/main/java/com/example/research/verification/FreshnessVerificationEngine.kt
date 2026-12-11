@@ -95,22 +95,25 @@ class FreshnessVerificationEngine @Inject constructor() {
   companion object {
     private val timeSensitiveMarkers =
       listOf(
-        "today", "today's", "latest", "breaking", "current ", "currently",
-        "right now", "this week", "this month", "recent ", "2026", "2025",
+        "today", "today's", "latest", "breaking", "current", "currently",
+        "right now", "this week", "this month", "recent", "2026", "2025",
         "chief minister", "cm of ", "prime minister", "president of ", "governor of ",
-        "ceo of ", "who is the current", "live score", "match score", "weather",
-        "youtube trends", "trending on youtube", "trending videos", "viral today",
-        "stock price", "share price", "exchange rate", "usd to", "bitcoin price",
-        "gold price", "petrol price", "release date", "latest version", "current version",
-        "election", "update ", "news",
-        "আজকের", "সর্বশেষ", "খবর", "মুখ্যমন্ত্রী", "প্রধানমন্ত্রী",
+        "ceo of ", "who is the current", "live score", "match score", "score", "weather",
+        "forecast", "youtube trends", "trending on youtube", "trending videos", "viral today",
+        "latest video", "new video", "youtube video", "search youtube", "find video",
+        "stock price", "share price", "exchange rate", "market rate", "usd to", "bitcoin price",
+        "gold price", "petrol price", "price", "release date", "latest version", "current version",
+        "election", "update", "news", "open now",
+        "আজকে", "আজকের", "এখন", "নতুন", "সাম্প্রতিক", "এই মুহূর্তের", "বর্তমান",
+        "সর্বশেষ", "খবর", "নিউজ", "আবহাওয়া", "আবহাওয়া", "বাজারদর", "খেলার স্কোর", "স্কোর",
+        "ভিডিও", "ইউটিউব", "মুখ্যমন্ত্রী", "প্রধানমন্ত্রী",
         "ताज़ा", "समाचार", "मुख्यमंत्री", "प्रधानमंत्री",
       )
 
     private val newsMarkers =
       listOf(
         "news", "breaking", "headline", "headlines", "youtube trends", "trending on youtube",
-        "trending today", "top stories", "খবর", "সর্বশেষ সংবাদ", "ताज़ा समाचार", "समाचार",
+        "trending today", "top stories", "খবর", "নিউজ", "সর্বশেষ সংবাদ", "ताज़ा समाचार", "समाचार",
       )
   }
 }

@@ -34,6 +34,9 @@ class RichLinkResolver @Inject constructor(
           host == "youtube.com" || host == "youtu.be" || host == "m.youtube.com" -> RichLinkKind.YOUTUBE
           host == "instagram.com" -> RichLinkKind.INSTAGRAM
           host == "wa.me" || host == "whatsapp.com" || host == "chat.whatsapp.com" -> RichLinkKind.WHATSAPP
+          host == "maps.google.com" || host == "maps.app.goo.gl" ||
+            ((host == "google.com" || host.startsWith("google.")) &&
+              (parsed.path?.startsWith("/maps") == true)) -> RichLinkKind.MAPS
           else -> RichLinkKind.WEBSITE
         }
       val knownPkg = packageForKind(kind)
@@ -44,6 +47,7 @@ class RichLinkResolver @Inject constructor(
           RichLinkKind.YOUTUBE -> "YouTube"
           RichLinkKind.INSTAGRAM -> "Instagram"
           RichLinkKind.WHATSAPP -> "WhatsApp"
+          RichLinkKind.MAPS -> "Google Maps"
           RichLinkKind.WEBSITE, RichLinkKind.ANDROID_APP -> host
         }
       cards +=
@@ -54,9 +58,14 @@ class RichLinkResolver @Inject constructor(
           subtitle = rawUrl.removePrefix("https://").take(64),
           url = rawUrl,
           packageName = if (installed) knownPkg else null,
-          domain = host,
+          domain = if (kind == RichLinkKind.MAPS) "maps.google.com" else host,
           isInstalledApp = installed,
-          actionLabel = if (installed) "Open in App" else "Open Website",
+          actionLabel =
+            when {
+              kind == RichLinkKind.MAPS -> "Navigate"
+              installed -> "Open in App"
+              else -> "Open Website"
+            },
         )
     }
 
@@ -157,6 +166,7 @@ class RichLinkResolver @Inject constructor(
       RichLinkKind.YOUTUBE -> "com.google.android.youtube"
       RichLinkKind.INSTAGRAM -> "com.instagram.android"
       RichLinkKind.WHATSAPP -> "com.whatsapp"
+      RichLinkKind.MAPS -> "com.google.android.apps.maps"
       RichLinkKind.ANDROID_APP, RichLinkKind.WEBSITE -> null
     }
 
@@ -166,6 +176,7 @@ class RichLinkResolver @Inject constructor(
       RichLinkKind.YOUTUBE -> "https://www.youtube.com"
       RichLinkKind.INSTAGRAM -> "https://www.instagram.com"
       RichLinkKind.WHATSAPP -> "https://www.whatsapp.com"
+      RichLinkKind.MAPS -> "https://maps.google.com"
       RichLinkKind.ANDROID_APP, RichLinkKind.WEBSITE -> "https://example.com"
     }
 }

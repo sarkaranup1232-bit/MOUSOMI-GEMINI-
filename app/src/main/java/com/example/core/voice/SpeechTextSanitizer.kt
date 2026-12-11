@@ -89,6 +89,7 @@ object SpeechTextSanitizer {
     latencyScore: Int = 300,
     localeCountry: String = "",
     targetCountry: String = "",
+    preferNaturalCloudVoice: Boolean = true,
   ): Int {
     if (!localeLanguage.equals(targetLanguage, ignoreCase = true)) return Int.MIN_VALUE
 
@@ -100,11 +101,26 @@ object SpeechTextSanitizer {
       score += 90
     }
 
-    // Prefer crisp local voices to eliminate network round-trip latency and choppiness
-    if (!isNetworkRequired) score += 140 else score -= 25
-    if (name.contains("local")) score += 50
-    if (name.contains("wavenet") || name.contains("neural") || name.contains("chirp")) score += 40
-    if (name.contains("google")) score += 25
+    val isNeuralOrCloudTag =
+      name.contains("wavenet") ||
+        name.contains("neural") ||
+        name.contains("chirp") ||
+        name.contains("studio") ||
+        name.contains("hd") ||
+        name.contains("network")
+
+    if (preferNaturalCloudVoice) {
+      // Prioritize expressive Cloud Neural / WaveNet / Chirp / Studio Google voices
+      if (isNeuralOrCloudTag) score += 170
+      if (isNetworkRequired && qualityScore >= 300) score += 95
+      else if (!isNetworkRequired) score += 45
+      if (name.contains("local")) score += 35
+    } else {
+      if (!isNetworkRequired) score += 140 else score -= 25
+      if (name.contains("local")) score += 50
+      if (isNeuralOrCloudTag) score += 40
+    }
+    if (name.contains("google")) score += 30
 
     // Prefer Android VOICE_QUALITY_HIGH (400) / VERY_HIGH (500)
     score += (qualityScore / 4).coerceIn(0, 140)
@@ -122,6 +138,7 @@ object SpeechTextSanitizer {
         name.contains("x-inm") ||
         name.contains("x-bdm") ||
         name.contains("sfg-m") ||
+        name.contains("puck") ||
         name.contains("charon")
 
     val looksFemale =
@@ -135,6 +152,7 @@ object SpeechTextSanitizer {
         name.contains("x-inf") ||
         name.contains("x-bdf") ||
         name.contains("aoede") ||
+        name.contains("kore") ||
         name.contains("neural")
 
     if (desiredMale) {

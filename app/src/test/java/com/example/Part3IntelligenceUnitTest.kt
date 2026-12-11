@@ -91,7 +91,7 @@ class Part3IntelligenceUnitTest {
       AppSettings(
         geminiApiKey = "AIzaTestKey1234567890",
         groqApiKey = "gsk_TestKey1234567890",
-        hydrogenBackingModelId = "gemini-2.5-flash-preview-05-20",
+        hydrogenBackingModelId = "gemini-3.8-flash",
         groqReasoningModelId = "qwen/qwen3.8-27b",
       )
 
@@ -104,7 +104,7 @@ class Part3IntelligenceUnitTest {
         settings = settings,
       ).getOrThrow()
     assertEquals("Gemini 4 Hydrogen", hydrogenRoute.selectedModel.displayName)
-    assertEquals("gemini-2.5-flash-preview-05-20", hydrogenRoute.selectedModel.id)
+    assertEquals("gemini-3.8-flash", hydrogenRoute.selectedModel.id)
     assertEquals(ProviderType.GEMINI, hydrogenRoute.selectedModel.provider)
 
     val groqRoute =

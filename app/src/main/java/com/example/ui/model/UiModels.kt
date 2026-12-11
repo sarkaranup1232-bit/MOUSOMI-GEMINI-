@@ -124,6 +124,107 @@ enum class AiModelOption(
   ),
 }
 
+enum class TopBarModelVariant(
+  val title: String,
+  val subtitle: String,
+  val modelOption: AiModelOption,
+  val backingModelId: String? = null,
+) {
+  AUTO(
+    title = "Mousomi Auto",
+    subtitle = "Smart same-provider router",
+    modelOption = AiModelOption.MOUSOMI_AUTO,
+    backingModelId = null,
+  ),
+  HYDROGEN(
+    title = "Gemini 4 Hydrogen",
+    subtitle = "Balanced flagship & vision",
+    modelOption = AiModelOption.GEMINI_4_HYDROGEN,
+    backingModelId = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
+  ),
+  ARGON_PRO(
+    title = "Gemini 4 Argon (Pro)",
+    subtitle = "Deep STEM, math & coding",
+    modelOption = AiModelOption.GEMINI_4_HYDROGEN,
+    backingModelId = VerifiedModelCatalog.ARGON_PRO_MODEL_ID,
+  ),
+  FLASH_38(
+    title = "Gemini 3.8 Flash",
+    subtitle = "Fast multimodal & live news",
+    modelOption = AiModelOption.GEMINI_4_HYDROGEN,
+    backingModelId = VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
+  ),
+  FLASH_LITE(
+    title = "Gemini 3.5 Flash-Lite",
+    subtitle = "Ultra-fast low latency",
+    modelOption = AiModelOption.GEMINI_FLASH_LITE,
+    backingModelId = VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
+  ),
+  GROQ_REASONING(
+    title = "Groq Reasoning",
+    subtitle = "High-speed Qwen / GPT-OSS",
+    modelOption = AiModelOption.GROQ_HIGH_SPEED_REASONING,
+    backingModelId = null,
+  ),
+  GROQ_HELPER(
+    title = "Groq Helper & Guard",
+    subtitle = "Instant 20B helper",
+    modelOption = AiModelOption.GROQ_ULTRA_FAST_HELPER_GUARD,
+    backingModelId = null,
+  );
+
+  companion object {
+    fun resolveActive(
+      selectedModel: AiModelOption,
+      hydrogenBackingModelId: String,
+    ): TopBarModelVariant {
+      return when (selectedModel) {
+        AiModelOption.MOUSOMI_AUTO -> AUTO
+        AiModelOption.GEMINI_FLASH_LITE -> FLASH_LITE
+        AiModelOption.GROQ_HIGH_SPEED_REASONING -> GROQ_REASONING
+        AiModelOption.GROQ_ULTRA_FAST_HELPER_GUARD -> GROQ_HELPER
+        AiModelOption.GEMINI_4_HYDROGEN ->
+          when (hydrogenBackingModelId.trim()) {
+            VerifiedModelCatalog.ARGON_PRO_MODEL_ID -> ARGON_PRO
+            VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID -> FLASH_38
+            else -> HYDROGEN
+          }
+        else -> AUTO
+      }
+    }
+  }
+}
+
+enum class LiveTranslationDirection(
+  val label: String,
+  val shortLabel: String,
+  val interpreterInstruction: String,
+) {
+  BENGALI_ENGLISH(
+    label = "Bengali ↔ English",
+    shortLabel = "BN ↔ EN",
+    interpreterInstruction =
+      "Act as a real-time bilingual Speech-to-Speech interpreter between Bengali (বাংলা) and English. " +
+        "When the user speaks Bengali, respond immediately with a natural English translation only. " +
+        "When the user speaks English, respond immediately with a natural Bengali (বাংলা) translation only. " +
+        "Preserve tone and names; do not add extra commentary.",
+  ),
+  HINDI_ENGLISH(
+    label = "Hindi ↔ English",
+    shortLabel = "HI ↔ EN",
+    interpreterInstruction =
+      "Act as a real-time bilingual Speech-to-Speech interpreter between Hindi (हिन्दी) and English. " +
+        "When the user speaks Hindi, speak back only the natural English translation. " +
+        "When the user speaks English, speak back only the natural Hindi (हिन्दी) translation.",
+  ),
+  AUTO_BILINGUAL(
+    label = "Auto ↔ English",
+    shortLabel = "Auto ↔ EN",
+    interpreterInstruction =
+      "Act as a real-time Speech-to-Speech interpreter. Detect the user's spoken language: if non-English, translate naturally into English; if English, translate naturally into Bengali (বাংলা).",
+  ),
+}
+
 enum class SuggestionIconType {
   PENCIL,
   VIDEO_CAPTIONS,
@@ -321,6 +422,8 @@ data class MousomiUiState(
   val edgeActivationSignal: EdgeActivationSignal = EdgeActivationSignal(),
   val liveAssistantTranscript: String = "",
   val isUsingGeminiLiveSocket: Boolean = false,
+  val isLiveTranslationMode: Boolean = false,
+  val liveTranslationDirection: LiveTranslationDirection = LiveTranslationDirection.BENGALI_ENGLISH,
   val isLiveVideoCameraEnabled: Boolean = false,
   val liveCapturedPhotoPaths: List<String> = emptyList(),
   val liveSelectedPhotoIndex: Int = -1,
@@ -347,6 +450,12 @@ data class MousomiUiState(
   val discoveredGeminiModels: List<LiveDiscoveredModel> = emptyList(),
   val discoveredGroqModels: List<LiveDiscoveredModel> = emptyList(),
   val availableTtsVoices: List<VoiceOptionInfo> = emptyList(),
+  val screenSharePulseActive: Boolean = false,
+  val isTorchOn: Boolean = false,
+  val isScreenTorchFallbackOpen: Boolean = false,
+  val isSoundFixWizardOpen: Boolean = false,
+  val isAndroidBridgeExportOpen: Boolean = false,
+  val soundFixState: com.example.core.device.SoundFixState = com.example.core.device.SoundFixState(),
 ) {
   val pendingAttachment: AttachmentPreview?
     get() = pendingAttachments.firstOrNull()

@@ -8,6 +8,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.domain.auth.AuthUserSession
 import com.example.domain.auth.EntitlementTier
 import com.example.domain.auth.GoogleSignInOutcome
@@ -179,7 +181,21 @@ class FirebaseAuthGateway @Inject constructor(
       .build()
 
     return try {
-      val cred = credentialManager.getCredential(activity, request).credential
+      val cred =
+        try {
+          credentialManager.getCredential(activity, request).credential
+        } catch (noCred: NoCredentialException) {
+          Log.w("Auth", "GetSignInWithGoogleOption returned NoCredentialException, retrying with GetGoogleIdOption", noCred)
+          val fallbackOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(false)
+            .build()
+          val fallbackRequest = GetCredentialRequest.Builder()
+            .addCredentialOption(fallbackOption)
+            .build()
+          credentialManager.getCredential(activity, fallbackRequest).credential
+        }
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
         firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -192,6 +208,18 @@ class FirebaseAuthGateway @Inject constructor(
     } catch (e: GetCredentialCancellationException) {
       Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
       GoogleSignInOutcome.Cancelled
+    } catch (e: NoCredentialException) {
+      Log.w("Auth", "No Google account available in Credential Manager", e)
+      GoogleSignInOutcome.Error(
+        "No Google account is signed in on this device. Add a Google account in Android Settings and try again."
+      )
+    } catch (e: GetCredentialException) {
+      Log.e("Auth", "Credential Manager error during Google Sign-In", e)
+      GoogleSignInOutcome.Error(
+        e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+          ?: e.localizedMessage
+          ?: "Google Sign-In failed on this device."
+      )
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {

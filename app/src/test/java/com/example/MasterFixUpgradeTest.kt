@@ -39,6 +39,7 @@ import com.example.domain.model.EdgeLightConfig
 import com.example.domain.model.EdgeLightPreset
 import com.example.domain.model.NormBoundingBox
 import com.example.domain.model.ScreenShareStatus
+import com.example.domain.model.VoiceAudioMetrics
 import com.example.ui.components.AssistantSessionOverlayUi
 import com.example.ui.components.FloatingLivePopupCard
 import com.example.ui.components.ScreenSelectionOverlay
@@ -394,4 +395,75 @@ class MasterFixUpgradeTest {
 
       shareSession.stopSession()
     }
+
+  @Test
+  fun `in-app live overlay omits sound fix clutter while edge light remains vivid`() {
+    composeRule.setContent {
+      MousomiTheme(themeMode = AppThemeMode.DARK) {
+        GeminiLiveOverlay(
+          voiceState = VoiceState.Idle,
+          onStartListening = {},
+          onStopListening = {},
+          onClose = {},
+          onRunSoundFix = {},
+        )
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("live_sound_fix_button").assertDoesNotExist()
+    composeRule.onNodeWithTag("live_drawer_sound_fix_button").assertDoesNotExist()
+
+    val edgeParams =
+      EdgeLightStateMapper.resolve(
+        config = EdgeLightConfig(enabled = true, preset = EdgeLightPreset.GEMINI_FLOW),
+        responseState = AiResponseState.Idle,
+        voiceState = VoiceState.Listening(),
+        voiceRmsNormalized = 0.6f,
+        screenShareStatus = ScreenShareStatus.STOPPED,
+        notificationAlertActive = false,
+        isSystemPowerSave = false,
+        currentHour = 14,
+      )
+    assertTrue(edgeParams.colorArgs.contains(0xFF4285F4L))
+    assertTrue(edgeParams.colorArgs.contains(0xFF34A853L))
+    assertTrue(edgeParams.colorArgs.contains(0xFFFBBC05L))
+    assertTrue(edgeParams.colorArgs.contains(0xFFEA4335L))
+    assertTrue(edgeParams.brightness >= 0.84f)
+    assertTrue(edgeParams.glowScale >= 1.15f)
+  }
+
+  @Test
+  fun `floating live popup sound fix pill triggers sound fix callback`() {
+    var floatingSoundFixClicks = 0
+
+    composeRule.setContent {
+      MousomiTheme(themeMode = AppThemeMode.DARK) {
+        FloatingLivePopupCard(
+          liveStatusLabel = "Listening",
+          isMicActive = true,
+          hasMicPermission = true,
+          isPaused = false,
+          isMuted = false,
+          isThinking = false,
+          isScreenShareActive = false,
+          voiceRmsNormalized = 0.5f,
+          elapsedSeconds = 12L,
+          onToggleMute = {},
+          onTogglePause = {},
+          onToggleScreenShare = {},
+          onDrawArea = {},
+          onRunSoundFix = { floatingSoundFixClicks += 1 },
+          onSendFollowUp = {},
+          onStopLive = {},
+          onClosePopup = {},
+          onExpandToFullPanel = {},
+        )
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("floating_live_sound_fix_button").assertIsDisplayed().performClick()
+    assertEquals(1, floatingSoundFixClicks)
+  }
 }

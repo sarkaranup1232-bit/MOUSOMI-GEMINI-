@@ -1,5 +1,6 @@
 package com.example.domain.orchestrator
 
+import com.example.core.device.PendingPhoneAction
 import com.example.domain.model.ActiveEditImageTarget
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.DomainMessage
@@ -36,6 +37,8 @@ sealed interface OrchestrationEvent {
   data class BlocksUpdated(val blocks: List<ResponseBlock>) : OrchestrationEvent
 
   data class ResearchTelemetry(val snapshot: ResearchActivitySnapshot) : OrchestrationEvent
+
+  data class PendingPhoneActionTriggered(val action: PendingPhoneAction) : OrchestrationEvent
 }
 
 interface AiOrchestrator {

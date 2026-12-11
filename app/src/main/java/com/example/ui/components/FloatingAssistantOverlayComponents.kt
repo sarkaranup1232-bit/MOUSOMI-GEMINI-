@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Mic
@@ -158,11 +159,14 @@ fun FloatingControlBar(
     horizontalAlignment = Alignment.End,
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    Surface(
+    LiquidGlassSurface(
       shape = RoundedCornerShape(28.dp),
-      color = Color(0xFF1C1D20).copy(alpha = 0.94f),
-      border = BorderStroke(1.dp, borderColor),
-      shadowElevation = 14.dp,
+      cornerRadiusDp = 28.dp,
+      baseTint = Color(0xFF0E1422).copy(alpha = 0.62f),
+      glowAlpha = if (isBusyOrListening) 0.60f else 0.36f,
+      glowStrokeDp = 2.6.dp,
+      glowBlurDp = 10.dp,
+      blurRadius = 18.dp,
       modifier = Modifier.testTag("floating_control_bar"),
     ) {
       Row(
@@ -346,11 +350,14 @@ fun FloatingProfileQuickMenu(
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  LiquidGlassSurface(
     shape = RoundedCornerShape(24.dp),
-    color = LiquidGlassDark.copy(alpha = 0.94f),
-    border = BorderStroke(1.dp, LiquidGlassBorder),
-    shadowElevation = 20.dp,
+    cornerRadiusDp = 24.dp,
+    baseTint = Color(0xFF0B1120).copy(alpha = 0.64f),
+    glowAlpha = 0.48f,
+    glowStrokeDp = 2.6.dp,
+    glowBlurDp = 10.dp,
+    blurRadius = 20.dp,
     modifier = modifier.fillMaxWidth().widthIn(max = 380.dp).testTag("floating_profile_menu"),
   ) {
     Column(
@@ -555,6 +562,7 @@ fun FloatingChatPanelCard(
   onToggleDeepSearch: () -> Unit = {},
   onAttachVideo: () -> Unit = {},
   onStopGeneration: () -> Unit = {},
+  onRunSoundFix: () -> Unit = {},
   sources: List<SearchResultItem> = emptyList(),
 ) {
   val uriHandler = LocalUriHandler.current
@@ -572,12 +580,12 @@ fun FloatingChatPanelCard(
   val showCompactJustASec =
     isBusy && turns.lastOrNull()?.let { !it.isUser && it.text.isBlank() } == true
 
-  val geminiSheetColor = Color(0xFF1E1F20).copy(alpha = 0.96f)
-  val geminiPillColor = Color(0xFF282A2C).copy(alpha = 0.94f)
-  val geminiBorderColor = Color.White.copy(alpha = 0.09f)
+  val geminiSheetColor = Color(0xFF0B1120).copy(alpha = 0.50f)
+  val geminiPillColor = Color(0xFF10182B).copy(alpha = 0.48f)
+  val geminiBorderColor = Color.White.copy(alpha = 0.26f)
   val geminiBlueAccent = Color(0xFFA8C7FA)
-  val geminiTextPrimary = Color(0xFFE3E3E3)
-  val geminiTextMuted = Color(0xFF9AA0A6)
+  val geminiTextPrimary = Color(0xFFF3F6FC)
+  val geminiTextMuted = Color(0xFFB8C2D4)
 
   LaunchedEffect(turns.size, turns.lastOrNull()?.text?.length) {
     if (turns.isNotEmpty()) {
@@ -592,12 +600,14 @@ fun FloatingChatPanelCard(
   ) {
     // Centered [✨ Minimise] pill when thinking or displaying Deep Search sources (matches reference video 00:12-00:15)
     if (isBusy || sources.isNotEmpty()) {
-      Surface(
+      LiquidGlassSurface(
         onClick = onMinimizePanel,
         shape = CircleShape,
-        color = geminiSheetColor,
-        border = BorderStroke(1.dp, geminiBorderColor),
-        shadowElevation = 8.dp,
+        cornerRadiusDp = 18.dp,
+        baseTint = geminiPillColor,
+        glowAlpha = 0.38f,
+        glowBlurDp = 8.dp,
+        blurRadius = 18.dp,
         modifier = Modifier.testTag("floating_minimise_pill"),
       ) {
         Row(
@@ -618,11 +628,14 @@ fun FloatingChatPanelCard(
 
     // Compact "Just a sec..." loading state matching frame 00:12
     if (showCompactJustASec) {
-      Surface(
+      LiquidGlassSurface(
         shape = RoundedCornerShape(28.dp),
-        color = geminiSheetColor,
-        border = BorderStroke(1.dp, geminiBorderColor),
-        shadowElevation = 14.dp,
+        cornerRadiusDp = 28.dp,
+        baseTint = geminiSheetColor,
+        glowAlpha = 0.50f,
+        glowStrokeDp = 2.8.dp,
+        glowBlurDp = 11.dp,
+        blurRadius = 22.dp,
         modifier = Modifier.fillMaxWidth().testTag("floating_just_a_sec_pill"),
       ) {
         Row(
@@ -662,22 +675,20 @@ fun FloatingChatPanelCard(
       }
     }
 
-    // Left-aligned action pills row above composer: Share screen with Live + Deep Search + Video
+    // Left-aligned Liquid Glass action pills row above composer: Share screen with Live + Deep Search + Video + Sound Fix
     Row(
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Surface(
+      LiquidGlassSurface(
         onClick = onShareScreenWithLive,
         shape = CircleShape,
-        color = geminiPillColor,
-        border =
-          BorderStroke(
-            width = 1.dp,
-            color = if (isScreenShareActive) geminiBlueAccent else geminiBorderColor,
-          ),
-        shadowElevation = 6.dp,
+        cornerRadiusDp = 22.dp,
+        baseTint = if (isScreenShareActive) Color(0xFF0E294D).copy(alpha = 0.62f) else geminiPillColor,
+        glowAlpha = if (isScreenShareActive) 0.60f else 0.42f,
+        glowBlurDp = 9.dp,
+        blurRadius = 18.dp,
         modifier = Modifier.testTag("share_screen_with_live_pill"),
       ) {
         Row(
@@ -706,16 +717,14 @@ fun FloatingChatPanelCard(
         }
       }
 
-      Surface(
+      LiquidGlassSurface(
         onClick = onToggleDeepSearch,
         shape = CircleShape,
-        color = if (isDeepSearchEnabled) Color(0xFF004A77) else geminiPillColor,
-        border =
-          BorderStroke(
-            width = 1.dp,
-            color = if (isDeepSearchEnabled) geminiBlueAccent else geminiBorderColor,
-          ),
-        shadowElevation = 6.dp,
+        cornerRadiusDp = 22.dp,
+        baseTint = if (isDeepSearchEnabled) Color(0xFF004A77).copy(alpha = 0.68f) else geminiPillColor,
+        glowAlpha = if (isDeepSearchEnabled) 0.56f else 0.36f,
+        glowBlurDp = 8.dp,
+        blurRadius = 18.dp,
         modifier = Modifier.testTag("floating_deep_search_pill"),
       ) {
         Row(
@@ -738,12 +747,14 @@ fun FloatingChatPanelCard(
         }
       }
 
-      Surface(
+      LiquidGlassSurface(
         onClick = onAttachVideo,
         shape = CircleShape,
-        color = geminiPillColor,
-        border = BorderStroke(1.dp, geminiBorderColor),
-        shadowElevation = 6.dp,
+        cornerRadiusDp = 22.dp,
+        baseTint = geminiPillColor,
+        glowAlpha = 0.36f,
+        glowBlurDp = 8.dp,
+        blurRadius = 18.dp,
         modifier = Modifier.testTag("floating_video_picker_button"),
       ) {
         Row(
@@ -765,20 +776,47 @@ fun FloatingChatPanelCard(
           )
         }
       }
+
+      LiquidGlassSurface(
+        onClick = onRunSoundFix,
+        shape = CircleShape,
+        cornerRadiusDp = 22.dp,
+        baseTint = geminiPillColor,
+        glowAlpha = 0.38f,
+        glowBlurDp = 8.dp,
+        blurRadius = 18.dp,
+        modifier = Modifier.testTag("floating_sound_fix_pill"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.GraphicEq,
+            contentDescription = "Sound Fix",
+            tint = Color(0xFF00D9FF),
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = "Sound Fix",
+            color = geminiTextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+          )
+        }
+      }
     }
 
-    // Main Matte Dark Gemini Sheet Card
-    Surface(
+    // Main Liquid Glass Gemini Sheet Card
+    LiquidGlassSurface(
       shape = RoundedCornerShape(28.dp),
-      color = geminiSheetColor,
-      border =
-        BorderStroke(
-          width = 1.dp,
-          color =
-            if (isMicActive || isBusy) geminiBlueAccent.copy(alpha = 0.45f)
-            else geminiBorderColor,
-        ),
-      shadowElevation = 18.dp,
+      cornerRadiusDp = 28.dp,
+      baseTint = geminiSheetColor,
+      glowAlpha = if (isMicActive || isBusy) 0.62f else 0.48f,
+      glowStrokeDp = 3.0.dp,
+      glowBlurDp = 12.dp,
+      blurRadius = 22.dp,
       modifier =
         Modifier
           .fillMaxWidth()
@@ -1285,15 +1323,25 @@ fun FloatingChatPanelCard(
           Surface(
             onClick = onToggleVoice,
             shape = CircleShape,
-            color = if (isMicActive) Color(0xFF004A77) else Color.Transparent,
+            color =
+              if (isMicActive) Color(0xFF287BFF).copy(alpha = 0.72f)
+              else Color(0xFF1E3A8A).copy(alpha = 0.44f),
+            border =
+              BorderStroke(
+                width = 1.2.dp,
+                brush =
+                  Brush.linearGradient(
+                    listOf(Color(0xFF00D9FF).copy(alpha = 0.78f), Color(0xFF4285F4).copy(alpha = 0.65f))
+                  ),
+              ),
             modifier = Modifier.size(44.dp).testTag("floating_mic_button"),
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
                 imageVector = if (isMicActive) Icons.Outlined.MicOff else Icons.Outlined.Mic,
                 contentDescription = if (isMicActive) "Pause Voice Input" else "Start Voice Input",
-                tint = if (isMicActive) Color(0xFFC2E7FF) else geminiTextPrimary,
-                modifier = Modifier.size(21.dp),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
               )
             }
           }
@@ -1302,13 +1350,13 @@ fun FloatingChatPanelCard(
             Surface(
               onClick = { if (!isBusy && hasContentToSend) onSendPrompt(promptText) },
               shape = CircleShape,
-              color = geminiBlueAccent,
+              color = Color(0xFF4285F4),
               modifier = Modifier.size(44.dp).testTag("floating_send_button"),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 if (isBusy) {
                   CircularProgressIndicator(
-                    color = Color(0xFF062E6F),
+                    color = Color.White,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(18.dp),
                   )
@@ -1316,7 +1364,7 @@ fun FloatingChatPanelCard(
                   Icon(
                     imageVector = Icons.Rounded.ArrowUpward,
                     contentDescription = "Send prompt",
-                    tint = Color(0xFF062E6F),
+                    tint = Color.White,
                     modifier = Modifier.size(20.dp),
                   )
                 }
@@ -1327,16 +1375,15 @@ fun FloatingChatPanelCard(
               onClick = onStartLiveVoice,
               shape = CircleShape,
               color =
-                if (liveStatus == LiveVoiceSessionStatus.Active) geminiBlueAccent
-                else Color(0xFF004A77),
+                if (liveStatus == LiveVoiceSessionStatus.Active) Color(0xFF287BFF).copy(alpha = 0.75f)
+                else Color.White.copy(alpha = 0.12f),
+              border = BorderStroke(1.dp, geminiBorderColor),
               modifier = Modifier.size(44.dp).testTag("floating_live_button"),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 GeminiLiveWaveformIcon(
-                  tint =
-                    if (liveStatus == LiveVoiceSessionStatus.Active) Color(0xFF062E6F)
-                    else Color(0xFFC2E7FF),
-                  size = 21.dp,
+                  tint = Color.White,
+                  size = 20.dp,
                 )
               }
             }
@@ -1446,6 +1493,7 @@ fun FloatingLivePopupCard(
   onCancelScreenRecording: () -> Unit = {},
   onDismissScreenRecordingStatus: () -> Unit = {},
   onKeyboardInputFocusChanged: (Boolean) -> Unit = {},
+  onRunSoundFix: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var showQuickInput by remember { mutableStateOf(false) }
@@ -1455,23 +1503,15 @@ fun FloatingLivePopupCard(
     onKeyboardInputFocusChanged(showQuickInput)
   }
 
-  val neonBorderBrush =
-    Brush.horizontalGradient(
-      colors =
-        listOf(
-          NeonCyan,
-          ElectricBlue,
-          NeonViolet,
-          Color(0xFFEC4899),
-          Color(0xFFFBBF24),
-        )
-    )
-
-  Surface(
-    shape = RoundedCornerShape(24.dp),
-    color = Color(0xFF0A1020).copy(alpha = 0.88f),
-    border = BorderStroke(1.35.dp, neonBorderBrush),
-    shadowElevation = 20.dp,
+  LiquidGlassSurface(
+    shape = RoundedCornerShape(26.dp),
+    cornerRadiusDp = 26.dp,
+    baseTint = Color(0xFF0A1122).copy(alpha = 0.56f),
+    glowAlpha = if (isMicActive || isThinking) 0.68f else 0.48f,
+    glowStrokeDp = 3.2.dp,
+    glowBlurDp = 12.dp,
+    blurRadius = 22.dp,
+    borderWidth = 1.25.dp,
     modifier =
       modifier
         .widthIn(min = 276.dp, max = 336.dp)
@@ -1837,6 +1877,27 @@ fun FloatingLivePopupCard(
         }
 
         Surface(
+          onClick = onRunSoundFix,
+          shape = CircleShape,
+          color = Color.White.copy(alpha = 0.1f),
+          border = BorderStroke(0.9.dp, Color(0xFF00D9FF).copy(alpha = 0.55f)),
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .size(38.dp)
+              .testTag("floating_live_sound_fix_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Outlined.GraphicEq,
+              contentDescription = "Sound Fix",
+              tint = Color(0xFF00D9FF),
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+
+        Surface(
           onClick = { showQuickInput = !showQuickInput },
           shape = CircleShape,
           color = if (showQuickInput) NeonViolet.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.1f),
@@ -1844,7 +1905,7 @@ fun FloatingLivePopupCard(
           modifier =
             Modifier
               .minimumInteractiveComponentSize()
-              .size(40.dp)
+              .size(38.dp)
               .testTag("floating_live_keyboard_button"),
         ) {
           Box(contentAlignment = Alignment.Center) {

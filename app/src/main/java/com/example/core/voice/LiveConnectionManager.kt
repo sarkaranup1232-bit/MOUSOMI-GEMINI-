@@ -1,10 +1,12 @@
 package com.example.core.voice
 
 import android.content.Context
+import com.example.core.device.PhoneFunctionCallingBridge
 import com.example.domain.model.ResponseLanguage
 import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.model.VoiceGender
 import com.example.domain.model.VoicePreferences
+import com.example.ui.model.LiveTranslationDirection
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.LiveGenerativeModel
@@ -77,6 +79,7 @@ class LiveConnectionManager @Inject constructor(
   suspend fun openVerifiedLiveSession(
     preferences: VoicePreferences,
     systemInstruction: String,
+    includePhoneTools: Boolean = true,
   ): Result<LiveSession> {
     if (!isFirebaseAvailable()) {
       val msg = "Firebase AI Logic is not initialized; falling back to standard continuous speech."
@@ -87,6 +90,8 @@ class LiveConnectionManager @Inject constructor(
     _connectionState.value = LiveConnectionState.Connecting
     return runCatching {
       val voiceName = voiceNameFor(preferences.voiceGender)
+      val tools =
+        if (includePhoneTools) listOf(PhoneFunctionCallingBridge.firebaseTool()) else emptyList()
       val liveModel: LiveGenerativeModel =
         Firebase.ai.liveModel(
           modelName = VerifiedModelCatalog.DEFAULT_LIVE_AUDIO_MODEL_ID,
@@ -97,6 +102,7 @@ class LiveConnectionManager @Inject constructor(
               inputAudioTranscription = AudioTranscriptionConfig()
               outputAudioTranscription = AudioTranscriptionConfig()
             },
+          tools = tools,
           systemInstruction = content { text(systemInstruction) },
         )
       val session = liveModel.connect()
@@ -108,7 +114,15 @@ class LiveConnectionManager @Inject constructor(
     }
   }
 
-  fun buildSystemInstruction(custom: String?, language: ResponseLanguage): String {
+  fun buildSystemInstruction(
+    custom: String?,
+    language: ResponseLanguage,
+    translationDirection: LiveTranslationDirection? = null,
+  ): String {
+    if (translationDirection != null) {
+      val base = custom?.takeIf { it.isNotBlank() }?.let { "$it " }.orEmpty()
+      return "$base${translationDirection.interpreterInstruction} Speak clearly with zero Markdown symbols."
+    }
     val langHint =
       when (language) {
         ResponseLanguage.BENGALI,
@@ -126,7 +140,7 @@ class LiveConnectionManager @Inject constructor(
           "Match the user's spoken language naturally (including Bengali, Banglish, Hindi, or English) and respond concisely."
       }
     val voiceStyleRule =
-      "Speak in plain, natural conversational sentences without Markdown asterisks, bullet symbols, or emojis."
+      "Use a warm, natural, expressive human conversational voice without Markdown asterisks, bullet symbols, or emojis. Keep greetings friendly and concise. When asked to call or text someone, invoke prepare_phone_call or prepare_sms_message."
     val base = custom?.takeIf { it.isNotBlank() } ?: DEFAULT_SYSTEM_INSTRUCTION
     return "$base $langHint $voiceStyleRule"
   }

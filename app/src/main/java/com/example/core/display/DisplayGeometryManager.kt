@@ -96,7 +96,7 @@ class DisplayGeometryManager @Inject constructor() {
     val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     val dm = context.resources.displayMetrics
     val density = dm.density.coerceAtLeast(1f)
-    val defaultCornerPx = 32f * density
+    val defaultCornerPx = 42f * density
     val rotation =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         runCatching { context.display?.rotation ?: Surface.ROTATION_0 }.getOrDefault(Surface.ROTATION_0)
@@ -120,6 +120,11 @@ class DisplayGeometryManager @Inject constructor() {
     var cTR = defaultCornerPx
     var cBR = defaultCornerPx
     var cBL = defaultCornerPx
+
+    val displayCorner =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        runCatching { context.display }.getOrNull()
+      } else null
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
       val metrics = wm.currentWindowMetrics
@@ -147,15 +152,19 @@ class DisplayGeometryManager @Inject constructor() {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         cTL =
           wi.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: displayCorner?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
             ?: defaultCornerPx
         cTR =
           wi.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: displayCorner?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
             ?: defaultCornerPx
         cBR =
           wi.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: displayCorner?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
             ?: defaultCornerPx
         cBL =
           wi.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: displayCorner?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
             ?: defaultCornerPx
       }
     }
@@ -170,6 +179,26 @@ class DisplayGeometryManager @Inject constructor() {
         if (sys.left > 0) navLeft = maxOf(navLeft, sys.left)
         if (sys.right > 0) navRight = maxOf(navRight, sys.right)
         imeBottom = maxOf(imeBottom, ime.bottom)
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val rwi = rootView.rootWindowInsets
+        val vDisplay = rootView.display ?: displayCorner
+        cTL =
+          rwi?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: vDisplay?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: cTL
+        cTR =
+          rwi?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: vDisplay?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: cTR
+        cBR =
+          rwi?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: vDisplay?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: cBR
+        cBL =
+          rwi?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: vDisplay?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat()?.takeIf { it > 4f }
+            ?: cBL
       }
       val visibleRect = Rect()
       rootView.getWindowVisibleDisplayFrame(visibleRect)

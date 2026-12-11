@@ -1,6 +1,7 @@
 package com.example.domain.auth
 
 import android.app.Activity
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,43 @@ data class AuthUserSession(
   val photoUrl: String? = null,
   val entitlementTier: EntitlementTier = EntitlementTier.LOCAL_BYOK,
 )
+
+fun resolveGreetingFirstName(session: AuthUserSession?): String? {
+  if (session == null || !session.isSignedIn || session.isGuest) return null
+  val rawName = session.displayName.trim()
+  val isGeneric =
+    rawName.isBlank() ||
+      rawName.equals("Mousomi User", ignoreCase = true) ||
+      rawName.equals("Guest User", ignoreCase = true) ||
+      rawName.equals("HACKER", ignoreCase = true) ||
+      "@" in rawName
+  if (!isGeneric) {
+    val firstToken =
+      rawName
+        .split(Regex("\\s+"))
+        .firstOrNull()
+        ?.trim(',', '.', '!', '?', ';', ':')
+        ?.takeIf { it.isNotBlank() }
+    if (firstToken != null) {
+      return firstToken.replaceFirstChar { ch ->
+        if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
+      }
+    }
+  }
+  val emailLocal = session.email?.substringBefore('@')?.trim().orEmpty()
+  if (emailLocal.isBlank()) return null
+  val rawToken =
+    emailLocal
+      .split(Regex("[._+-]+"))
+      .firstOrNull { it.isNotBlank() }
+      ?: return null
+  val alphaStripped = rawToken.replace(Regex("\\d+$"), "")
+  val cleanToken = if (alphaStripped.length >= 2) alphaStripped else rawToken
+  return cleanToken
+    .takeIf { it.isNotBlank() }
+    ?.lowercase(Locale.getDefault())
+    ?.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+}
 
 enum class EntitlementTier(val label: String) {
   LOCAL_BYOK("Multi-Model Engine"),

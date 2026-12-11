@@ -104,15 +104,29 @@ class AudioIntelligenceEngine @Inject constructor(
         )
       }
 
-      // Strategy 2: Groq Whisper timestamped transcription + reasoning summary
-      if (settings.groqApiKey.isNotBlank()) {
+      val preferGroqProvider = model.provider == ProviderType.GROQ
+      val preferGeminiProvider = model.provider == ProviderType.GEMINI
+
+      // Strategy 2: Groq Whisper timestamped transcription + reasoning summary (when Groq selected, or Groq key available and not explicitly Gemini-only)
+      if ((preferGroqProvider || (!preferGeminiProvider && settings.geminiApiKey.isBlank() && firebaseAiLogicService?.isAvailable() != true)) &&
+        settings.groqApiKey.isNotBlank()
+      ) {
         val groqWhisperResult = transcribeWithGroqWhisper(prepared, settings, onProgress)
         if (groqWhisperResult.isSuccess) {
           val whisper = groqWhisperResult.getOrThrow()
           onProgress("Summarizing transcript & extracting key discussion points…")
           val enriched = enrichTranscriptWithLlm(whisper, userPrompt, model, settings)
           return Result.success(enriched)
+        } else if (preferGroqProvider) {
+          return Result.failure(
+            groqWhisperResult.exceptionOrNull()
+              ?: IllegalStateException("Groq Whisper audio transcription failed.")
+          )
         }
+      } else if (preferGroqProvider) {
+        return Result.failure(
+          IllegalStateException("Groq audio transcription requires a Groq API key configured in Settings.")
+        )
       }
 
       // Strategy 3: Gemini Multimodal Audio understanding (BYOK)
@@ -120,34 +134,28 @@ class AudioIntelligenceEngine @Inject constructor(
         return analyzeWithGeminiAudio(prepared, userPrompt, model, settings, onProgress)
       }
 
-      // Strategy 4: Firebase AI Logic Multimodal Audio understanding (no API key needed)
+      // Strategy 4: Firebase AI Logic Multimodal Audio understanding (structured Schema.obj JSON, no API key needed)
       if (firebaseAiLogicService?.isAvailable() == true) {
         if (prepared.tempFile.length() > 18L * 1024L * 1024L) {
           return Result.failure(
             IllegalStateException("Audio file exceeds the 18 MB inline limit for direct transcription. Trim the clip or configure Groq Whisper.")
           )
         }
-        onProgress("Processing audio via Firebase AI Logic (Gemini 3.8 Flash)…")
+        onProgress("Processing audio via Firebase AI Logic (${FirebaseAiLogicService.DEFAULT_TEXT_MODEL})…")
         val prompt =
           """
           Listen carefully to the attached audio file (${prepared.metadata.displayName}).
           User request: "$userPrompt"
           Preferred response language: ${settings.voicePreferences.preferredLanguage.label}.
-          Return ONLY valid JSON:
-          {
-            "detectedLanguage": "...",
-            "summary": "...",
-            "transcript": "...",
-            "segments": [{"startTimeFormatted":"00:00","endTimeFormatted":"00:10","text":"..."}],
-            "keyPoints": ["..."],
-            "translatedText": null
-          }
+          Provide an accurate verbatim transcript, timestamped segments (MM:SS), concise summary, key takeaways, and full translatedText whenever translation is requested.
           """.trimIndent()
         val rawText =
-          firebaseAiLogicService.analyzeAudioBytes(
+          firebaseAiLogicService.analyzeAudioStructured(
             bytes = prepared.tempFile.readBytes(),
             mimeType = prepared.metadata.mimeType,
             prompt = prompt,
+            preferredLanguageLabel = settings.voicePreferences.preferredLanguage.label,
+            modelId = if (model.provider == ProviderType.GEMINI) model.id else FirebaseAiLogicService.DEFAULT_TEXT_MODEL,
           ).getOrElse { return Result.failure(it) }
         val parsed = parseAudioJson(rawText)
         return Result.success(
@@ -229,22 +237,9 @@ class AudioIntelligenceEngine @Inject constructor(
     model: AiModelSpec,
     settings: AppSettings,
   ): AudioAnalysisResult {
-    val targetProvider =
-      if (settings.geminiApiKey.isNotBlank() && model.provider == ProviderType.GEMINI) {
-        ProviderType.GEMINI
-      } else if (settings.groqApiKey.isNotBlank()) {
-        ProviderType.GROQ
-      } else {
-        model.provider
-      }
-
+    val targetProvider = model.provider
     val provider = providers[targetProvider] ?: return rawResult.copy(summary = rawResult.fullTranscript.take(260))
-    val activeModel =
-      if (targetProvider == ProviderType.GROQ && model.provider != ProviderType.GROQ) {
-        com.example.domain.model.VerifiedModelCatalog.createGroqReasoningSpec(settings.groqReasoningModelId)
-      } else {
-        model
-      }
+    val activeModel = model
 
     val prompt =
       """

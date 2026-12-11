@@ -10,30 +10,62 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.core.permissions.EmergencyStopController
 import com.example.core.voice.LiveVoiceControlCommand
+import com.example.core.voice.LiveVoiceSessionManager
 import com.example.core.voice.VoiceController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
  * Explicit user-initiated foreground service for Mousomi Live Voice sessions.
- * Displays a persistent status notification with Pause/Resume & Stop controls
- * synchronized with VoiceController and EmergencyStopController.
+ * Holds a partial WakeLock and voice-communication AudioFocus while active so
+ * continuous hands-free voice survives screen dim, app switches, and focus ducks.
  */
 @AndroidEntryPoint
 class LiveVoiceSessionService : Service() {
 
   @Inject lateinit var emergencyStopController: EmergencyStopController
   @Inject lateinit var voiceController: VoiceController
+  @Inject lateinit var liveVoiceSessionManager: LiveVoiceSessionManager
 
   private var isPaused: Boolean = false
+  private var partialWakeLock: PowerManager.WakeLock? = null
+  private var activeAudioFocusRequest: AudioFocusRequest? = null
+
+  private val audioFocusListener =
+    AudioManager.OnAudioFocusChangeListener { focusChange ->
+      when (focusChange) {
+        AudioManager.AUDIOFOCUS_LOSS -> {
+          if (!isPaused) {
+            isPaused = true
+            voiceController.dispatchLiveControlCommand(LiveVoiceControlCommand.PAUSE)
+            releaseWakeLock()
+            abandonVoiceAudioFocus()
+            startAsForeground()
+          }
+        }
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+          voiceController.stopListening()
+        }
+        AudioManager.AUDIOFOCUS_GAIN -> {
+          if (!isPaused) {
+            acquireWakeLock()
+            voiceController.dispatchLiveControlCommand(LiveVoiceControlCommand.RESUME)
+          }
+        }
+      }
+    }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,6 +74,8 @@ class LiveVoiceSessionService : Service() {
       ACTION_STOP -> {
         voiceController.dispatchLiveControlCommand(LiveVoiceControlCommand.STOP)
         emergencyStopController.triggerEmergencyStop("Live Voice stopped from notification.")
+        releaseWakeLock()
+        abandonVoiceAudioFocus()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         return START_NOT_STICKY
@@ -49,14 +83,25 @@ class LiveVoiceSessionService : Service() {
       ACTION_PAUSE -> {
         isPaused = true
         voiceController.dispatchLiveControlCommand(LiveVoiceControlCommand.PAUSE)
+        releaseWakeLock()
+        abandonVoiceAudioFocus()
         startAsForeground()
-        return START_NOT_STICKY
+        return START_STICKY
       }
       ACTION_RESUME -> {
+        val hasMic =
+          ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+          stopSelf()
+          return START_NOT_STICKY
+        }
         isPaused = false
+        acquireWakeLock()
+        requestVoiceAudioFocus()
         voiceController.dispatchLiveControlCommand(LiveVoiceControlCommand.RESUME)
         startAsForeground()
-        return START_NOT_STICKY
+        return START_STICKY
       }
     }
 
@@ -69,8 +114,82 @@ class LiveVoiceSessionService : Service() {
     }
 
     isPaused = false
+    acquireWakeLock()
+    requestVoiceAudioFocus()
     startAsForeground()
-    return START_NOT_STICKY
+    return START_STICKY
+  }
+
+  override fun onDestroy() {
+    releaseWakeLock()
+    abandonVoiceAudioFocus()
+    super.onDestroy()
+  }
+
+  private fun acquireWakeLock() {
+    runCatching {
+      val existing = partialWakeLock
+      if (existing != null && existing.isHeld) return
+      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+      val wl =
+        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mousomi:live_voice_wakelock").apply {
+          setReferenceCounted(false)
+          // Safety cap of 60 minutes per active voice session segment; renewed on resume/interaction
+          acquire(60 * 60 * 1000L)
+        }
+      partialWakeLock = wl
+    }
+  }
+
+  private fun releaseWakeLock() {
+    runCatching {
+      partialWakeLock?.let { wl ->
+        if (wl.isHeld) wl.release()
+      }
+      partialWakeLock = null
+    }
+  }
+
+  private fun requestVoiceAudioFocus() {
+    val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (activeAudioFocusRequest != null) return
+        val req =
+          AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+              AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            )
+            .setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener(audioFocusListener)
+            .build()
+        activeAudioFocusRequest = req
+        am.requestAudioFocus(req)
+      } else {
+        @Suppress("DEPRECATION")
+        am.requestAudioFocus(
+          audioFocusListener,
+          AudioManager.STREAM_VOICE_CALL,
+          AudioManager.AUDIOFOCUS_GAIN,
+        )
+      }
+    }
+  }
+
+  private fun abandonVoiceAudioFocus() {
+    val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        activeAudioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+        activeAudioFocusRequest = null
+      } else {
+        @Suppress("DEPRECATION")
+        am.abandonAudioFocus(audioFocusListener)
+      }
+    }
   }
 
   private fun startAsForeground() {
