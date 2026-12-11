@@ -3,7 +3,10 @@ package com.example.ai.provider.dto
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class GroqChatRequest(
@@ -38,11 +41,40 @@ data class GroqToolCall(
 @Serializable
 data class GroqMessage(
   val role: String,
-  val content: String? = null,
+  val content: JsonElement? = null,
   @SerialName("tool_calls") val toolCalls: List<GroqToolCall>? = null,
   @SerialName("tool_call_id") val toolCallId: String? = null,
   val name: String? = null,
-)
+) {
+  constructor(
+    role: String,
+    content: String?,
+    toolCalls: List<GroqToolCall>? = null,
+    toolCallId: String? = null,
+    name: String? = null,
+  ) : this(
+    role = role,
+    content = content?.let { JsonPrimitive(it) },
+    toolCalls = toolCalls,
+    toolCallId = toolCallId,
+    name = name,
+  )
+
+  companion object {
+    fun text(
+      role: String,
+      content: String?,
+      toolCalls: List<GroqToolCall>? = null,
+      toolCallId: String? = null,
+      name: String? = null,
+    ): GroqMessage = GroqMessage(role, content, toolCalls, toolCallId, name)
+
+    fun nullContent(
+      role: String,
+      toolCalls: List<GroqToolCall>? = null,
+    ): GroqMessage = GroqMessage(role = role, content = null as JsonElement?, toolCalls = toolCalls)
+  }
+}
 
 @Serializable
 data class GroqStreamChunk(

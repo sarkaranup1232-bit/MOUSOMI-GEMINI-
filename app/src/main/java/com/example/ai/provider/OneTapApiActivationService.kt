@@ -9,13 +9,16 @@ import com.example.core.network.RetryPolicy
 import com.example.core.security.SecurityValidator
 import com.example.data.local.db.ImageProviderStatusEntity
 import com.example.data.local.db.ImageStudioDao
+import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.model.ActivationHealthStatus
 import com.example.domain.model.AppSettings
 import com.example.domain.model.CapabilityActivationBadge
 import com.example.domain.model.ConnectionMode
 import com.example.domain.model.DetectedProviderKind
 import com.example.domain.model.LiveDiscoveredModel
+import com.example.domain.model.ModelManager
 import com.example.domain.model.OneTapActivationResult
+import com.example.domain.model.PricingTier
 import com.example.domain.model.ProviderConnectionHealth
 import com.example.domain.model.ProviderHealthSnapshot
 import com.example.domain.model.ProviderTestReport
@@ -45,6 +48,8 @@ class OneTapApiActivationService @Inject constructor(
   private val firebaseAiLogicService: FirebaseAiLogicService? = null,
   private val cloudflareWorkersAiService: CloudflareWorkersAiService? = null,
   private val imageStudioDao: ImageStudioDao? = null,
+  private val modelManager: ModelManager? = null,
+  private val usageTracker: UsageAndCostTracker? = null,
 ) {
 
   fun detectProvider(rawKey: String, settings: AppSettings): DetectedProviderKind {
@@ -458,14 +463,27 @@ class OneTapApiActivationService @Inject constructor(
       updatedSettings = existingSettings,
     )
 
-  fun buildDeactivatedSettings(current: AppSettings): AppSettings =
-    current.copy(
+  fun buildDeactivatedSettings(current: AppSettings): AppSettings {
+    modelManager?.clearProviderDiscovery(ProviderType.GEMINI)
+    modelManager?.clearProviderDiscovery(ProviderType.GROQ)
+    return current.copy(
       geminiApiKey = "",
       groqApiKey = "",
       cloudflareAccountId = "",
       cloudflareApiToken = "",
       externalSearchApiKey = "",
     )
+  }
+
+  fun buildRemovedGeminiSettings(current: AppSettings): AppSettings {
+    modelManager?.clearProviderDiscovery(ProviderType.GEMINI)
+    return current.copy(geminiApiKey = "")
+  }
+
+  fun buildRemovedGroqSettings(current: AppSettings): AppSettings {
+    modelManager?.clearProviderDiscovery(ProviderType.GROQ)
+    return current.copy(groqApiKey = "")
+  }
 
   private suspend fun probeGeminiKey(
     apiKey: String,
@@ -877,14 +895,14 @@ class OneTapApiActivationService @Inject constructor(
     hasMicPermission: Boolean,
     optionalBearerToken: String = "",
   ): OneTapActivationOutcome {
-    val validated = securityValidator.validateHttpsUrl(existingSettings.proxyBaseUrl)
+    val validated = securityValidator.validateBackendProxyUrl(existingSettings.proxyBaseUrl)
     if (validated.isFailure) {
       return OneTapActivationOutcome(
         result =
           OneTapActivationResult(
             status = ActivationHealthStatus.INVALID_KEY,
             detectedProvider = DetectedProviderKind.PROXY,
-            statusMessage = validated.exceptionOrNull()?.message ?: "Proxy URL must use HTTPS.",
+            statusMessage = validated.exceptionOrNull()?.message ?: "Proxy URL must use HTTPS (or local emulator HTTP in debug).",
           ),
         updatedSettings = null,
       )
@@ -1098,6 +1116,9 @@ class OneTapApiActivationService @Inject constructor(
     }
     return try {
       val response = geminiApiService.listModels(apiKey = cleanKey)
+      val rateLimitInfo =
+        usageTracker?.recordRateLimitHeaders(ProviderType.GEMINI, response.headers(), response.code())
+          ?: extractRateLimitSummary(response.headers())
       if (response.isSuccessful) {
         val rawModels = response.body()?.models.orEmpty()
         val discovered =
@@ -1111,21 +1132,41 @@ class OneTapApiActivationService @Inject constructor(
               if (!supportsGenerate) return@mapNotNull null
               val lower = id.lowercase()
               val isLive = lower.contains("live") || methods.any { it.contains("bidiGenerateContent", ignoreCase = true) }
-              val isImageOnly = lower.contains("imagen") || lower.contains("-image") || lower.contains("nano-banana")
+              val isTts = lower.contains("-tts")
+              val isImageModel = lower.contains("imagen") || lower.contains("-image") || lower.contains("nano-banana")
+              val isPaid = VerifiedModelCatalog.isPaidImageModel(id) || lower.contains("veo") || lower.contains("lyria")
+              val isDeprecated = VerifiedModelCatalog.isDeprecatedModel(id)
               LiveDiscoveredModel(
                 id = id,
                 displayName = dto.displayName.ifBlank { id },
                 provider = ProviderType.GEMINI,
-                supportsStreaming = !isImageOnly,
-                supportsVision = !lower.contains("embedding") && !lower.contains("aqa"),
-                supportsAudioInput = lower.contains("gemini"),
-                supportsGoogleSearchGrounding = !isImageOnly && lower.contains("gemini"),
-                supportsReasoning = lower.contains("pro") || lower.contains("hydrogen") || lower.contains("2.5") || lower.contains("3."),
+                supportsStreaming = !isImageModel && !isTts,
+                supportsVision = !isTts && !lower.contains("embedding") && !lower.contains("aqa"),
+                supportsAudioInput = lower.contains("gemini") && !isImageModel && !isTts,
+                supportsGoogleSearchGrounding = !isImageModel && !isTts && lower.contains("gemini"),
+                supportsReasoning = lower.contains("pro") || lower.contains("hydrogen") || lower.contains("2.5") || lower.contains("3.") || lower.contains("4-"),
                 supportsLiveAudio = isLive,
                 ownedBy = "Google Gemini",
+                supportsImageGeneration = isImageModel,
+                supportsTtsAudio = isTts,
+                pricingTier = if (isPaid) PricingTier.PAID else PricingTier.FREE,
+                isDeprecated = isDeprecated,
+                deprecationNotice =
+                  if (isDeprecated) "Deprecated model; prefer gemini-nano-banana-2.1 or gemini-3.1-flash-lite-image." else null,
+                compatibleEndpoints =
+                  methods.ifEmpty { listOf("generateContent", "streamGenerateContent") },
               )
             }
             .distinctBy { it.id }
+
+        modelManager?.updateDiscoveredModels(ProviderType.GEMINI, discovered, now)
+        usageTracker?.recordSuccess(
+          provider = ProviderType.GEMINI,
+          modelId = "v1beta/models",
+          operationType = "PROBE",
+          httpStatusCode = response.code(),
+          rateLimitSummary = rateLimitInfo,
+        )
 
         val updatedSettings =
           existingSettings.copy(
@@ -1139,7 +1180,7 @@ class OneTapApiActivationService @Inject constructor(
               displayName = "Google Gemini API",
               status = ProviderConnectionHealth.CONNECTED,
               activeModelId = existingSettings.hydrogenBackingModelId,
-              quotaDetail = "${discovered.size} live models ready",
+              quotaDetail = rateLimitInfo ?: "${discovered.size} live models ready",
               isFreeTier = true,
               lastCheckedAtMs = now,
             )
@@ -1152,11 +1193,23 @@ class OneTapApiActivationService @Inject constructor(
           maskedKey = maskKey(cleanKey),
           discoveredModels = discovered,
           checkedAtMs = now,
+          httpStatusCode = response.code(),
+          rateLimitInfo = rateLimitInfo,
+          errorDetail = null,
+          lastSuccessfulTestAtMs = now,
         ) to updatedSettings
       } else {
         val errBody = response.errorBody()?.string()
         response.errorBody()?.close()
         val mapped = RetryPolicy.mapHttpError(response.code(), errBody, response.headers()["Retry-After"])
+        usageTracker?.recordError(
+          provider = ProviderType.GEMINI,
+          modelId = "v1beta/models",
+          operationType = "PROBE",
+          httpStatusCode = response.code(),
+          errorMessage = mapped.message,
+          rateLimitSummary = rateLimitInfo,
+        )
         val health =
           when (response.code()) {
             401, 403 -> ProviderConnectionHealth.AUTHENTICATION_FAILED
@@ -1180,16 +1233,28 @@ class OneTapApiActivationService @Inject constructor(
           message = mapped.message,
           maskedKey = maskKey(cleanKey),
           checkedAtMs = now,
+          httpStatusCode = response.code(),
+          rateLimitInfo = rateLimitInfo,
+          errorDetail = mapped.message,
         ) to null
       }
     } catch (t: Throwable) {
       val mapped = RetryPolicy.mapThrowable(t)
+      usageTracker?.recordError(
+        provider = ProviderType.GEMINI,
+        modelId = "v1beta/models",
+        operationType = "PROBE",
+        httpStatusCode = mapped.httpStatusCode,
+        errorMessage = mapped.message,
+      )
       ProviderTestReport(
         provider = ProviderType.GEMINI,
         health = ProviderConnectionHealth.DISCONNECTED,
         message = mapped.message,
         maskedKey = maskKey(cleanKey),
         checkedAtMs = now,
+        httpStatusCode = mapped.httpStatusCode,
+        errorDetail = mapped.message,
       ) to null
     }
   }
@@ -1211,6 +1276,9 @@ class OneTapApiActivationService @Inject constructor(
     }
     return try {
       val response = groqApiService.listModels(authorization = "Bearer $cleanKey")
+      val rateLimitInfo =
+        usageTracker?.recordRateLimitHeaders(ProviderType.GROQ, response.headers(), response.code())
+          ?: extractRateLimitSummary(response.headers())
       if (response.isSuccessful) {
         val rawModels = response.body()?.data.orEmpty()
         val discovered =
@@ -1234,9 +1302,25 @@ class OneTapApiActivationService @Inject constructor(
                 supportsReasoning = isReasoning,
                 supportsNativeBrowserSearch = isBrowserSearch,
                 ownedBy = dto.ownedBy.ifBlank { "Groq" },
+                supportsTtsAudio = isTts,
+                pricingTier = PricingTier.FREE,
+                compatibleEndpoints =
+                  when {
+                    isWhisper -> listOf("v1/audio/transcriptions")
+                    else -> listOf("v1/chat/completions")
+                  },
               )
             }
             .distinctBy { it.id }
+
+        modelManager?.updateDiscoveredModels(ProviderType.GROQ, discovered, now)
+        usageTracker?.recordSuccess(
+          provider = ProviderType.GROQ,
+          modelId = "v1/models",
+          operationType = "PROBE",
+          httpStatusCode = response.code(),
+          rateLimitSummary = rateLimitInfo,
+        )
 
         val updatedSettings =
           existingSettings.copy(
@@ -1250,7 +1334,7 @@ class OneTapApiActivationService @Inject constructor(
               displayName = "Groq Cloud",
               status = ProviderConnectionHealth.CONNECTED,
               activeModelId = existingSettings.groqReasoningModelId,
-              quotaDetail = "${discovered.size} live models ready",
+              quotaDetail = rateLimitInfo ?: "${discovered.size} live models ready",
               isFreeTier = true,
               lastCheckedAtMs = now,
             )
@@ -1263,11 +1347,23 @@ class OneTapApiActivationService @Inject constructor(
           maskedKey = maskKey(cleanKey),
           discoveredModels = discovered,
           checkedAtMs = now,
+          httpStatusCode = response.code(),
+          rateLimitInfo = rateLimitInfo,
+          errorDetail = null,
+          lastSuccessfulTestAtMs = now,
         ) to updatedSettings
       } else {
         val errBody = response.errorBody()?.string()
         response.errorBody()?.close()
         val mapped = RetryPolicy.mapHttpError(response.code(), errBody, response.headers()["Retry-After"])
+        usageTracker?.recordError(
+          provider = ProviderType.GROQ,
+          modelId = "v1/models",
+          operationType = "PROBE",
+          httpStatusCode = response.code(),
+          errorMessage = mapped.message,
+          rateLimitSummary = rateLimitInfo,
+        )
         val health =
           when (response.code()) {
             401, 403 -> ProviderConnectionHealth.AUTHENTICATION_FAILED
@@ -1291,18 +1387,45 @@ class OneTapApiActivationService @Inject constructor(
           message = mapped.message,
           maskedKey = maskKey(cleanKey),
           checkedAtMs = now,
+          httpStatusCode = response.code(),
+          rateLimitInfo = rateLimitInfo,
+          errorDetail = mapped.message,
         ) to null
       }
     } catch (t: Throwable) {
       val mapped = RetryPolicy.mapThrowable(t)
+      usageTracker?.recordError(
+        provider = ProviderType.GROQ,
+        modelId = "v1/models",
+        operationType = "PROBE",
+        httpStatusCode = mapped.httpStatusCode,
+        errorMessage = mapped.message,
+      )
       ProviderTestReport(
         provider = ProviderType.GROQ,
         health = ProviderConnectionHealth.DISCONNECTED,
         message = mapped.message,
         maskedKey = maskKey(cleanKey),
         checkedAtMs = now,
+        httpStatusCode = mapped.httpStatusCode,
+        errorDetail = mapped.message,
       ) to null
     }
+  }
+
+  private fun extractRateLimitSummary(headers: okhttp3.Headers): String? {
+    val reqRem = headers["x-ratelimit-remaining-requests"] ?: headers["X-RateLimit-Remaining"]
+    val reqLim = headers["x-ratelimit-limit-requests"] ?: headers["X-RateLimit-Limit"]
+    val tokRem = headers["x-ratelimit-remaining-tokens"]
+    val tokLim = headers["x-ratelimit-limit-tokens"]
+    val retryAfter = headers["Retry-After"]
+    val parts = buildList {
+      if (!reqRem.isNullOrBlank() && !reqLim.isNullOrBlank()) add("Req $reqRem/$reqLim")
+      else if (!reqRem.isNullOrBlank()) add("Req rem $reqRem")
+      if (!tokRem.isNullOrBlank() && !tokLim.isNullOrBlank()) add("Tok $tokRem/$tokLim")
+      if (!retryAfter.isNullOrBlank()) add("Retry-After ${retryAfter}s")
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
   }
 
   private fun maskKey(key: String): String {

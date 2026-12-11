@@ -36,10 +36,10 @@ enum class EdgeLightIntensity(
   val glowMultiplier: Float,
   val thicknessMultiplier: Float,
 ) {
-  SUBTLE("Subtle", 0.62f, 0.78f, 0.85f),
-  NORMAL("Normal", 0.88f, 1.0f, 1.0f),
-  BRIGHT("Bright", 1.0f, 1.24f, 1.15f),
-  MAXIMUM("Maximum", 1.16f, 1.48f, 1.32f),
+  SUBTLE("Subtle", 0.52f, 0.76f, 0.85f),
+  NORMAL("Normal", 0.76f, 0.96f, 1.0f),
+  BRIGHT("Bright", 0.88f, 1.15f, 1.12f),
+  MAXIMUM("Maximum", 1.04f, 1.36f, 1.26f),
 }
 
 @Serializable
@@ -47,7 +47,7 @@ data class EdgeLightConfig(
   val enabled: Boolean = true,
   val preset: EdgeLightPreset = EdgeLightPreset.GEMINI_FLOW,
   val intensity: EdgeLightIntensity = EdgeLightIntensity.BRIGHT,
-  val brightness: Float = 0.90f,
+  val brightness: Float = 0.72f,
   val animationSpeed: Float = 1.0f,
   val borderThicknessDp: Float = 6.0f,
   val cornerRadiusDp: Float = 36f,

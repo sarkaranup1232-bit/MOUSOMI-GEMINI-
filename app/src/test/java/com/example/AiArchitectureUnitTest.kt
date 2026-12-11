@@ -48,7 +48,7 @@ class AiArchitectureUnitTest {
   }
 
   @Test
-  fun `router prevents text-only Groq model from handling image analysis`() {
+  fun `router prevents text-only Groq model from handling image analysis without silent switching`() {
     val settings =
       AppSettings(
         connectionMode = ConnectionMode.DIRECT_DEV_KEYS,
@@ -56,7 +56,7 @@ class AiArchitectureUnitTest {
         groqApiKey = "gsk_TestKey1234567890",
       )
 
-    val result =
+    val explicitResult =
       router.route(
         prompt = "What is in this screenshot?",
         hasImages = true,
@@ -64,9 +64,19 @@ class AiArchitectureUnitTest {
         requestedModelId = VerifiedModelCatalog.groqLlama70b.id,
         settings = settings,
       )
+    assertTrue(explicitResult.isFailure)
+    assertTrue(explicitResult.exceptionOrNull()?.message.orEmpty().contains("vision", ignoreCase = true))
 
-    assertTrue(result.isSuccess)
-    val decision = result.getOrThrow()
+    val autoResult =
+      router.route(
+        prompt = "What is in this screenshot?",
+        hasImages = true,
+        imageCount = 1,
+        requestedModelId = VerifiedModelCatalog.MOUSOMI_AUTO_SLOT_ID,
+        settings = settings,
+      )
+    assertTrue(autoResult.isSuccess)
+    val decision = autoResult.getOrThrow()
     assertEquals(ProviderType.GEMINI, decision.selectedModel.provider)
     assertTrue(decision.selectedModel.capabilities.supportsVision)
   }

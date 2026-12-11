@@ -8,6 +8,7 @@ import com.example.core.apps.RichLinkResolver
 import com.example.core.network.AiProviderException
 import com.example.core.security.ClientRateLimiter
 import com.example.core.security.SecurityValidator
+import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.agent.AgentExecutionResult
 import com.example.domain.agent.AutonomousAgentOrchestrator
 import com.example.domain.context.UnifiedContextEngine
@@ -53,6 +54,7 @@ class DefaultAiOrchestrator @Inject constructor(
   private val agentOrchestrator: AutonomousAgentOrchestrator? = null,
   private val richLinkResolver: RichLinkResolver? = null,
   private val taskExecutionEngine: TaskExecutionEngine? = null,
+  private val usageTracker: UsageAndCostTracker? = null,
 ) : AiOrchestrator {
 
   // Backward-compatible constructor for isolated Phase 2 unit tests
@@ -76,6 +78,7 @@ class DefaultAiOrchestrator @Inject constructor(
     agentOrchestrator = null,
     richLinkResolver = null,
     taskExecutionEngine = null,
+    usageTracker = null,
   )
 
   override fun processMessage(request: OrchestrationRequest): Flow<OrchestrationEvent> = flow {
@@ -105,10 +108,16 @@ class DefaultAiOrchestrator @Inject constructor(
         request.requestedModelId == com.example.domain.model.VerifiedModelCatalog.POLLINATIONS_FLUX_ID ||
         request.requestedModelId == "GEMINI_IMAGE_STUDIO"
 
+    val isExplicitSketchWithPhoto =
+      request.currentTurnImages.isNotEmpty() &&
+        listOf("sketch", "pencil", "charcoal", "স্কেচ", "পেন্সিল", "स्केच", "पेंसिल").any {
+          cleanPrompt.contains(it, ignoreCase = true)
+        }
+
     val effectiveTaskMode = request.isTaskMode || request.operatingMode == OperatingMode.TASK_MODE
     val intent =
       when {
-        request.activeEditTarget != null -> IntelligenceIntent.IMAGE_EDITING
+        request.activeEditTarget != null || isExplicitSketchWithPhoto -> IntelligenceIntent.IMAGE_EDITING
         (request.imageGenerationRequested || isImageStudioSelected) && request.currentTurnImages.isEmpty() ->
           IntelligenceIntent.IMAGE_GENERATION
         request.operatingMode == OperatingMode.DEEP_RESEARCH || request.deepResearchRequested ->
@@ -476,9 +485,10 @@ class DefaultAiOrchestrator @Inject constructor(
           if (primaryErr is CancellationException && primaryErr !is TimeoutCancellationException) {
             throw primaryErr
           }
-          // Same-provider fallback ONLY (never silently switch between Gemini and Groq)
+          // Never silently switch models unless the user explicitly enabled opt-in fallback
           val sameProviderFallbackModel =
             when {
+              !settings.allowAutomaticModelFallback -> null
               accumulated.isNotEmpty() || !isTransientOrRateLimitFailure(primaryErr) -> null
               targetProviderKey == ProviderType.GEMINI &&
                 activeModelUsed.id != VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID ->
@@ -496,7 +506,7 @@ class DefaultAiOrchestrator @Inject constructor(
                 decision.copy(
                   selectedModel = sameProviderFallbackModel,
                   useProxy = false,
-                  reason = "Same-provider fallback (${sameProviderFallbackModel.displayName}) active after transient error.",
+                  reason = "User-authorized fallback (${sameProviderFallbackModel.displayName}) active after transient error.",
                 )
               )
             )
@@ -568,6 +578,14 @@ class DefaultAiOrchestrator @Inject constructor(
         if (combinedBlocks.isNotEmpty()) {
           emit(OrchestrationEvent.BlocksUpdated(combinedBlocks))
         }
+        usageTracker?.recordSuccess(
+          provider = activeModelUsed.provider,
+          modelId = activeModelUsed.id,
+          operationType = "CHAT",
+          promptTokens = latestUsage?.promptTokens ?: 0,
+          completionTokens = latestUsage?.completionTokens ?: 0,
+          totalTokens = latestUsage?.totalTokens ?: 0,
+        )
         emit(
           OrchestrationEvent.StateChanged(
             AiResponseState.Completed(
@@ -583,6 +601,13 @@ class DefaultAiOrchestrator @Inject constructor(
         emit(OrchestrationEvent.StateChanged(AiResponseState.Cancelled))
         throw e
       }
+      usageTracker?.recordError(
+        provider = activeModelUsed.provider,
+        modelId = activeModelUsed.id,
+        operationType = "CHAT",
+        httpStatusCode = 504,
+        errorMessage = "Response timed out after 90 seconds.",
+      )
       emit(
         OrchestrationEvent.StateChanged(
           AiResponseState.Error(
@@ -592,6 +617,13 @@ class DefaultAiOrchestrator @Inject constructor(
         )
       )
     } catch (e: TimeoutCancellationException) {
+      usageTracker?.recordError(
+        provider = activeModelUsed.provider,
+        modelId = activeModelUsed.id,
+        operationType = "CHAT",
+        httpStatusCode = 504,
+        errorMessage = "Response timed out after 90 seconds.",
+      )
       emit(
         OrchestrationEvent.StateChanged(
           AiResponseState.Error(
@@ -601,12 +633,26 @@ class DefaultAiOrchestrator @Inject constructor(
         )
       )
     } catch (e: AiProviderException) {
+      usageTracker?.recordError(
+        provider = activeModelUsed.provider,
+        modelId = activeModelUsed.id,
+        operationType = "CHAT",
+        httpStatusCode = e.httpStatusCode,
+        errorMessage = e.message,
+      )
       emit(
         OrchestrationEvent.StateChanged(
           AiResponseState.Error(e.message, recoverable = true)
         )
       )
     } catch (e: Exception) {
+      usageTracker?.recordError(
+        provider = activeModelUsed.provider,
+        modelId = activeModelUsed.id,
+        operationType = "CHAT",
+        httpStatusCode = null,
+        errorMessage = e.localizedMessage ?: "Unexpected error while communicating with AI provider.",
+      )
       emit(
         OrchestrationEvent.StateChanged(
           AiResponseState.Error(

@@ -63,10 +63,15 @@ class LocalPhotoEditorEngine @Inject constructor(
   suspend fun decodeSafeBitmap(uriOrPath: String, maxDimensionPx: Int = 1440): Bitmap? =
     withContext(Dispatchers.IO) {
       runCatching {
+        val resolvedFilePath =
+          when {
+            uriOrPath.startsWith("file://") -> Uri.parse(uriOrPath).path
+            !uriOrPath.startsWith("content://") -> uriOrPath
+            else -> null
+          }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        val isFile = !uriOrPath.startsWith("content://") && !uriOrPath.startsWith("file://")
-        if (isFile) {
-          BitmapFactory.decodeFile(uriOrPath, bounds)
+        if (resolvedFilePath != null) {
+          BitmapFactory.decodeFile(resolvedFilePath, bounds)
         } else {
           val uri = Uri.parse(uriOrPath)
           context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -77,8 +82,8 @@ class LocalPhotoEditorEngine @Inject constructor(
           inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val decoded =
-          if (isFile) {
-            BitmapFactory.decodeFile(uriOrPath, opts)
+          if (resolvedFilePath != null) {
+            BitmapFactory.decodeFile(resolvedFilePath, opts)
           } else {
             val uri = Uri.parse(uriOrPath)
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -550,5 +555,136 @@ class LocalPhotoEditorEngine @Inject constructor(
       sample *= 2
     }
     return sample
+  }
+
+  /**
+   * On-device Pencil / Charcoal Sketch converter using luminance extraction,
+   * O(W*H) separable box-blur inversion, and Color-Dodge blending.
+   */
+  suspend fun convertToSketch(
+    sourceUriOrPath: String,
+    detailStrength: Float = 0.65f,
+    charcoalMode: Boolean = false,
+    maxDimensionPx: Int = 1440,
+  ): Result<File> =
+    withContext(Dispatchers.Default) {
+      runCatching {
+        val base = decodeSafeBitmap(sourceUriOrPath, maxDimensionPx)
+          ?: error("Unable to load source photo for sketch conversion.")
+        val w = base.width
+        val h = base.height
+        val total = w * h
+        val pixels = IntArray(total)
+        base.getPixels(pixels, 0, w, 0, 0, w, h)
+        base.recycle()
+
+        val luma = IntArray(total)
+        val inverted = IntArray(total)
+        for (i in 0 until total) {
+          val p = pixels[i]
+          val r = (p ushr 16) and 0xFF
+          val g = (p ushr 8) and 0xFF
+          val b = p and 0xFF
+          val y = ((77 * r + 150 * g + 29 * b) shr 8).coerceIn(0, 255)
+          luma[i] = y
+          inverted[i] = 255 - y
+        }
+
+        val radius = (5 + (detailStrength.coerceIn(0f, 1f) * 14f).roundToInt()).coerceIn(4, 22)
+        val blurredPass1 = separableBoxBlurLuma(inverted, w, h, radius)
+        val blurredInv = separableBoxBlurLuma(blurredPass1, w, h, radius)
+
+        val outPixels = IntArray(total)
+        for (i in 0 until total) {
+          val y = luma[i]
+          val blur = blurredInv[i]
+          val dodged = if (blur >= 254) 255 else min(255, (y shl 8) / (255 - blur))
+          val pencilTone =
+            if (dodged < 238) ((dodged * 0.88f) - 8f).roundToInt().coerceIn(0, 255)
+            else dodged
+
+          outPixels[i] =
+            if (charcoalMode) {
+              val stroke = 255 - pencilTone
+              val tone = (16 + stroke * 0.92f).roundToInt().coerceIn(16, 246)
+              val cr = (tone * 0.97f).roundToInt().coerceIn(14, 246)
+              val cg = (tone * 0.98f).roundToInt().coerceIn(14, 246)
+              val cb = tone.coerceIn(16, 248)
+              (0xFF shl 24) or (cr shl 16) or (cg shl 8) or cb
+            } else {
+              val pr = pencilTone.coerceIn(18, 253)
+              val pg = (pencilTone * 0.99f).roundToInt().coerceIn(18, 251)
+              val pb = (pencilTone * 0.96f).roundToInt().coerceIn(16, 244)
+              (0xFF shl 24) or (pr shl 16) or (pg shl 8) or pb
+            }
+        }
+
+        val sketchBmp = Bitmap.createBitmap(outPixels, w, h, Bitmap.Config.ARGB_8888)
+        val outFile = File(tempDir, "sketch_${UUID.randomUUID()}.png")
+        withContext(Dispatchers.IO) {
+          outFile.outputStream().use { sketchBmp.compress(Bitmap.CompressFormat.PNG, 96, it) }
+        }
+        sketchBmp.recycle()
+        outFile
+      }
+    }
+
+  private fun separableBoxBlurLuma(
+    src: IntArray,
+    width: Int,
+    height: Int,
+    radius: Int,
+  ): IntArray {
+    if (width <= 1 || height <= 1 || radius <= 0) return src.copyOf()
+    val horiz = IntArray(width * height)
+    val out = IntArray(width * height)
+
+    for (y in 0 until height) {
+      val rowOffset = y * width
+      var sum = 0
+      var count = 0
+      val initMaxX = min(width - 1, radius)
+      for (x in 0..initMaxX) {
+        sum += src[rowOffset + x]
+        count++
+      }
+      for (x in 0 until width) {
+        horiz[rowOffset + x] = (sum / count).coerceIn(0, 255)
+        val addX = x + radius + 1
+        if (addX < width) {
+          sum += src[rowOffset + addX]
+          count++
+        }
+        val remX = x - radius
+        if (remX >= 0) {
+          sum -= src[rowOffset + remX]
+          count--
+        }
+      }
+    }
+
+    for (x in 0 until width) {
+      var sum = 0
+      var count = 0
+      val initMaxY = min(height - 1, radius)
+      for (y in 0..initMaxY) {
+        sum += horiz[y * width + x]
+        count++
+      }
+      for (y in 0 until height) {
+        out[y * width + x] = (sum / count).coerceIn(0, 255)
+        val addY = y + radius + 1
+        if (addY < height) {
+          sum += horiz[addY * width + x]
+          count++
+        }
+        val remY = y - radius
+        if (remY >= 0) {
+          sum -= horiz[remY * width + x]
+          count--
+        }
+      }
+    }
+    return out
   }
 }

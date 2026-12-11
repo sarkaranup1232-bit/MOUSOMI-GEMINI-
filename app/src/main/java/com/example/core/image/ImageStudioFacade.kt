@@ -62,6 +62,7 @@ class ImageStudioFacade @Inject constructor(
     state: ImageStudioUiState,
     settings: AppSettings,
     overrideSeed: Long? = null,
+    paidImageConfirmedByUser: Boolean = false,
     onStage: suspend (ImageGenerationStatus) -> Unit = {},
   ): Result<GeneratedImageResult> {
     val ratio = resolveAspectRatio(state.aspectRatioLabel)
@@ -78,6 +79,8 @@ class ImageStudioFacade @Inject constructor(
         aspectHeight = ratio.heightPx,
         seed = parsedSeed,
         enhancePrompt = state.enhancePromptEnabled,
+        qualityPreset = state.qualityPreset,
+        paidImageConfirmedByUser = paidImageConfirmedByUser,
       )
     ).collect { event ->
       when (event) {
@@ -102,6 +105,20 @@ class ImageStudioFacade @Inject constructor(
     )
   }
 
+  suspend fun runPhotoToSketch(
+    state: ImageStudioUiState,
+    detailStrength: Float = 0.65f,
+    charcoalMode: Boolean = false,
+  ): Result<File> {
+    val src = state.sourceUriOrPath
+      ?: return Result.failure(IllegalStateException("Select a photo first to convert it into a sketch."))
+    return localEditor.convertToSketch(
+      sourceUriOrPath = src,
+      detailStrength = detailStrength,
+      charcoalMode = charcoalMode,
+    )
+  }
+
   suspend fun runSubjectIsolation(state: ImageStudioUiState): Result<LocalCutoutResult> {
     val src = state.sourceUriOrPath
       ?: return Result.failure(IllegalStateException("Select a portrait or subject photo first."))
@@ -120,6 +137,7 @@ class ImageStudioFacade @Inject constructor(
   suspend fun runObjectMaskInpaint(
     state: ImageStudioUiState,
     settings: AppSettings,
+    paidImageConfirmedByUser: Boolean = false,
     onStage: suspend (ImageGenerationStatus) -> Unit = {},
   ): Result<GeneratedImageResult> {
     val srcUri = state.sourceUriOrPath
@@ -145,6 +163,8 @@ class ImageStudioFacade @Inject constructor(
         editInstruction = state.promptInput.trim(),
         requiresMaskInpainting = true,
         featureType = ImageEditFeatureType.OBJECT_REMOVE_REPLACE,
+        qualityPreset = state.qualityPreset,
+        paidImageConfirmedByUser = paidImageConfirmedByUser,
       )
     ).collect { event ->
       when (event) {
@@ -160,6 +180,7 @@ class ImageStudioFacade @Inject constructor(
   suspend fun runCreativeEditOrPlan(
     state: ImageStudioUiState,
     settings: AppSettings,
+    paidImageConfirmedByUser: Boolean = false,
     onStage: suspend (ImageGenerationStatus) -> Unit = {},
   ): Pair<EditPlan, Result<GeneratedImageResult>> {
     val srcPayload = state.sourceUriOrPath?.let { decodeSourcePayload(it) }
@@ -221,7 +242,7 @@ class ImageStudioFacade @Inject constructor(
         plan to out
       }
       EditExecutionTarget.CLOUD_AI_GENERATE -> {
-        plan to generateTextToImage(state, settings, onStage = onStage)
+        plan to generateTextToImage(state, settings, paidImageConfirmedByUser = paidImageConfirmedByUser, onStage = onStage)
       }
       EditExecutionTarget.CLOUD_AI_INPAINT_MASK -> {
         if (state.maskPaths.isEmpty()) {
@@ -229,7 +250,7 @@ class ImageStudioFacade @Inject constructor(
             IllegalStateException("Paint a mask over the object on the Object Remove tab first.")
           )
         } else {
-          plan to runObjectMaskInpaint(state, settings, onStage)
+          plan to runObjectMaskInpaint(state, settings, paidImageConfirmedByUser = paidImageConfirmedByUser, onStage = onStage)
         }
       }
       EditExecutionTarget.CLOUD_AI_EDIT -> {
@@ -242,6 +263,8 @@ class ImageStudioFacade @Inject constructor(
             sourceImage = srcPayload,
             editInstruction = state.promptInput,
             featureType = ImageEditFeatureType.CREATIVE_AI_EDIT,
+            qualityPreset = state.qualityPreset,
+            paidImageConfirmedByUser = paidImageConfirmedByUser,
           )
         ).collect { event ->
           when (event) {

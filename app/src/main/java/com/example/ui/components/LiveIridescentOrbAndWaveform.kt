@@ -202,6 +202,8 @@ fun ChatBarVoiceWaveformStrip(
   onStop: () -> Unit,
   onRetry: () -> Unit,
   modifier: Modifier = Modifier,
+  isContinuousMode: Boolean = false,
+  phrasesCount: Int = 0,
 ) {
   val clampedRms = if (isListening && !isPaused && errorMessage.isNullOrBlank()) rmsNormalized.coerceIn(0f, 1f) else 0f
   val smoothRms by
@@ -295,7 +297,16 @@ fun ChatBarVoiceWaveformStrip(
           text =
             when {
               !errorMessage.isNullOrBlank() -> "Mic inactive"
-              isListening && !isPaused -> "Listening…"
+              isListening && !isPaused ->
+                when {
+                  isContinuousMode && phrasesCount == 1 -> "Continuous mic • 1 phrase"
+                  isContinuousMode && phrasesCount > 1 -> "Continuous mic • $phrasesCount phrases"
+                  isContinuousMode -> "Continuous mic • Speak freely"
+                  else -> "Listening…"
+                }
+              isPaused ->
+                if (isContinuousMode) "Paused — Resume or edit"
+                else "Paused — edit or speak more"
               else -> "Paused — edit or speak more"
             },
           color =
@@ -331,7 +342,12 @@ fun ChatBarVoiceWaveformStrip(
           modifier = Modifier.minimumInteractiveComponentSize().testTag("voice_bar_start_button"),
         ) {
           androidx.compose.material3.Text(
-            text = if (!errorMessage.isNullOrBlank()) "Retry" else "Start",
+            text =
+              when {
+                !errorMessage.isNullOrBlank() -> "Retry"
+                isPaused -> "Resume"
+                else -> "Start"
+              },
             color =
               when {
                 !errorMessage.isNullOrBlank() -> Color(0xFFFBBF24)

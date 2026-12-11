@@ -86,8 +86,8 @@ fun DeepSpaceNeonBackground(
       label = "star_twinkle",
     )
 
-  val tDrift = if (reducedMotion) 0.45f else driftPhase
-  val tTwinkle = if (reducedMotion) 0.8f else twinklePhase
+  val tDrift = 0.45f
+  val tTwinkle = 0.8f
   val revealAlpha = reveal.value.coerceIn(0f, 1f)
 
   val stars = remember {

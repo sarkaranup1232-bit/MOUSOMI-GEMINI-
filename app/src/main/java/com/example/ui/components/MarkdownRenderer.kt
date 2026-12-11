@@ -192,29 +192,12 @@ private fun InlineCitationBadge(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-          Modifier
-            .size(15.dp)
-            .clip(CircleShape)
-            .background(GoogleBlue.copy(alpha = 0.2f)),
-      ) {
-        Text(
-          text = initialChar,
-          color = if (colors.isDark) Color.White else GoogleBlue,
-          fontSize = 8.5.sp,
-          fontWeight = FontWeight.Bold,
-        )
-        if (!faviconUrl.isNullOrBlank()) {
-          AsyncImage(
-            model = faviconUrl,
-            contentDescription = "$siteLabel icon",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(15.dp).clip(CircleShape),
-          )
-        }
-      }
+      SourceLogoSticker(
+        domainOrUrl = primary.sourceDomain.ifBlank { primary.url },
+        faviconUrl = faviconUrl,
+        publisher = siteLabel,
+        size = 16.dp,
+      )
       Text(
         text = "$siteLabel$suffix",
         color = if (colors.isDark) Color(0xFFE3E5E8) else Color(0xFF174EA6),

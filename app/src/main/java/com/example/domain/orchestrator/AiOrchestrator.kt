@@ -4,6 +4,7 @@ import com.example.core.device.PendingPhoneAction
 import com.example.domain.model.ActiveEditImageTarget
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.DomainMessage
+import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.OperatingMode
 import com.example.domain.model.PendingMediaItem
 import com.example.domain.model.ProcessedImagePayload
@@ -25,6 +26,8 @@ data class OrchestrationRequest(
   val imageGenerationRequested: Boolean = false,
   val activeEditTarget: ActiveEditImageTarget? = null,
   val regionOverlayImage: ProcessedImagePayload? = null,
+  val imageQualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
+  val paidImageConfirmedByUser: Boolean = false,
 )
 
 sealed interface OrchestrationEvent {

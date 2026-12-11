@@ -63,7 +63,7 @@
     "providers": ["google.com"]
   },
   "firestore": {
-    "databaseId": "ai-studio-android-mousomig-9e8faa19-cfb5-48f3-874b-8b0bfbfa36b9",
+    "databaseId": "ai-studio-android-mousomig-68ae3c71-4d1d-4ff3-9d0f-5e99790023c5",
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profile and non-sensitive settings"

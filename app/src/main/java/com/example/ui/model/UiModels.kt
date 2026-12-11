@@ -15,6 +15,7 @@ import com.example.core.voice.LiveSessionPhase
 import com.example.core.voice.OrbReactiveFrame
 import com.example.core.voice.VoiceOptionInfo
 import com.example.core.voice.VoiceState
+import com.example.data.repository.UsageDashboardSummary
 import com.example.domain.memory.DiscoveryQuestionPrompt
 import com.example.domain.memory.PendingMemoryConfirmation
 import com.example.domain.model.TodoNoteRecord
@@ -36,11 +37,13 @@ import com.example.domain.model.GeneratedImageResult
 import com.example.domain.model.ImageAdjustmentParams
 import com.example.domain.model.ImageEditFeatureType
 import com.example.domain.model.ImageGenerationStatus
+import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.ImageVersionRecord
 import com.example.domain.model.InstalledAppInfo
 import com.example.domain.model.LiveDiscoveredModel
 import com.example.domain.model.ManagedTaskItem
 import com.example.domain.model.MemoryRecord
+import com.example.domain.model.ModelManagerState
 import com.example.domain.model.ModelSubstitutionPrompt
 import com.example.domain.model.NeonComposerState
 import com.example.domain.model.NormPoint
@@ -68,6 +71,20 @@ import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.model.VoiceAudioMetrics
 import com.example.domain.model.VoicePreferences
 import com.example.ui.theme.AppThemeMode
+
+data class PendingPaidImageConfirmation(
+  val prompt: String,
+  val modelId: String,
+  val qualityPreset: ImageQualityPreset,
+  val estimatedCostLabel: String,
+  val fromImageStudio: Boolean,
+  val remix: Boolean = false,
+  val editTarget: ActiveEditImageTarget? = null,
+  val sourceUriOrPath: String? = null,
+  val pendingFeature: ImageEditFeatureType = ImageEditFeatureType.TEXT_TO_IMAGE,
+  val attachments: List<AttachmentPreview> = emptyList(),
+  val conversationId: String = "conv_default",
+)
 
 enum class InputMode {
   CHAT,
@@ -154,6 +171,12 @@ enum class TopBarModelVariant(
     modelOption = AiModelOption.GEMINI_4_HYDROGEN,
     backingModelId = VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
   ),
+  FLASH_LITE_31(
+    title = "Gemini 3.1 Flash-Lite",
+    subtitle = "Ultra-fast Gemini 3.1 response",
+    modelOption = AiModelOption.GEMINI_4_HYDROGEN,
+    backingModelId = VerifiedModelCatalog.FAST_FLASH_LITE_31_ID,
+  ),
   FLASH_LITE(
     title = "Gemini 3.5 Flash-Lite",
     subtitle = "Ultra-fast low latency",
@@ -187,6 +210,7 @@ enum class TopBarModelVariant(
           when (hydrogenBackingModelId.trim()) {
             VerifiedModelCatalog.ARGON_PRO_MODEL_ID -> ARGON_PRO
             VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID -> FLASH_38
+            VerifiedModelCatalog.FAST_FLASH_LITE_31_ID -> FLASH_LITE_31
             else -> HYDROGEN
           }
         else -> AUTO
@@ -270,6 +294,7 @@ data class ImageStudioUiState(
   val promptInput: String = "",
   val aspectRatioLabel: String = "1:1 Square",
   val seedText: String = "",
+  val qualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
   val enhancePromptEnabled: Boolean = true,
   val isEnhancingPrompt: Boolean = false,
   val sourceUriOrPath: String? = null,
@@ -329,7 +354,7 @@ data class MousomiUiState(
   val editingMessageId: String? = null,
   val inputMode: InputMode = InputMode.CHAT,
   val operatingMode: OperatingMode = OperatingMode.NORMAL_CHAT,
-  val selectedModel: AiModelOption = AiModelOption.MOUSOMI_AUTO,
+  val selectedModel: AiModelOption = AiModelOption.GEMINI_4_HYDROGEN,
   val resolvedAutoModelName: String? = null,
   val pendingAttachments: List<AttachmentPreview> = emptyList(),
   val responseState: AiResponseState = AiResponseState.Idle,
@@ -365,6 +390,8 @@ data class MousomiUiState(
   val isVoiceDialogOpen: Boolean = false,
   val isInlineDictationSessionActive: Boolean = false,
   val isInlineDictationPaused: Boolean = false,
+  val isContinuousDictationMode: Boolean = true,
+  val continuousDictationTurns: Int = 0,
   val inlineDictationError: String? = null,
   val isDrawingOverlayOpen: Boolean = false,
   val isQuickNoteDialogOpen: Boolean = false,
@@ -407,6 +434,8 @@ data class MousomiUiState(
   val pendingNavigateToLens: Boolean = false,
   val pendingNavigateToImageStudio: Boolean = false,
   val authSession: com.example.domain.auth.AuthUserSession = com.example.domain.auth.AuthUserSession(),
+  val isGoogleSignInInProgress: Boolean = false,
+  val googleSignInError: String? = null,
   val screenSelectionState: ScreenSelectionUiState = ScreenSelectionUiState(),
   val attachedVisualsByUri: Map<String, AttachedVisualItem> = emptyMap(),
   val activeImageEditState: ImageEditState? = null,
@@ -421,6 +450,8 @@ data class MousomiUiState(
   val assistantSessionPhase: AssistantSessionPhase = AssistantSessionPhase.INACTIVE,
   val edgeActivationSignal: EdgeActivationSignal = EdgeActivationSignal(),
   val liveAssistantTranscript: String = "",
+  val liveWelcomeBanner: String = "",
+  val isLiveWelcomeVisible: Boolean = false,
   val isUsingGeminiLiveSocket: Boolean = false,
   val isLiveTranslationMode: Boolean = false,
   val liveTranslationDirection: LiveTranslationDirection = LiveTranslationDirection.BENGALI_ENGLISH,
@@ -456,6 +487,14 @@ data class MousomiUiState(
   val isSoundFixWizardOpen: Boolean = false,
   val isAndroidBridgeExportOpen: Boolean = false,
   val soundFixState: com.example.core.device.SoundFixState = com.example.core.device.SoundFixState(),
+  val selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+  val imageQualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
+  val allowAutomaticModelFallback: Boolean = false,
+  val paidEndpointsAuthorized: Boolean = false,
+  val useLocalDevProxy: Boolean = false,
+  val modelManagerState: ModelManagerState = ModelManagerState(),
+  val usageDashboardSummary: UsageDashboardSummary = UsageDashboardSummary(),
+  val pendingPaidImageConfirmation: PendingPaidImageConfirmation? = null,
 ) {
   val pendingAttachment: AttachmentPreview?
     get() = pendingAttachments.firstOrNull()

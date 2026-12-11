@@ -1049,24 +1049,37 @@ fun FloatingChatPanelCard(
                 color = geminiPillColor,
                 border = BorderStroke(1.dp, geminiBorderColor),
               ) {
-                Column(
-                  modifier = Modifier.widthIn(min = 120.dp, max = 190.dp).padding(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                  modifier = Modifier.widthIn(min = 140.dp, max = 210.dp).padding(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                  Text(
-                    text = src.title.ifBlank { src.sourceDomain },
-                    color = geminiTextPrimary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                  SourceLogoSticker(
+                    domainOrUrl = src.sourceDomain.ifBlank { src.url },
+                    faviconUrl = src.faviconUrl,
+                    publisher = src.publisher,
+                    size = 20.dp,
+                    roundedCorner = true,
                   )
-                  Text(
-                    text = src.sourceDomain.ifBlank { src.publisher },
-                    color = geminiBlueAccent,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                  ) {
+                    Text(
+                      text = src.title.ifBlank { src.sourceDomain },
+                      color = geminiTextPrimary,
+                      fontSize = 11.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = src.sourceDomain.ifBlank { src.publisher },
+                      color = geminiBlueAccent,
+                      fontSize = 10.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
                 }
               }
             }
@@ -1460,9 +1473,9 @@ private fun attachmentImageModel(item: FloatingAttachmentItem): Any {
 }
 
 /**
- * Compact, draggable liquid-glass Floating Live Popup shown above other apps during Secondary Live Mode.
- * Keeps the underlying screen completely visible and interactive while supporting multi-turn voice,
- * real Screen Share toggle + visible status, Draw / Select Area, and screen recording actions.
+ * Clean, spacious liquid-glass Floating Live Popup shown above other apps during Live Mode.
+ * Deliberately uncluttered: keeps only Screen Share, Live Camera, and Mousomi Lens plus
+ * essential status/mic/close controls.
  */
 @Composable
 fun FloatingLivePopupCard(
@@ -1481,11 +1494,11 @@ fun FloatingLivePopupCard(
   statusBanner: String? = null,
   screenRecordingState: ScreenRecordingUiState = ScreenRecordingUiState(),
   onToggleMute: () -> Unit,
-  onTogglePause: () -> Unit,
+  onTogglePause: () -> Unit = {},
   onToggleScreenShare: () -> Unit,
-  onDrawArea: () -> Unit,
-  onSendFollowUp: (String) -> Unit,
-  onStopLive: () -> Unit,
+  onDrawArea: () -> Unit = {},
+  onSendFollowUp: (String) -> Unit = {},
+  onStopLive: () -> Unit = {},
   onClosePopup: () -> Unit,
   onExpandToFullPanel: () -> Unit = {},
   onConfirmScreenRecording: () -> Unit = {},
@@ -1494,35 +1507,34 @@ fun FloatingLivePopupCard(
   onDismissScreenRecordingStatus: () -> Unit = {},
   onKeyboardInputFocusChanged: (Boolean) -> Unit = {},
   onRunSoundFix: () -> Unit = {},
+  onOpenLiveCamera: () -> Unit = {},
+  onOpenMousomiLens: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  var showQuickInput by remember { mutableStateOf(false) }
-  var followUpDraft by remember { mutableStateOf("") }
-
-  LaunchedEffect(showQuickInput) {
-    onKeyboardInputFocusChanged(showQuickInput)
-  }
+  // Suppress unused legacy callbacks without changing external call-site compatibility
+  @Suppress("UNUSED_VARIABLE")
+  val unusedCompat = listOf(onTogglePause, onDrawArea, onSendFollowUp, onStopLive, onKeyboardInputFocusChanged, onRunSoundFix)
 
   LiquidGlassSurface(
     shape = RoundedCornerShape(26.dp),
     cornerRadiusDp = 26.dp,
-    baseTint = Color(0xFF0A1122).copy(alpha = 0.56f),
-    glowAlpha = if (isMicActive || isThinking) 0.68f else 0.48f,
-    glowStrokeDp = 3.2.dp,
-    glowBlurDp = 12.dp,
-    blurRadius = 22.dp,
-    borderWidth = 1.25.dp,
+    baseTint = Color(0xFF0A1122).copy(alpha = 0.64f),
+    glowAlpha = if (isMicActive || isThinking) 0.56f else 0.38f,
+    glowStrokeDp = 2.6.dp,
+    glowBlurDp = 10.dp,
+    blurRadius = 18.dp,
+    borderWidth = 1.15.dp,
     modifier =
       modifier
-        .widthIn(min = 276.dp, max = 336.dp)
+        .widthIn(min = 284.dp, max = 336.dp)
         .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
         .testTag("floating_live_popup_card"),
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      // Header Row: Live status dot + elapsed timer + Expand & Close
+      // Minimal Header Row: Live status dot + timer | Mic mute + Expand + Close
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1531,7 +1543,7 @@ fun FloatingLivePopupCard(
         Row(
           modifier = Modifier.weight(1f),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(7.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           val indicatorColor =
             when {
@@ -1548,9 +1560,9 @@ fun FloatingLivePopupCard(
                 .background(indicatorColor)
           )
           Text(
-            text = if (!hasMicPermission) "Mic Permission Needed" else liveStatusLabel,
+            text = if (!hasMicPermission) "Mic Needed" else liveStatusLabel,
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1559,7 +1571,7 @@ fun FloatingLivePopupCard(
             Text(
               text = LiveVoiceSessionManager.formatElapsedMmSs(elapsedSeconds),
               color = NeonCyan.copy(alpha = 0.9f),
-              fontSize = 11.sp,
+              fontSize = 11.5.sp,
               fontWeight = FontWeight.Medium,
             )
           }
@@ -1569,6 +1581,21 @@ fun FloatingLivePopupCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+          IconButton(
+            onClick = onToggleMute,
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .size(34.dp)
+                .testTag("floating_live_mute_button"),
+          ) {
+            Icon(
+              imageVector = if (isMuted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+              contentDescription = if (isMuted) "Unmute microphone" else "Mute microphone",
+              tint = if (isMuted) WarmAmber else Color.White.copy(alpha = 0.9f),
+              modifier = Modifier.size(17.dp),
+            )
+          }
           IconButton(
             onClick = onExpandToFullPanel,
             modifier =
@@ -1587,7 +1614,7 @@ fun FloatingLivePopupCard(
           Surface(
             onClick = onClosePopup,
             shape = CircleShape,
-            color = Color.White.copy(alpha = 0.1f),
+            color = Color.White.copy(alpha = 0.12f),
             modifier =
               Modifier
                 .minimumInteractiveComponentSize()
@@ -1606,14 +1633,14 @@ fun FloatingLivePopupCard(
         }
       }
 
-      // Compact audio-reactive RMS bar + concise turn preview (no large Listening Card)
+      // Breathable Audio Waveform + concise status strip
       Row(
         modifier =
           Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.06f))
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
@@ -1629,103 +1656,26 @@ fun FloatingLivePopupCard(
         )
         val previewLine =
           when {
-            !hasMicPermission -> "Grant microphone permission to talk continuously."
+            !hasMicPermission -> "Tap Mic in app to grant audio access."
             !statusBanner.isNullOrBlank() -> statusBanner
             latestUserTranscript.isNotBlank() -> "\"$latestUserTranscript\""
             latestAssistantTranscript.isNotBlank() -> latestAssistantTranscript
-            isScreenShareActive -> "Sharing screen • Ask about what is visible"
-            isPaused -> "Live voice paused • Tap Resume"
+            isScreenShareActive -> "Screen sharing live with Mousomi"
             isMuted -> "Microphone muted"
-            else -> "Listening naturally…"
+            else -> "Ready for Screen Share, Camera & Lens"
           }
         Text(
           text = previewLine,
-          color = Color.White.copy(alpha = 0.88f),
-          fontSize = 11.5.sp,
+          color = Color.White.copy(alpha = 0.90f),
+          fontSize = 12.sp,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
-          lineHeight = 15.sp,
+          lineHeight = 16.sp,
           modifier = Modifier.weight(1f),
         )
       }
 
-      // Honest Screen Share toggle + visible active status + dedicated Stop Screen Sharing button
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Surface(
-          onClick = onToggleScreenShare,
-          shape = RoundedCornerShape(16.dp),
-          color =
-            if (isScreenShareActive) NeonCyan.copy(alpha = 0.16f)
-            else Color.White.copy(alpha = 0.08f),
-          border =
-            BorderStroke(
-              width = 1.dp,
-              color =
-                if (isScreenShareActive) NeonCyan.copy(alpha = 0.78f)
-                else Color.White.copy(alpha = 0.18f),
-            ),
-          modifier =
-            Modifier
-              .weight(1f)
-              .heightIn(min = 38.dp)
-              .testTag("floating_live_screen_share_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(
-              imageVector =
-                if (isScreenShareActive) Icons.AutoMirrored.Outlined.StopScreenShare
-                else Icons.AutoMirrored.Outlined.ScreenShare,
-              contentDescription =
-                if (isScreenShareActive) "Stop Screen Sharing" else "Share Screen with Mousomi",
-              tint = if (isScreenShareActive) NeonCyan else Color.White.copy(alpha = 0.9f),
-              modifier = Modifier.size(16.dp),
-            )
-            Text(
-              text = if (isScreenShareActive) "Screen Sharing Active" else "Share Screen",
-              color = Color.White,
-              fontSize = 11.5.sp,
-              fontWeight = FontWeight.Medium,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f),
-            )
-          }
-        }
-        if (isScreenShareActive) {
-          Surface(
-            onClick = onToggleScreenShare,
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFFEF4444).copy(alpha = 0.18f),
-            border = BorderStroke(1.dp, Color(0xFFFCA5A5).copy(alpha = 0.65f)),
-            modifier =
-              Modifier
-                .heightIn(min = 38.dp)
-                .testTag("floating_live_stop_share_button"),
-          ) {
-            Box(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              Text(
-                text = "Stop",
-                color = Color(0xFFFCA5A5),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-              )
-            }
-          }
-        }
-      }
-
-      // Screen Recording confirmation / active timer / final status bar inside Floating Live Popup
+      // Active Screen Recording banner (only when actively recording/saving)
       if (screenRecordingState.phase != ScreenRecordingPhase.IDLE) {
         Surface(
           shape = RoundedCornerShape(14.dp),
@@ -1804,216 +1754,119 @@ fun FloatingLivePopupCard(
         }
       }
 
-      // Compact controls strip: Mic/Mute | Pause/Resume | Draw Area | Type Follow-up | Stop
+      // Clean, Uncluttered 3-Tool Row ONLY: Screen Share | Live Camera | Mousomi Lens
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("floating_live_core_tools_row"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Surface(
-          onClick = onToggleMute,
-          shape = CircleShape,
+          onClick = onToggleScreenShare,
+          shape = RoundedCornerShape(16.dp),
           color =
-            if (!isMuted && hasMicPermission && isMicActive) ElectricBlue
-            else if (isMuted) WarmAmber.copy(alpha = 0.22f)
-            else Color.White.copy(alpha = 0.1f),
-          border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.18f)),
+            if (isScreenShareActive) NeonCyan.copy(alpha = 0.18f)
+            else Color.White.copy(alpha = 0.08f),
+          border =
+            BorderStroke(
+              width = 1.dp,
+              color =
+                if (isScreenShareActive) NeonCyan.copy(alpha = 0.80f)
+                else Color.White.copy(alpha = 0.18f),
+            ),
           modifier =
             Modifier
-              .minimumInteractiveComponentSize()
-              .size(40.dp)
-              .testTag("floating_live_mute_button"),
+              .weight(1f)
+              .heightIn(min = 54.dp)
+              .testTag("floating_live_screen_share_button"),
         ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = if (isMuted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
-              contentDescription = if (isMuted) "Unmute microphone" else "Mute microphone",
-              tint = Color.White,
-              modifier = Modifier.size(19.dp),
-            )
-          }
-        }
-
-        Surface(
-          onClick = onTogglePause,
-          shape = CircleShape,
-          color = if (isPaused) NeonCyan else Color.White.copy(alpha = 0.1f),
-          border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.18f)),
-          modifier =
-            Modifier
-              .minimumInteractiveComponentSize()
-              .size(40.dp)
-              .testTag("floating_live_pause_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = if (isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-              contentDescription = if (isPaused) "Resume Live voice" else "Pause Live voice",
-              tint = if (isPaused) Color.Black else Color.White,
-              modifier = Modifier.size(19.dp),
-            )
-          }
-        }
-
-        Surface(
-          onClick = onDrawArea,
-          shape = CircleShape,
-          color = Color.White.copy(alpha = 0.1f),
-          border = BorderStroke(0.9.dp, NeonCyan.copy(alpha = 0.55f)),
-          modifier =
-            Modifier
-              .minimumInteractiveComponentSize()
-              .size(40.dp)
-              .testTag("floating_live_draw_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Outlined.Draw,
-              contentDescription = "Draw or select screen area",
-              tint = NeonCyan,
-              modifier = Modifier.size(18.dp),
-            )
-          }
-        }
-
-        Surface(
-          onClick = onRunSoundFix,
-          shape = CircleShape,
-          color = Color.White.copy(alpha = 0.1f),
-          border = BorderStroke(0.9.dp, Color(0xFF00D9FF).copy(alpha = 0.55f)),
-          modifier =
-            Modifier
-              .minimumInteractiveComponentSize()
-              .size(38.dp)
-              .testTag("floating_live_sound_fix_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Outlined.GraphicEq,
-              contentDescription = "Sound Fix",
-              tint = Color(0xFF00D9FF),
-              modifier = Modifier.size(18.dp),
-            )
-          }
-        }
-
-        Surface(
-          onClick = { showQuickInput = !showQuickInput },
-          shape = CircleShape,
-          color = if (showQuickInput) NeonViolet.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.1f),
-          border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.18f)),
-          modifier =
-            Modifier
-              .minimumInteractiveComponentSize()
-              .size(38.dp)
-              .testTag("floating_live_keyboard_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Outlined.Keyboard,
-              contentDescription = "Type question for Live Mousomi",
-              tint = Color.White,
-              modifier = Modifier.size(18.dp),
-            )
-          }
-        }
-
-        Surface(
-          onClick = onStopLive,
-          shape = RoundedCornerShape(18.dp),
-          color = Color(0xFFDC2626),
-          modifier =
-            Modifier
-              .minimumInteractiveComponentSize()
-              .height(38.dp)
-              .testTag("floating_live_stop_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Icon(
-              imageVector = Icons.Rounded.Stop,
-              contentDescription = "Stop Live Mode",
-              tint = Color.White,
-              modifier = Modifier.size(15.dp),
+              imageVector =
+                if (isScreenShareActive) Icons.AutoMirrored.Outlined.StopScreenShare
+                else Icons.AutoMirrored.Outlined.ScreenShare,
+              contentDescription =
+                if (isScreenShareActive) "Stop Screen Share" else "Share Screen",
+              tint = if (isScreenShareActive) NeonCyan else Color.White,
+              modifier = Modifier.size(18.dp),
             )
             Text(
-              text = "Stop",
+              text = if (isScreenShareActive) "Stop Share" else "Screen Share",
               color = Color.White,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.SemiBold,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
-      }
 
-      AnimatedVisibility(
-        visible = showQuickInput,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+          onClick = onOpenLiveCamera,
+          shape = RoundedCornerShape(16.dp),
+          color = Color.White.copy(alpha = 0.08f),
+          border = BorderStroke(1.dp, Color(0xFF4285F4).copy(alpha = 0.45f)),
+          modifier =
+            Modifier
+              .weight(1f)
+              .heightIn(min = 54.dp)
+              .testTag("floating_live_camera_button"),
         ) {
-          OutlinedTextField(
-            value = followUpDraft,
-            onValueChange = { followUpDraft = it },
-            placeholder = {
-              Text(
-                text = "Ask about this screen…",
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 12.sp,
-              )
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions =
-              KeyboardActions(
-                onSend = {
-                  val clean = followUpDraft.trim()
-                  if (clean.isNotEmpty()) {
-                    followUpDraft = ""
-                    showQuickInput = false
-                    onSendFollowUp(clean)
-                  }
-                }
-              ),
-            colors =
-              OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                cursorColor = NeonCyan,
-                focusedBorderColor = NeonCyan.copy(alpha = 0.7f),
-                unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
-              ),
-            modifier = Modifier.weight(1f).testTag("floating_live_followup_input"),
-          )
-          Surface(
-            onClick = {
-              val clean = followUpDraft.trim()
-              if (clean.isNotEmpty()) {
-                followUpDraft = ""
-                showQuickInput = false
-                onSendFollowUp(clean)
-              }
-            },
-            shape = CircleShape,
-            color = ElectricBlue,
-            modifier = Modifier.size(40.dp).testTag("floating_live_followup_send"),
+          Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Send,
-                contentDescription = "Send Live question",
-                tint = Color.White,
-                modifier = Modifier.size(18.dp),
-              )
-            }
+            Icon(
+              imageVector = Icons.Outlined.Videocam,
+              contentDescription = "Live Camera",
+              tint = Color(0xFF60A5FA),
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = "Live Camera",
+              color = Color.White,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Surface(
+          onClick = onOpenMousomiLens,
+          shape = RoundedCornerShape(16.dp),
+          color = Color.White.copy(alpha = 0.08f),
+          border = BorderStroke(1.dp, NeonViolet.copy(alpha = 0.45f)),
+          modifier =
+            Modifier
+              .weight(1f)
+              .heightIn(min = 54.dp)
+              .testTag("floating_live_lens_button"),
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.CenterFocusWeak,
+              contentDescription = "Mousomi Lens",
+              tint = Color(0xFFC084FC),
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = "Mousomi Lens",
+              color = Color.White,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
         }
       }

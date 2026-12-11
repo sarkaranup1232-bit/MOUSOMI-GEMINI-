@@ -20,6 +20,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.example.domain.model.AppSettings
 import com.example.domain.model.ResponseLanguage
 import com.example.domain.model.VoiceAudioMetrics
 import com.example.domain.model.VoiceGender
@@ -54,6 +55,7 @@ sealed interface VoiceState {
   data class Error(
     val message: String,
     val isRecoverableSilence: Boolean = false,
+    val isTransientRecoverable: Boolean = false,
   ) : VoiceState
 }
 
@@ -84,6 +86,20 @@ interface SpeechToTextGateway {
     onPartial = onPartial,
     onFinal = onFinal,
     onError = { msg -> onError(msg, false) },
+    onRmsNormalized = onRmsNormalized,
+  )
+
+  fun startContinuousListeningWithRmsDetailed(
+    languageTag: String,
+    onPartial: (String) -> Unit,
+    onFinal: (String) -> Unit,
+    onError: (message: String, isRecoverableSilence: Boolean) -> Unit,
+    onRmsNormalized: (Float) -> Unit,
+  ) = startListeningWithRmsDetailed(
+    languageTag = languageTag,
+    onPartial = onPartial,
+    onFinal = onFinal,
+    onError = onError,
     onRmsNormalized = onRmsNormalized,
   )
 
@@ -159,6 +175,20 @@ object SpeechRecognizerDiagnostics {
 
   fun resolveExternalRecognitionComponent(context: Context): android.content.ComponentName? =
     resolveAllExternalRecognitionComponents(context).firstOrNull()
+
+  fun isTransientRecoverableError(error: Int): Boolean =
+    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+      error == SpeechRecognizer.ERROR_CLIENT ||
+      error == 14 ||
+      error == 15
+
+  fun isTransientMessage(message: String): Boolean {
+    val lower = message.lowercase()
+    return lower.contains("busy") ||
+      lower.contains("disconnected") ||
+      lower.contains("could not bind") ||
+      lower.contains("too many speech requests")
+  }
 
   fun mapErrorToMessage(error: Int): Pair<String, Boolean> {
     val recoverableSilence =
@@ -302,6 +332,41 @@ class AndroidSpeechToTextEngine @Inject constructor(
     onError: (message: String, isRecoverableSilence: Boolean) -> Unit,
     onRmsNormalized: (Float) -> Unit,
   ) {
+    startListeningInternal(
+      languageTag = languageTag,
+      continuousMode = false,
+      onPartial = onPartial,
+      onFinal = onFinal,
+      onError = onError,
+      onRmsNormalized = onRmsNormalized,
+    )
+  }
+
+  override fun startContinuousListeningWithRmsDetailed(
+    languageTag: String,
+    onPartial: (String) -> Unit,
+    onFinal: (String) -> Unit,
+    onError: (message: String, isRecoverableSilence: Boolean) -> Unit,
+    onRmsNormalized: (Float) -> Unit,
+  ) {
+    startListeningInternal(
+      languageTag = languageTag,
+      continuousMode = true,
+      onPartial = onPartial,
+      onFinal = onFinal,
+      onError = onError,
+      onRmsNormalized = onRmsNormalized,
+    )
+  }
+
+  private fun startListeningInternal(
+    languageTag: String,
+    continuousMode: Boolean,
+    onPartial: (String) -> Unit,
+    onFinal: (String) -> Unit,
+    onError: (message: String, isRecoverableSilence: Boolean) -> Unit,
+    onRmsNormalized: (Float) -> Unit,
+  ) {
     mainHandler.post {
       pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
       pendingStartRunnable = null
@@ -317,6 +382,7 @@ class AndroidSpeechToTextEngine @Inject constructor(
           token = token,
           languageTag = languageTag,
           preferOnDeviceFallback = false,
+          continuousMode = continuousMode,
           onPartial = onPartial,
           onFinal = onFinal,
           onError = onError,
@@ -326,7 +392,7 @@ class AndroidSpeechToTextEngine @Inject constructor(
 
       if (hadExisting) {
         pendingStartRunnable = startTask
-        mainHandler.postDelayed(startTask, 75L)
+        mainHandler.postDelayed(startTask, if (continuousMode) 110L else 75L)
       } else {
         startTask.run()
       }
@@ -338,6 +404,7 @@ class AndroidSpeechToTextEngine @Inject constructor(
     languageTag: String,
     preferOnDeviceFallback: Boolean,
     componentIndex: Int = 0,
+    continuousMode: Boolean = false,
     onPartial: (String) -> Unit,
     onFinal: (String) -> Unit,
     onError: (message: String, isRecoverableSilence: Boolean) -> Unit,
@@ -457,6 +524,7 @@ class AndroidSpeechToTextEngine @Inject constructor(
                       languageTag = languageTag,
                       preferOnDeviceFallback = true,
                       componentIndex = componentIndex,
+                      continuousMode = continuousMode,
                       onPartial = onPartial,
                       onFinal = onFinal,
                       onError = onError,
@@ -478,6 +546,7 @@ class AndroidSpeechToTextEngine @Inject constructor(
                       languageTag = languageTag,
                       preferOnDeviceFallback = false,
                       componentIndex = nextIndex,
+                      continuousMode = continuousMode,
                       onPartial = onPartial,
                       onFinal = onFinal,
                       onError = onError,
@@ -508,9 +577,18 @@ class AndroidSpeechToTextEngine @Inject constructor(
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, resolvedLanguage)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+        putExtra(
+          RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+          if (continuousMode) 1750L else 2500L,
+        )
+        putExtra(
+          RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+          if (continuousMode) 1350L else 1800L,
+        )
+        putExtra(
+          RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+          if (continuousMode) 700L else 1200L,
+        )
         if (preferOnDeviceFallback) {
           putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
@@ -841,17 +919,18 @@ class VoiceController @Inject constructor(
   private val audioSmokeAnalyzer: AudioSmokeAnalyzer? = null,
   private val audioOutputAnalyzer: AudioOutputAnalyzer? = null,
   private val liveVoiceSessionManager: LiveVoiceSessionManager? = null,
+  private val geminiTtsService: GeminiTtsService? = null,
 ) {
   constructor(
     sttGateway: SpeechToTextGateway,
     ttsGateway: TextToSpeechGateway,
-  ) : this(sttGateway, ttsGateway, null, null, null)
+  ) : this(sttGateway, ttsGateway, null, null, null, null)
 
   constructor(
     sttGateway: SpeechToTextGateway,
     ttsGateway: TextToSpeechGateway,
     audioSmokeAnalyzer: AudioSmokeAnalyzer?,
-  ) : this(sttGateway, ttsGateway, audioSmokeAnalyzer, null, null)
+  ) : this(sttGateway, ttsGateway, audioSmokeAnalyzer, null, null, null)
 
   private val _voiceState = MutableStateFlow<VoiceState>(VoiceState.Idle)
   val voiceState: StateFlow<VoiceState> = _voiceState.asStateFlow()
@@ -888,52 +967,71 @@ class VoiceController @Inject constructor(
     }
   }
 
-  fun startListening(language: ResponseLanguage) {
+  fun startListening(language: ResponseLanguage, continuousMode: Boolean = false) {
     ttsGateway.stop()
     audioOutputAnalyzer?.stopMonitoring()
     // Ensure hardware AudioRecord analyzer is released so SpeechRecognizer owns the mic exclusively
     audioSmokeAnalyzer?.stopCapture()
     _audioRmsNormalized.value = 0f
     _voiceState.value = VoiceState.Listening()
-    sttGateway.startListeningWithRmsDetailed(
-      languageTag = language.effectiveLocaleTag(),
-      onPartial = { partial ->
-        if (_voiceState.value is VoiceState.Listening) {
-          _voiceState.value = VoiceState.Listening(partial)
-        }
-        if (partial.isNotBlank()) {
-          liveVoiceSessionManager?.onUserSpeakingDetected()
-        }
-      },
-      onFinal = { finalTranscript ->
-        audioSmokeAnalyzer?.publishExternalRms(0f)
-        _audioRmsNormalized.value = 0f
-        _voiceState.value = VoiceState.TranscriptReady(finalTranscript)
-        if (finalTranscript.isNotBlank()) {
-          liveVoiceSessionManager?.onAiProcessing()
-        }
-      },
-      onError = { err, isRecoverableSilence ->
-        audioSmokeAnalyzer?.publishExternalRms(0f)
-        _audioRmsNormalized.value = 0f
-        _voiceState.value = VoiceState.Error(err, isRecoverableSilence)
-        if (isRecoverableSilence) {
-          liveVoiceSessionManager?.onSilenceTick()
-        }
-      },
-      onRmsNormalized = { rms ->
-        val clamped = rms.coerceIn(0f, 1f)
-        _audioRmsNormalized.value = clamped
-        audioSmokeAnalyzer?.publishExternalRms(clamped)
-      },
-    )
+    val onPartialCb: (String) -> Unit = { partial ->
+      if (_voiceState.value is VoiceState.Listening) {
+        _voiceState.value = VoiceState.Listening(partial)
+      }
+      if (partial.isNotBlank()) {
+        liveVoiceSessionManager?.onUserSpeakingDetected()
+      }
+    }
+    val onFinalCb: (String) -> Unit = { finalTranscript ->
+      audioSmokeAnalyzer?.publishExternalRms(0f)
+      _audioRmsNormalized.value = 0f
+      _voiceState.value = VoiceState.TranscriptReady(finalTranscript)
+      if (finalTranscript.isNotBlank()) {
+        liveVoiceSessionManager?.onAiProcessing()
+      }
+    }
+    val onErrorCb: (String, Boolean) -> Unit = { err, isRecoverableSilence ->
+      audioSmokeAnalyzer?.publishExternalRms(0f)
+      _audioRmsNormalized.value = 0f
+      _voiceState.value =
+        VoiceState.Error(
+          message = err,
+          isRecoverableSilence = isRecoverableSilence,
+          isTransientRecoverable = SpeechRecognizerDiagnostics.isTransientMessage(err),
+        )
+      if (isRecoverableSilence) {
+        liveVoiceSessionManager?.onSilenceTick()
+      }
+    }
+    val onRmsCb: (Float) -> Unit = { rms ->
+      val clamped = rms.coerceIn(0f, 1f)
+      _audioRmsNormalized.value = clamped
+      audioSmokeAnalyzer?.publishExternalRms(clamped)
+    }
+    if (continuousMode) {
+      sttGateway.startContinuousListeningWithRmsDetailed(
+        languageTag = language.effectiveLocaleTag(),
+        onPartial = onPartialCb,
+        onFinal = onFinalCb,
+        onError = onErrorCb,
+        onRmsNormalized = onRmsCb,
+      )
+    } else {
+      sttGateway.startListeningWithRmsDetailed(
+        languageTag = language.effectiveLocaleTag(),
+        onPartial = onPartialCb,
+        onFinal = onFinalCb,
+        onError = onErrorCb,
+        onRmsNormalized = onRmsCb,
+      )
+    }
   }
 
-  fun interruptSpeakingAndListen(language: ResponseLanguage) {
+  fun interruptSpeakingAndListen(language: ResponseLanguage, continuousMode: Boolean = false) {
     if (_voiceState.value is VoiceState.Speaking) {
       stopSpeaking()
     }
-    startListening(language)
+    startListening(language, continuousMode = continuousMode)
   }
 
   fun stopListening() {
@@ -951,6 +1049,7 @@ class VoiceController @Inject constructor(
 
   fun speakResponse(messageId: String, text: String, preferences: VoicePreferences) {
     sttGateway.stopListening()
+    geminiTtsService?.stop()
     audioSmokeAnalyzer?.stopCapture()
     _ttsSpeechEnergy.value = 0.35f
     _voiceState.value = VoiceState.Speaking(messageId)
@@ -979,7 +1078,58 @@ class VoiceController @Inject constructor(
     )
   }
 
+  fun speakWithSettings(
+    messageId: String,
+    text: String,
+    preferences: VoicePreferences,
+    settings: AppSettings,
+    useCloudGeminiTts: Boolean = false,
+  ) {
+    if (!useCloudGeminiTts || geminiTtsService == null) {
+      speakResponse(messageId, text, preferences)
+      return
+    }
+    sttGateway.stopListening()
+    ttsGateway.stop()
+    audioSmokeAnalyzer?.stopCapture()
+    _ttsSpeechEnergy.value = 0.35f
+    _voiceState.value = VoiceState.Speaking(messageId)
+    audioOutputAnalyzer?.startMonitoring(0)
+    liveVoiceSessionManager?.onAiSpeakingStarted(0)
+    geminiTtsService.speak(
+      messageId = messageId,
+      text = text,
+      preferences = preferences,
+      settings = settings,
+      onStart = { id -> _voiceState.value = VoiceState.Speaking(id) },
+      onProgress = { clamped ->
+        _ttsSpeechEnergy.value = clamped
+        audioOutputAnalyzer?.onPlaybackAmplitudeSample(clamped)
+        if (clamped > 0f) {
+          _audioRmsNormalized.value = clamped
+          liveVoiceSessionManager?.onAiSpeakingAmplitude(clamped)
+        }
+      },
+      onDone = {
+        _ttsSpeechEnergy.value = 0f
+        _audioRmsNormalized.value = 0f
+        audioOutputAnalyzer?.stopMonitoring()
+        liveVoiceSessionManager?.onAiSpeakingFinished()
+        _voiceState.value = VoiceState.Idle
+        _ttsCompletedTick.value = _ttsCompletedTick.value + 1L
+      },
+      onError = { err ->
+        _ttsSpeechEnergy.value = 0f
+        _audioRmsNormalized.value = 0f
+        audioOutputAnalyzer?.stopMonitoring()
+        liveVoiceSessionManager?.onAiSpeakingFinished()
+        _voiceState.value = VoiceState.Error(err, isRecoverableSilence = false)
+      },
+    )
+  }
+
   fun stopSpeaking() {
+    geminiTtsService?.stop()
     ttsGateway.stop()
     audioOutputAnalyzer?.stopMonitoring()
     liveVoiceSessionManager?.onAiSpeakingFinished()
@@ -1082,6 +1232,7 @@ class VoiceController @Inject constructor(
   fun release() {
     audioSmokeAnalyzer?.release()
     audioOutputAnalyzer?.stopMonitoring()
+    geminiTtsService?.stop()
     sttGateway.release()
     ttsGateway.release()
   }

@@ -15,16 +15,24 @@ import retrofit2.Response
 object SseStreamParser {
 
   fun parseDataEvents(executeCall: suspend () -> Response<ResponseBody>): Flow<String> =
+    parseDataEventsWithMetadata(executeCall = executeCall, onHeaders = { _, _ -> })
+
+  fun parseDataEventsWithMetadata(
+    executeCall: suspend () -> Response<ResponseBody>,
+    onHeaders: suspend (statusCode: Int, headers: okhttp3.Headers) -> Unit,
+  ): Flow<String> =
     flow {
       val response =
         RetryPolicy.withExponentialBackoff {
           val res = executeCall()
           if (!res.isSuccessful) {
+            onHeaders(res.code(), res.headers())
             val retryAfter = res.headers()["Retry-After"]
             val errBody = res.errorBody()?.string()
             res.errorBody()?.close()
             throw RetryPolicy.mapHttpError(res.code(), errBody, retryAfter)
           }
+          onHeaders(res.code(), res.headers())
           res
         }
 

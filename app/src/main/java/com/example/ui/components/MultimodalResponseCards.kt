@@ -752,39 +752,14 @@ private fun SourceCitationsBlockCard(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier =
-                  Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(
-                      if (isMapLink) NeonGreen.copy(alpha = 0.18f)
-                      else GoogleBlue.copy(alpha = 0.18f)
-                    ),
-              ) {
-                if (isMapLink) {
-                  Icon(
-                    imageVector = Icons.Outlined.Place,
-                    contentDescription = "Google Maps location",
-                    tint = NeonGreen,
-                    modifier = Modifier.size(16.dp),
-                  )
-                } else {
-                  Text(
-                    text = initialChar,
-                    color = if (colors.isDark) Color(0xFF8AB4F8) else GoogleBlue,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                  )
-                  AsyncImage(
-                    model = faviconModel,
-                    contentDescription = "$publisherLabel logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(20.dp).clip(CircleShape),
-                  )
-                }
-              }
+              SourceLogoSticker(
+                domainOrUrl = src.sourceDomain.ifBlank { src.url },
+                faviconUrl = faviconModel,
+                publisher = publisherLabel,
+                size = 26.dp,
+                isMapLink = isMapLink,
+                roundedCorner = true,
+              )
               Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,

@@ -336,30 +336,30 @@ fun StreamingResponseIndicator(
           for (i in 0 until slotCount) {
             val faviconUrl = visibleUrls.getOrNull(i)
             val accent = dotColors[i % dotColors.size]
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier
-                  .size(21.dp)
-                  .clip(CircleShape)
-                  .background(if (colors.isDark) GoogleAiModeCardDark else Color.White)
-                  .padding(1.5.dp)
-                  .clip(CircleShape)
-                  .background(accent.copy(alpha = 0.22f)),
-            ) {
+            if (!faviconUrl.isNullOrBlank() && faviconUrl.startsWith("https://", ignoreCase = true)) {
+              SourceLogoSticker(
+                domainOrUrl = faviconUrl,
+                faviconUrl = faviconUrl,
+                size = 21.dp,
+              )
+            } else {
               Box(
+                contentAlignment = Alignment.Center,
                 modifier =
                   Modifier
-                    .size(7.dp)
+                    .size(21.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = alpha))
-              )
-              if (!faviconUrl.isNullOrBlank() && faviconUrl.startsWith("https://", ignoreCase = true)) {
-                AsyncImage(
-                  model = faviconUrl,
-                  contentDescription = "Searching source ${i + 1}",
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier.size(18.dp).clip(CircleShape),
+                    .background(if (colors.isDark) GoogleAiModeCardDark else Color.White)
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.22f)),
+              ) {
+                Box(
+                  modifier =
+                    Modifier
+                      .size(7.dp)
+                      .clip(CircleShape)
+                      .background(accent.copy(alpha = alpha))
                 )
               }
             }
@@ -475,6 +475,8 @@ fun NeonChatComposer(
   onPauseVoiceDictation: () -> Unit = {},
   onStopVoiceDictation: () -> Unit = {},
   onRetryVoiceDictation: () -> Unit = {},
+  isContinuousDictationMode: Boolean = false,
+  continuousDictationTurns: Int = 0,
   cleanGeminiHomeStyle: Boolean = false,
   showModePillsStrip: Boolean = true,
   showTalkLivePill: Boolean = true,
@@ -962,10 +964,10 @@ fun NeonChatComposer(
       val composerShape = RoundedCornerShape(if (useCleanCapsuleFrame) 32.dp else innerCorner)
       val baseGlassTint =
         when {
-          useCleanCapsuleFrame && colors.isDark -> Color(0xFF0D1424).copy(alpha = 0.52f)
-          useCleanCapsuleFrame -> Color.White.copy(alpha = 0.78f)
-          colors.isDark -> Color(0xBC0B101E)
-          else -> colors.inputPillContainer.copy(alpha = 0.86f)
+          useCleanCapsuleFrame && colors.isDark -> Color(0xFF0E1525).copy(alpha = 0.88f)
+          useCleanCapsuleFrame -> Color(0xFFF4F7FC)
+          colors.isDark -> Color(0xE60B101E)
+          else -> Color(0xFFF3F6FB)
         }
 
       Surface(
@@ -977,18 +979,18 @@ fun NeonChatComposer(
               1.15.dp,
               Brush.linearGradient(
                 listOf(
-                  Color.White.copy(alpha = if (colors.isDark) 0.44f else 0.78f),
-                  Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.52f else 0.38f),
-                  Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.44f else 0.32f),
-                  Color(0xFF34A853).copy(alpha = if (colors.isDark) 0.28f else 0.22f),
-                  Color(0xFFFBBC05).copy(alpha = if (colors.isDark) 0.24f else 0.18f),
-                  Color(0xFFEA4335).copy(alpha = if (colors.isDark) 0.28f else 0.20f),
-                  Color(0xFF873BFF).copy(alpha = if (colors.isDark) 0.42f else 0.28f),
+                  Color(0xFFCBD5E1).copy(alpha = if (colors.isDark) 0.34f else 0.85f),
+                  Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.50f else 0.42f),
+                  Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.40f else 0.30f),
+                  Color(0xFF34A853).copy(alpha = if (colors.isDark) 0.26f else 0.22f),
+                  Color(0xFFFBBC05).copy(alpha = if (colors.isDark) 0.22f else 0.18f),
+                  Color(0xFFEA4335).copy(alpha = if (colors.isDark) 0.26f else 0.20f),
+                  Color(0xFF873BFF).copy(alpha = if (colors.isDark) 0.40f else 0.32f),
                 )
               ),
             )
           } else null,
-        shadowElevation = if (useCleanCapsuleFrame) 4.dp else 0.dp,
+        shadowElevation = if (useCleanCapsuleFrame) 3.dp else 0.dp,
         modifier = Modifier.fillMaxWidth().padding(effectiveGlowBleedDp + effectiveBorderDp),
       ) {
         Box(modifier = Modifier.fillMaxWidth().clip(composerShape)) {
@@ -1000,27 +1002,26 @@ fun NeonChatComposer(
                 Brush.radialGradient(
                   colors =
                     listOf(
-                      Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.24f else 0.14f),
-                      Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.16f else 0.10f),
-                      Color(0xFF873BFF).copy(alpha = if (colors.isDark) 0.12f else 0.08f),
+                      Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.16f else 0.06f),
+                      Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.10f else 0.04f),
+                      Color(0xFF873BFF).copy(alpha = if (colors.isDark) 0.08f else 0.03f),
                       Color.Transparent,
                     ),
                   center = Offset(sheenX * 720f, sheenY * 180f),
                   radius = 520f,
                 )
               )
-              .background(
-                Brush.linearGradient(
-                  listOf(
-                    Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.35f),
-                    Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.08f else 0.06f),
-                    Color(0xFF00D9FF).copy(alpha = if (colors.isDark) 0.07f else 0.05f),
-                  )
-                )
-              )
               .let { mod ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                  mod.blur(radius = 20.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                if (colors.isDark) {
+                  mod.background(
+                    Brush.linearGradient(
+                      listOf(
+                        Color.White.copy(alpha = 0.05f),
+                        Color(0xFF4285F4).copy(alpha = 0.05f),
+                        Color(0xFF00D9FF).copy(alpha = 0.04f),
+                      )
+                    )
+                  )
                 } else {
                   mod
                 }
@@ -1038,6 +1039,8 @@ fun NeonChatComposer(
               onStop = onStopVoiceDictation,
               onRetry = onRetryVoiceDictation,
               modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
+              isContinuousMode = isContinuousDictationMode,
+              phrasesCount = continuousDictationTurns,
             )
           }
 

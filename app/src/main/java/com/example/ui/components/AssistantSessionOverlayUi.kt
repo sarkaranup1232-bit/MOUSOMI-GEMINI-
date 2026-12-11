@@ -721,25 +721,38 @@ fun AssistantSessionOverlayUi(
                         color = geminiPillColor,
                         border = BorderStroke(1.dp, geminiBorderColor),
                       ) {
-                        Column(
-                          modifier = Modifier.widthIn(min = 130.dp, max = 210.dp).padding(10.dp),
-                          verticalArrangement = Arrangement.spacedBy(2.dp),
+                        Row(
+                          modifier = Modifier.widthIn(min = 148.dp, max = 228.dp).padding(10.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                          Text(
-                            text = src.title.ifBlank { src.sourceDomain },
-                            color = geminiTextPrimary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                          SourceLogoSticker(
+                            domainOrUrl = src.sourceDomain.ifBlank { src.url },
+                            faviconUrl = src.faviconUrl,
+                            publisher = src.publisher,
+                            size = 24.dp,
+                            roundedCorner = true,
                           )
-                          Text(
-                            text = src.sourceDomain.ifBlank { src.publisher },
-                            color = geminiBlueAccent,
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                          )
+                          Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                          ) {
+                            Text(
+                              text = src.title.ifBlank { src.sourceDomain },
+                              color = geminiTextPrimary,
+                              fontSize = 11.5.sp,
+                              fontWeight = FontWeight.Medium,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                              text = src.sourceDomain.ifBlank { src.publisher },
+                              color = geminiBlueAccent,
+                              fontSize = 10.5.sp,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                          }
                         }
                       }
                     }

@@ -2788,6 +2788,14 @@ open class MousomiOverlayService : Service() {
                 startService(MediaProjectionCaptureService.buildCancelRecordingIntent(this@MousomiOverlayService))
               },
               onDismissScreenRecordingStatus = { screenRecordingManager.resetToIdle() },
+              onOpenLiveCamera = {
+                detachFloatingLivePopupWindow()
+                openMainAppRoute(MainActivity.ACTION_OPEN_LIVE_CAMERA)
+              },
+              onOpenMousomiLens = {
+                detachFloatingLivePopupWindow()
+                openMainAppRoute(MainActivity.ACTION_OPEN_LENS)
+              },
               onKeyboardInputFocusChanged = { needsFocus ->
                 val curWm = windowManager ?: return@FloatingLivePopupCard
                 if (needsFocus) {

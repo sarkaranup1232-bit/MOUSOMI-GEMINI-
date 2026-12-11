@@ -150,10 +150,12 @@ fun MainChatScreen(
     }
   }
 
-  LaunchedEffect(uiState.statusToastMessage) {
+  LaunchedEffect(uiState.statusToastMessage, uiState.isGeminiLiveOpen) {
     val msg = uiState.statusToastMessage
     if (!msg.isNullOrBlank()) {
-      snackbarHostState.showSnackbar(msg)
+      if (!uiState.isGeminiLiveOpen) {
+        snackbarHostState.showSnackbar(msg)
+      }
       viewModel.onClearStatusToast()
     }
   }
@@ -535,6 +537,8 @@ fun MainChatScreen(
             onPauseVoiceDictation = viewModel::onPauseInlineDictation,
             onStopVoiceDictation = viewModel::onStopInlineDictation,
             onRetryVoiceDictation = viewModel::onRetryInlineDictation,
+            isContinuousDictationMode = uiState.isContinuousDictationMode,
+            continuousDictationTurns = uiState.continuousDictationTurns,
             cleanGeminiHomeStyle = true,
             showModePillsStrip =
               uiState.messages.isNotEmpty() || uiState.operatingMode != OperatingMode.NORMAL_CHAT,
@@ -791,6 +795,14 @@ fun MainChatScreen(
           authSession = uiState.authSession,
           onOpenSettings = onNavigateToSettings,
           onOpenPermissions = onNavigateToPermissions,
+          onSignInWithGoogle = {
+            val hostActivity = context as? Activity
+            if (hostActivity != null) {
+              viewModel.onSignInWithGoogle(hostActivity)
+            } else {
+              viewModel.onSignOut()
+            }
+          },
           onSignOut = viewModel::onSignOut,
           onDismiss = { viewModel.onToggleProfileDialog(false) },
         )
@@ -815,6 +827,8 @@ fun MainChatScreen(
           voiceGender = uiState.voicePreferences.voiceGender,
           latestAssistantText = latestAssistantText,
           latestUserText = uiState.messages.lastOrNull { it.isUser }?.text.orEmpty(),
+          liveWelcomeBanner = if (uiState.isLiveWelcomeVisible) uiState.liveWelcomeBanner else "",
+          onDismissWelcomeBanner = viewModel::onDismissLiveWelcomeBanner,
           onSelectVoiceGender = viewModel::onUpdateVoiceGender,
           onStartListening = viewModel::onStartVoiceListening,
           onStopListening = viewModel::onStopVoiceListening,
@@ -1176,7 +1190,7 @@ fun MainChatScreen(
         )
       }
 
-      uiState.pendingDiscoveryPrompt?.let { discovery ->
+      if (!uiState.isGeminiLiveOpen) uiState.pendingDiscoveryPrompt?.let { discovery ->
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),

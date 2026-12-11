@@ -2,8 +2,10 @@ package com.example.core.security
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.util.Log
 import com.example.BuildConfig
+import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -13,7 +15,6 @@ private const val TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
-private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent? = null) {
   try {
@@ -48,22 +49,18 @@ fun configureAppCheck(context: Context, intent: Intent? = null) {
         DebugAppCheckProviderFactory.getInstance()
       )
     } else {
-      val siteKeyResId = appContext.resources.getIdentifier(
-        RECAPTCHA_SITE_KEY_RES,
-        "string",
-        appContext.packageName,
-      )
-      if (siteKeyResId != 0) {
-        val siteKey = appContext.getString(siteKeyResId)
-        if (siteKey.isNotBlank()) {
-          FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-            RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-          )
-        } else {
-          Log.e(TAG, "recaptcha_site_key resource string is blank.")
+      val siteKey =
+        try {
+          appContext.getString(R.string.recaptcha_site_key).trim()
+        } catch (_: Resources.NotFoundException) {
+          ""
         }
+      if (siteKey.isNotBlank()) {
+        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+          RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+        )
       } else {
-        Log.e(TAG, "recaptcha_site_key string resource not found in package.")
+        Log.e(TAG, "recaptcha_site_key string resource is missing or blank.")
       }
     }
   } catch (e: Exception) {

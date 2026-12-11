@@ -1,5 +1,6 @@
 package com.example.core.security
 
+import com.example.BuildConfig
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,6 +24,35 @@ class SecurityValidator @Inject constructor() {
       }
       require(!host.isNullOrBlank()) {
         "Endpoint URL must include a valid host."
+      }
+      if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+    }
+  }
+
+  fun validateBackendProxyUrl(
+    rawUrl: String,
+    allowLocalDevHttp: Boolean = BuildConfig.DEBUG,
+  ): Result<String> {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Endpoint URL cannot be empty."))
+    }
+    return runCatching {
+      val uri = URI(trimmed)
+      val scheme = uri.scheme?.lowercase()
+      val host = uri.host?.lowercase().orEmpty()
+      require(host.isNotBlank()) { "Endpoint URL must include a valid host." }
+      val isLocalDevHost = host in setOf("10.0.2.2", "localhost", "127.0.0.1")
+      val isAllowed =
+        scheme == "https" || (allowLocalDevHttp && scheme == "http" && isLocalDevHost)
+      require(isAllowed) {
+        if (scheme == "http" && !allowLocalDevHttp) {
+          "HTTPS is required in production builds."
+        } else if (scheme == "http") {
+          "Cleartext HTTP is restricted to local emulator hosts (10.0.2.2, localhost, 127.0.0.1) in debug builds."
+        } else {
+          "Only HTTPS (or debug local emulator HTTP) proxy endpoints are permitted."
+        }
       }
       if (trimmed.endsWith("/")) trimmed else "$trimmed/"
     }

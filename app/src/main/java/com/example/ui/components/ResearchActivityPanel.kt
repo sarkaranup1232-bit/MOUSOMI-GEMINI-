@@ -241,25 +241,13 @@ fun ResearchActivityPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                if (!src.faviconUrl.isNullOrBlank()) {
-                  AsyncImage(
-                    model = src.faviconUrl,
-                    contentDescription = "${src.domain} favicon",
-                    contentScale = ContentScale.Crop,
-                    modifier =
-                      Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.1f)),
-                  )
-                } else {
-                  Icon(
-                    imageVector = Icons.Outlined.Language,
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(15.dp),
-                  )
-                }
+                SourceLogoSticker(
+                  domainOrUrl = src.domain.ifBlank { src.url },
+                  faviconUrl = src.faviconUrl,
+                  publisher = src.domain,
+                  size = 22.dp,
+                  roundedCorner = true,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
                     text = src.domain,

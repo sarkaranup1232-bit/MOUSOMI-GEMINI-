@@ -210,9 +210,9 @@ fun LiquidGlassSurface(
             Brush.radialGradient(
               colors =
                 listOf(
-                  Color(0xFF4285F4).copy(alpha = 0.24f),
-                  Color(0xFF00D9FF).copy(alpha = 0.16f),
-                  Color(0xFF873BFF).copy(alpha = 0.12f),
+                  Color(0xFF4285F4).copy(alpha = 0.16f),
+                  Color(0xFF00D9FF).copy(alpha = 0.10f),
+                  Color(0xFF873BFF).copy(alpha = 0.08f),
                   Color.Transparent,
                 ),
               center = Offset(shiftX * 640f, shiftY * 260f),
@@ -223,17 +223,17 @@ fun LiquidGlassSurface(
             Brush.linearGradient(
               colors =
                 listOf(
-                  Color.White.copy(alpha = 0.15f),
-                  Color(0xFF34A853).copy(alpha = 0.06f),
-                  Color(0xFFFBBC05).copy(alpha = 0.05f),
-                  Color(0xFFEA4335).copy(alpha = 0.06f),
-                  Color(0xFF287BFF).copy(alpha = 0.12f),
+                  Color.White.copy(alpha = 0.04f),
+                  Color(0xFF34A853).copy(alpha = 0.04f),
+                  Color(0xFFFBBC05).copy(alpha = 0.03f),
+                  Color(0xFFEA4335).copy(alpha = 0.04f),
+                  Color(0xFF287BFF).copy(alpha = 0.08f),
                 )
             )
           )
           .let { base ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-              base.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+              base.blur(radius = (blurRadius * 0.6f).coerceAtMost(12.dp), edgeTreatment = BlurredEdgeTreatment.Rectangle)
             } else {
               base
             }
@@ -248,10 +248,10 @@ fun LiquidGlassSurface(
             .matchParentSize()
             .background(
               Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.13f),
-                0.28f to Color.White.copy(alpha = 0.03f),
+                0.0f to Color.White.copy(alpha = 0.05f),
+                0.28f to Color.White.copy(alpha = 0.01f),
                 0.80f to Color.Transparent,
-                1.0f to Color(0xFF4285F4).copy(alpha = 0.09f),
+                1.0f to Color(0xFF4285F4).copy(alpha = 0.06f),
               )
             )
       )
@@ -310,18 +310,9 @@ fun GeminiFourPointSparkle(
   size: Dp = 44.dp,
   animated: Boolean = false,
 ) {
-  val transition = rememberInfiniteTransition(label = "sparkle_pulse")
-  val rotation by
-    transition.animateFloat(
-      initialValue = 0f,
-      targetValue = if (animated) 360f else 0f,
-      animationSpec =
-        infiniteRepeatable(
-          animation = tween(durationMillis = 8000, easing = LinearEasing),
-          repeatMode = RepeatMode.Restart,
-        ),
-      label = "sparkle_rotation",
-    )
+  // Keep stars stationary rather than spinning continuously
+  @Suppress("UNUSED_VARIABLE")
+  val unusedAnimated = animated
 
   Canvas(modifier = modifier.size(size)) {
     val w = this.size.width
@@ -369,7 +360,7 @@ fun GeminiFourPointSparkle(
         close()
       }
 
-    rotate(degrees = if (animated) rotation else 0f, pivot = Offset(cx, cy)) {
+    rotate(degrees = 0f, pivot = Offset(cx, cy)) {
       // Primary vivid royal-blue to cyan right-center base
       drawPath(
         path = starPath,

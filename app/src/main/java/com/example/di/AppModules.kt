@@ -19,6 +19,7 @@ import com.example.core.voice.AndroidTextToSpeechEngine
 import com.example.core.voice.SpeechToTextGateway
 import com.example.core.voice.TextToSpeechGateway
 import com.example.data.local.db.AddOnDao
+import com.example.data.local.db.ApiUsageDao
 import com.example.data.local.db.ChatDao
 import com.example.data.local.db.MemoryDao
 import com.example.data.local.db.MousomiDatabase
@@ -99,8 +100,10 @@ object NetworkAndStorageModule {
   fun provideOkHttpClient(): OkHttpClient {
     val httpsEnforcementInterceptor = Interceptor { chain ->
       val req = chain.request()
-      if (!req.url.isHttps) {
-        throw IllegalStateException("Insecure HTTP requests are blocked. HTTPS is required.")
+      val isAllowedLocalDevHttp =
+        BuildConfig.DEBUG && req.url.host in setOf("10.0.2.2", "localhost", "127.0.0.1")
+      if (!req.url.isHttps && !isAllowedLocalDevHttp) {
+        throw IllegalStateException("Insecure HTTP requests are blocked. HTTPS is required (local emulator HTTP allowed in debug only).")
       }
       chain.proceed(req)
     }
@@ -196,6 +199,7 @@ object NetworkAndStorageModule {
         MousomiDatabase.MIGRATION_4_5,
         MousomiDatabase.MIGRATION_5_6,
         MousomiDatabase.MIGRATION_6_7,
+        MousomiDatabase.MIGRATION_7_8,
       )
       .build()
 
@@ -220,6 +224,9 @@ object NetworkAndStorageModule {
 
   @Provides
   fun provideTodoNoteDao(database: MousomiDatabase): TodoNoteDao = database.todoNoteDao()
+
+  @Provides
+  fun provideApiUsageDao(database: MousomiDatabase): ApiUsageDao = database.apiUsageDao()
 }
 
 @Module

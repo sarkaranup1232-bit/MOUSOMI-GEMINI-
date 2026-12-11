@@ -212,7 +212,7 @@ class MousomiLensAndAuthTest {
         private val flow = MutableStateFlow(AuthUserSession())
         override fun observeSession() = flow
         override fun getCurrentSession() = flow.value
-        override suspend fun attemptSilentSignIn(): Boolean = false
+        override suspend fun attemptSilentSignIn(activity: android.app.Activity?): Boolean = false
         override suspend fun signInWithGoogle(activity: android.app.Activity): GoogleSignInOutcome {
           signInInvoked = true
           return GoogleSignInOutcome.Error("Test click verified")

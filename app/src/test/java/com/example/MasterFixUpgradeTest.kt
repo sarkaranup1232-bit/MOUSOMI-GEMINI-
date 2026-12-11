@@ -199,12 +199,12 @@ class MasterFixUpgradeTest {
   }
 
   @Test
-  fun `floating live popup displays waveform, honest screen share active status, controls, and recording banner`() {
+  fun `floating live popup displays waveform, uncluttered core 3 tools, controls, and recording banner`() {
     var shareClicks = 0
-    var drawClicks = 0
+    var cameraClicks = 0
+    var lensClicks = 0
     var muteClicks = 0
-    var pauseClicks = 0
-    var stopClicks = 0
+    var expandClicks = 0
     var closeClicks = 0
 
     composeRule.setContent {
@@ -226,11 +226,10 @@ class MasterFixUpgradeTest {
               displayPath = "Movies/Mousomi AI/Mousomi_1.mp4",
             ),
           onToggleMute = { muteClicks += 1 },
-          onTogglePause = { pauseClicks += 1 },
           onToggleScreenShare = { shareClicks += 1 },
-          onDrawArea = { drawClicks += 1 },
-          onSendFollowUp = {},
-          onStopLive = { stopClicks += 1 },
+          onOpenLiveCamera = { cameraClicks += 1 },
+          onOpenMousomiLens = { lensClicks += 1 },
+          onExpandToFullPanel = { expandClicks += 1 },
           onClosePopup = { closeClicks += 1 },
         )
       }
@@ -239,22 +238,26 @@ class MasterFixUpgradeTest {
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("floating_live_popup_card").assertIsDisplayed()
     composeRule.onNodeWithTag("floating_live_waveform").assertIsDisplayed()
-    composeRule.onNodeWithText("Screen Sharing Active").assertIsDisplayed()
-    composeRule.onNodeWithTag("floating_live_stop_share_button").assertIsDisplayed()
+    composeRule.onNodeWithTag("floating_live_core_tools_row").assertIsDisplayed()
     composeRule.onNodeWithTag("floating_live_recording_banner").assertIsDisplayed()
 
-    composeRule.onNodeWithTag("floating_live_screen_share_button").performClick()
-    composeRule.onNodeWithTag("floating_live_draw_button").performClick()
-    composeRule.onNodeWithTag("floating_live_mute_button").performClick()
-    composeRule.onNodeWithTag("floating_live_pause_button").performClick()
-    composeRule.onNodeWithTag("floating_live_stop_button").performClick()
-    composeRule.onNodeWithTag("floating_live_close_button").performClick()
+    composeRule.onNodeWithTag("floating_live_draw_button").assertDoesNotExist()
+    composeRule.onNodeWithTag("floating_live_sound_fix_button").assertDoesNotExist()
+    composeRule.onNodeWithTag("floating_live_pause_button").assertDoesNotExist()
+    composeRule.onNodeWithTag("floating_live_stop_button").assertDoesNotExist()
+
+    composeRule.onNodeWithTag("floating_live_screen_share_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("floating_live_camera_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("floating_live_lens_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("floating_live_mute_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("floating_live_expand_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("floating_live_close_button").assertIsDisplayed().performClick()
 
     assertEquals(1, shareClicks)
-    assertEquals(1, drawClicks)
+    assertEquals(1, cameraClicks)
+    assertEquals(1, lensClicks)
     assertEquals(1, muteClicks)
-    assertEquals(1, pauseClicks)
-    assertEquals(1, stopClicks)
+    assertEquals(1, expandClicks)
     assertEquals(1, closeClicks)
   }
 
@@ -429,13 +432,14 @@ class MasterFixUpgradeTest {
     assertTrue(edgeParams.colorArgs.contains(0xFF34A853L))
     assertTrue(edgeParams.colorArgs.contains(0xFFFBBC05L))
     assertTrue(edgeParams.colorArgs.contains(0xFFEA4335L))
-    assertTrue(edgeParams.brightness >= 0.84f)
-    assertTrue(edgeParams.glowScale >= 1.15f)
+    assertTrue(edgeParams.brightness in 0.58f..0.86f)
+    assertTrue(edgeParams.glowScale >= 1.05f)
   }
 
   @Test
-  fun `floating live popup sound fix pill triggers sound fix callback`() {
-    var floatingSoundFixClicks = 0
+  fun `floating live popup exposes only screen share camera and lens in streamlined action row`() {
+    var lensClicks = 0
+    var cameraClicks = 0
 
     composeRule.setContent {
       MousomiTheme(themeMode = AppThemeMode.DARK) {
@@ -450,12 +454,9 @@ class MasterFixUpgradeTest {
           voiceRmsNormalized = 0.5f,
           elapsedSeconds = 12L,
           onToggleMute = {},
-          onTogglePause = {},
           onToggleScreenShare = {},
-          onDrawArea = {},
-          onRunSoundFix = { floatingSoundFixClicks += 1 },
-          onSendFollowUp = {},
-          onStopLive = {},
+          onOpenLiveCamera = { cameraClicks += 1 },
+          onOpenMousomiLens = { lensClicks += 1 },
           onClosePopup = {},
           onExpandToFullPanel = {},
         )
@@ -463,7 +464,10 @@ class MasterFixUpgradeTest {
     }
 
     composeRule.waitForIdle()
-    composeRule.onNodeWithTag("floating_live_sound_fix_button").assertIsDisplayed().performClick()
-    assertEquals(1, floatingSoundFixClicks)
+    composeRule.onNodeWithTag("floating_live_sound_fix_button").assertDoesNotExist()
+    composeRule.onNodeWithTag("floating_live_camera_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("floating_live_lens_button").assertIsDisplayed().performClick()
+    assertEquals(1, cameraClicks)
+    assertEquals(1, lensClicks)
   }
 }

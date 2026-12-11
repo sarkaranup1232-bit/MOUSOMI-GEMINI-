@@ -314,32 +314,32 @@ fun EdgeLightPerimeterOverlay(
         }
       }
 
-      // Layer 1: Wide atmospheric inward RGB glow matching official Gemini video bloom
+      // Layer 1: Wide atmospheric inward RGB glow matching refined Gemini perimeter bloom
       if (params.glowLayerCount >= 3) {
         drawSymmetricRim(
-          strokeWidthPx = baseStrokePx * 3.45f * glowScale,
-          blurRadiusPx = baseStrokePx * 2.55f * glowScale,
-          alphaScale = 0.44f,
-          insetPx = (baseStrokePx * 0.62f).coerceAtLeast(3.5f),
+          strokeWidthPx = baseStrokePx * 2.95f * glowScale,
+          blurRadiusPx = baseStrokePx * 2.15f * glowScale,
+          alphaScale = 0.30f,
+          insetPx = (baseStrokePx * 0.58f).coerceAtLeast(3.2f),
         )
       }
 
       // Layer 2: Luminous mid-halo wrapping all 4 hardware rounded corners flush
       if (params.glowLayerCount >= 2) {
         drawSymmetricRim(
-          strokeWidthPx = baseStrokePx * 1.88f * glowScale,
-          blurRadiusPx = baseStrokePx * 1.12f * glowScale,
-          alphaScale = 0.72f,
-          insetPx = (baseStrokePx * 0.36f).coerceAtLeast(2f),
+          strokeWidthPx = baseStrokePx * 1.65f * glowScale,
+          blurRadiusPx = baseStrokePx * 0.96f * glowScale,
+          alphaScale = 0.54f,
+          insetPx = (baseStrokePx * 0.34f).coerceAtLeast(2f),
         )
       }
 
       // Layer 3: Crisp saturated RGB bezel core aligned concentrically inside physical corners
       drawSymmetricRim(
-        strokeWidthPx = baseStrokePx * 0.94f,
-        blurRadiusPx = baseStrokePx * 0.22f,
-        alphaScale = 0.99f,
-        insetPx = (baseStrokePx * 0.28f).coerceAtLeast(1.5f),
+        strokeWidthPx = baseStrokePx * 0.88f,
+        blurRadiusPx = baseStrokePx * 0.18f,
+        alphaScale = 0.85f,
+        insetPx = (baseStrokePx * 0.26f).coerceAtLeast(1.5f),
       )
 
       nc.restoreToCount(saveCount)

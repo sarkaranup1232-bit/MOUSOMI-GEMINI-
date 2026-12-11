@@ -64,3 +64,13 @@ base64 -w 0 debug.keystore
 ## 6. Downloading & Installing APKs (e.g. Samsung Galaxy M51)
 - **Debug APK (testing):** Open **GitHub → Actions → Android CI & Release Build → latest run → Artifacts → `Mousomi-AI-debug-apk`**, unzip, and install `Mousomi-AI-debug.apk`.
 - **Signed Release APK (production & in-place updates):** Open **GitHub → Releases → `latest`** (or the `Mousomi-AI-release-apk` workflow artifact) and download `Mousomi-AI-release.apk`. Future builds triggered with a higher `versionCode` (automatic via `github.run_number` or manual `workflow_dispatch` input) will update the installed app cleanly when signed with the same release keystore.
+
+## 7. API Key Security, Local Emulator Dev Proxy & Verification
+- **Zero Hardcoded Keys:** Never place Gemini (`AIza...`) or Groq (`gsk_...`) API keys into Kotlin files, `BuildConfig`, `AndroidManifest.xml`, or Git. Enter keys directly in **Settings → API Connection Dashboard**, where they are encrypted locally via Android Keystore (`EncryptedSharedPreferences` / AES-256-GCM fallback).
+- **Local Development Backend Proxy (Debug Builds Only):** In **Settings → API Connection Mode → HTTPS Backend Proxy**, toggle **Use Local Emulator Dev Proxy** in debug builds to connect over HTTP strictly to `http://10.0.2.2:<port>/` (or `localhost` / `127.0.0.1`). Release builds always require `https://` endpoints via `network_security_config.xml` and `SecurityValidator`.
+- **Running JVM & Robolectric Tests:**
+  ```bash
+  ./gradlew :app:testDebugUnitTest
+  ```
+  All automated tests use fake Retrofit / OkHttp HTTP responses and an in-memory Room database without network keys; verify live model availability on-device using your own API keys in the API Connection Dashboard.
+

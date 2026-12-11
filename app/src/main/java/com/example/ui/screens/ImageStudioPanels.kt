@@ -97,6 +97,7 @@ fun PhotoEnhancePanel(
   onRotate90: () -> Unit,
   onFlipHorizontal: () -> Unit,
   onApply: () -> Unit,
+  onConvertToSketch: (charcoal: Boolean) -> Unit = {},
 ) {
   val params = state.adjustments
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -181,6 +182,32 @@ fun PhotoEnhancePanel(
       Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(Modifier.width(8.dp))
       Text("Apply Realistic Enhancement")
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      OutlinedButton(
+        onClick = { onConvertToSketch(false) },
+        enabled = !state.isBusy && state.sourceUriOrPath != null,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("studio_convert_sketch_button"),
+      ) {
+        Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Pencil Sketch")
+      }
+      OutlinedButton(
+        onClick = { onConvertToSketch(true) },
+        enabled = !state.isBusy && state.sourceUriOrPath != null,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("studio_convert_charcoal_sketch_button"),
+      ) {
+        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Charcoal Sketch")
+      }
     }
   }
 }
@@ -414,6 +441,7 @@ fun CreativeAiEditPanel(
   state: ImageStudioUiState,
   onPromptChanged: (String) -> Unit,
   onApply: () -> Unit,
+  onConvertToSketch: (charcoal: Boolean) -> Unit = {},
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     OutlinedTextField(
@@ -455,6 +483,19 @@ fun CreativeAiEditPanel(
       Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(Modifier.width(8.dp))
       Text("Execute Creative AI Edit")
+    }
+
+    if (state.sourceUriOrPath != null) {
+      OutlinedButton(
+        onClick = { onConvertToSketch(false) },
+        enabled = !state.isBusy,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("studio_creative_sketch_button"),
+      ) {
+        Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Convert Photo to On-Device Sketch")
+      }
     }
   }
 }

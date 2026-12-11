@@ -136,10 +136,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import kotlinx.coroutines.delay
 import com.example.core.edge.EdgeLightRenderParams
 import com.example.core.edge.EdgeLightStateMapper
 import com.example.core.voice.LiveConnectionState
@@ -493,6 +495,11 @@ fun ModelSelectionBottomSheet(
         Triple(
           com.example.domain.model.VerifiedModelCatalog.BALANCED_CODING_36_ID,
           "3.6 Flash Mode" to "Balanced Coding & Smart Tasks",
+          AiModelOption.GEMINI_4_HYDROGEN,
+        ),
+        Triple(
+          com.example.domain.model.VerifiedModelCatalog.FAST_FLASH_LITE_31_ID,
+          "3.1 Flash-Lite Mode" to "Ultra-Fast Low-Latency Gemini 3.1",
           AiModelOption.GEMINI_4_HYDROGEN,
         ),
         Triple(
@@ -894,6 +901,12 @@ fun ImageToolsBottomSheet(
           modifier = Modifier.weight(1f).testTag("img_tool_remove_bg"),
         )
         AttachmentTile(
+          icon = Icons.Outlined.Brush,
+          label = "Photo Sketch",
+          onClick = { onSelectImageAction("photo_to_sketch") },
+          modifier = Modifier.weight(1f).testTag("img_tool_sketch"),
+        )
+        AttachmentTile(
           icon = Icons.Outlined.TextFields,
           label = "Add Text",
           onClick = { onSelectImageAction("add_text") },
@@ -1042,6 +1055,7 @@ fun ProfileAccountDialog(
   authSession: com.example.domain.auth.AuthUserSession = com.example.domain.auth.AuthUserSession(),
   onOpenSettings: () -> Unit,
   onOpenPermissions: () -> Unit = {},
+  onSignInWithGoogle: (() -> Unit)? = null,
   onSignOut: (() -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
@@ -1131,12 +1145,16 @@ fun ProfileAccountDialog(
           Text("Permissions & Privacy")
         }
 
-        if ((authSession.isSignedIn || authSession.isGuest) && onSignOut != null) {
+        if ((authSession.isSignedIn || authSession.isGuest) && (onSignOut != null || onSignInWithGoogle != null)) {
           Spacer(modifier = Modifier.height(8.dp))
           OutlinedButton(
             onClick = {
               onDismiss()
-              onSignOut()
+              if (authSession.isGuest && onSignInWithGoogle != null) {
+                onSignInWithGoogle()
+              } else {
+                onSignOut?.invoke()
+              }
             },
             shape = RoundedCornerShape(14.dp),
             border =
@@ -1284,6 +1302,8 @@ fun GeminiLiveOverlay(
   voiceGender: VoiceGender = VoiceGender.FEMALE,
   latestAssistantText: String = "",
   latestUserText: String = "",
+  liveWelcomeBanner: String = "",
+  onDismissWelcomeBanner: () -> Unit = {},
   showTranscript: Boolean = true,
   onSelectVoiceGender: (VoiceGender) -> Unit = {},
   onStartListening: () -> Unit,
@@ -1334,8 +1354,25 @@ fun GeminiLiveOverlay(
       }
     }
   var followUpText by remember { mutableStateOf("") }
+  var isFollowUpFocused by remember { mutableStateOf(false) }
   var showControlsDrawer by remember { mutableStateOf(false) }
   var transcriptVisible by remember { mutableStateOf(showTranscript) }
+  var welcomeAutoDismissed by remember(liveWelcomeBanner) { mutableStateOf(false) }
+  val isActivelyTyping = followUpText.isNotEmpty() || isFollowUpFocused
+
+  androidx.compose.runtime.LaunchedEffect(liveWelcomeBanner) {
+    if (liveWelcomeBanner.isNotBlank()) {
+      delay(5_000L)
+      welcomeAutoDismissed = true
+      onDismissWelcomeBanner()
+    }
+  }
+  androidx.compose.runtime.LaunchedEffect(isActivelyTyping) {
+    if (isActivelyTyping && liveWelcomeBanner.isNotBlank()) {
+      welcomeAutoDismissed = true
+      onDismissWelcomeBanner()
+    }
+  }
 
   if (isVideoCameraEnabled) {
     LiveVideoCameraStage(
@@ -1415,7 +1452,7 @@ fun GeminiLiveOverlay(
           assistantEdgeGlowEnabled = true,
           preset = EdgeLightPreset.GEMINI_FLOW,
           intensity = EdgeLightIntensity.BRIGHT,
-          brightness = 0.92f,
+          brightness = 0.72f,
           borderThicknessDp = 5.0f,
           cornerRadiusDp = 42f,
         ),
@@ -1643,7 +1680,23 @@ fun GeminiLiveOverlay(
           voiceState is VoiceState.Error -> voiceState.message
           else -> null
         }
-      if (!liveErrorMessage.isNullOrBlank()) {
+      if (liveWelcomeBanner.isNotBlank() && !welcomeAutoDismissed && !isActivelyTyping) {
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = Color(0xFF102240).copy(alpha = 0.88f),
+          border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.36f)),
+          modifier = Modifier.fillMaxWidth().testTag("live_welcome_banner_card"),
+        ) {
+          Text(
+            text = liveWelcomeBanner,
+            color = Color.White.copy(alpha = 0.94f),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+          )
+        }
+      }
+
+      if (!liveErrorMessage.isNullOrBlank() && !isActivelyTyping) {
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = Color(0xFF2B1418).copy(alpha = 0.90f),
@@ -1675,7 +1728,7 @@ fun GeminiLiveOverlay(
         }
       }
 
-      if (transcriptVisible && (activeUserTranscript.isNotBlank() || latestAssistantText.isNotBlank())) {
+      if (transcriptVisible && !isActivelyTyping && (activeUserTranscript.isNotBlank() || latestAssistantText.isNotBlank())) {
         Surface(
           shape = RoundedCornerShape(20.dp),
           color = Color(0xFF121622).copy(alpha = 0.86f),
@@ -1817,7 +1870,17 @@ fun GeminiLiveOverlay(
                         }
                       }
                     ),
-                  modifier = Modifier.fillMaxWidth().testTag("live_follow_up_input"),
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .onFocusChanged { focusState ->
+                        isFollowUpFocused = focusState.isFocused
+                        if (focusState.isFocused) {
+                          welcomeAutoDismissed = true
+                          onDismissWelcomeBanner()
+                        }
+                      }
+                      .testTag("live_follow_up_input"),
                 )
               }
               IconButton(

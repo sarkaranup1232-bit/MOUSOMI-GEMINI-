@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,11 +83,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import coil.compose.AsyncImage
 import com.example.core.assistant.AssistantRoleHelper
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -96,10 +103,14 @@ import com.example.R
 import com.example.core.voice.HotwordCapabilityReport
 import com.example.core.voice.HotwordCapabilityState
 import com.example.core.voice.VoiceOptionInfo
+import com.example.data.repository.UsageDashboardSummary
+import com.example.domain.auth.AuthUserSession
 import com.example.domain.model.ActivationHealthStatus
 import com.example.domain.model.ConnectionMode
 import com.example.domain.model.DetectedProviderKind
 import com.example.domain.model.LiveDiscoveredModel
+import com.example.domain.model.ModelManagerState
+import com.example.domain.model.ModelRegistryEntry
 import com.example.domain.model.OneTapActivationResult
 import com.example.domain.model.ProviderConnectionHealth
 import com.example.domain.model.ProviderTestReport
@@ -108,6 +119,8 @@ import com.example.domain.model.ResponseLanguage
 import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.model.VoiceGender
 import com.example.domain.model.VoicePreferences
+import com.example.ui.components.CentralizedModelManagerCard
+import com.example.ui.components.UsageAndCostMonitorCard
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ElectricBlue
@@ -115,6 +128,8 @@ import com.example.ui.theme.LocalMousomiColors
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.WarmAmber
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -182,10 +197,32 @@ fun SettingsScreen(
   onPreferredVoiceNameChange: (String) -> Unit = {},
   onRefreshVoices: () -> Unit = {},
   onPreviewVoice: () -> Unit = {},
+  modelManagerState: ModelManagerState = ModelManagerState(),
+  usageDashboardSummary: UsageDashboardSummary = UsageDashboardSummary(),
+  selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+  allowAutomaticModelFallback: Boolean = false,
+  paidEndpointsAuthorized: Boolean = false,
+  useLocalDevProxy: Boolean = false,
+  onRemoveGeminiKey: () -> Unit = {},
+  onRemoveGroqKey: () -> Unit = {},
+  onSelectRegistryModel: (ModelRegistryEntry) -> Unit = {},
+  onSelectTtsModel: (String) -> Unit = {},
+  onAllowAutomaticModelFallbackChange: (Boolean) -> Unit = {},
+  onPaidEndpointsAuthorizedChange: (Boolean) -> Unit = {},
+  onUseLocalDevProxyChange: (Boolean) -> Unit = {},
+  onResetUsageStats: () -> Unit = {},
+  authSession: AuthUserSession = AuthUserSession(),
+  isSigningInWithGoogle: Boolean = false,
+  googleSignInError: String? = null,
+  onSignInWithGoogle: (Activity) -> Unit = {},
+  onSyncCloudNow: () -> Unit = {},
+  onSignOut: () -> Unit = {},
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
 
+  val context = LocalContext.current
+  val hostActivity = remember(context) { context.findSettingsActivity() }
   val colors = LocalMousomiColors.current
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
@@ -254,6 +291,47 @@ fun SettingsScreen(
           color = colors.mutedText,
         )
 
+        GoogleAccountCloudSyncCard(
+          authSession = authSession,
+          isSigningIn = isSigningInWithGoogle,
+          signInError = googleSignInError,
+          onSignInClick = {
+            hostActivity?.let(onSignInWithGoogle)
+              ?: scope.launch { snackbarHostState.showSnackbar("Activity unavailable for Google Sign-In.") }
+          },
+          onSyncNowClick = {
+            onSyncCloudNow()
+            scope.launch { snackbarHostState.showSnackbar("Syncing profile & chats with Firestore…") }
+          },
+          onSignOutClick = onSignOut,
+        )
+
+        // Active API Connection & Provider Overview Banner
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.35f)),
+          tonalElevation = 2.dp,
+          modifier = Modifier.fillMaxWidth().testTag("api_connection_overview_banner"),
+        ) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = "Active Provider: ${modelManagerState.activeProvider.name} · Model: ${modelManagerState.selectedTextModelId}",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+              color = NeonCyan,
+            )
+            Text(
+              text =
+                "Gemini: ${if (geminiApiKey.isNotBlank()) "Configured" else "Not Set"} · " +
+                  "Groq: ${if (groqApiKey.isNotBlank()) "Configured" else "Not Set"} · " +
+                  "Image: ${modelManagerState.selectedImageModelId}",
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.mutedText,
+            )
+          }
+        }
+
         // One-Tap API Activation Card
         OneTapApiActivationCard(
           apiKeyInput = oneTapApiKeyInput,
@@ -274,7 +352,7 @@ fun SettingsScreen(
         // Separate Top-Level Google Gemini API Card (Strict Two-API Architecture)
         ProviderConfigAndDiscoveryCard(
           title = "Google Gemini API",
-          subtitle = "Responses, Vision, Live Voice & Google Search Grounding (powers live search for both Gemini & Groq)",
+          subtitle = "Responses, Vision, Live Voice, TTS & Paid Image Generation. Google Search Grounding powers live web results.",
           keyLabel = stringResource(R.string.settings_gemini_key_label),
           keyPlaceholder = stringResource(R.string.settings_gemini_key_placeholder),
           apiKey = geminiApiKey,
@@ -289,12 +367,12 @@ fun SettingsScreen(
           recommendedQuickSelectIds =
             listOf(
               VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
-              VerifiedModelCatalog.NEON_GROUNDING_MODEL_ID,
-              VerifiedModelCatalog.DEFAULT_LIVE_AUDIO_MODEL_ID,
               VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
-              VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
+              VerifiedModelCatalog.FAST_FLASH_LITE_31_ID,
+              VerifiedModelCatalog.REALTIME_VOICE_38_MODEL_ID,
+              VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
               VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
-              "gemini-3.1-flash-lite-image",
+              VerifiedModelCatalog.FLASH_LITE_31_IMAGE_MODEL_ID,
             ),
           keyPortalLabel = "Get Gemini API Key (Google AI Studio)",
           keyPortalUrl = "https://aistudio.google.com/app/apikey",
@@ -305,15 +383,17 @@ fun SettingsScreen(
             }
           },
           onTestConnection = onTestGeminiConnection,
+          onRemoveKey = onRemoveGeminiKey,
           onSelectDiscoveredModel = onSelectDiscoveredGeminiModel,
           keyFieldTestTag = "gemini_api_key_input",
           testButtonTestTag = "test_gemini_connection_button",
+          removeKeyButtonTestTag = "remove_gemini_key_button",
         )
 
         // Separate Top-Level Groq API Card (Strict Two-API Architecture)
         ProviderConfigAndDiscoveryCard(
           title = "Groq API",
-          subtitle = "Ultra-fast reasoning & chat. Live search uses Gemini Google Search Grounding and feeds sources to your selected Groq model.",
+          subtitle = "Dynamic model catalog for fast chat, reasoning, vision, and Whisper audio transcription.",
           keyLabel = stringResource(R.string.settings_groq_key_label),
           keyPlaceholder = stringResource(R.string.settings_groq_key_placeholder),
           apiKey = groqApiKey,
@@ -341,9 +421,29 @@ fun SettingsScreen(
             }
           },
           onTestConnection = onTestGroqConnection,
+          onRemoveKey = onRemoveGroqKey,
           onSelectDiscoveredModel = onSelectDiscoveredGroqModel,
           keyFieldTestTag = "groq_api_key_input",
           testButtonTestTag = "test_groq_connection_button",
+          removeKeyButtonTestTag = "remove_groq_key_button",
+        )
+
+        // Centralized Model Manager (Provider, Tier, Availability, Modalities, Endpoints)
+        CentralizedModelManagerCard(
+          modelManagerState = modelManagerState,
+          onSelectRegistryModel = onSelectRegistryModel,
+          onRefreshGeminiModels = onTestGeminiConnection,
+          onRefreshGroqModels = onTestGroqConnection,
+        )
+
+        // Usage, Quota Headers, Cost Estimate & Safety Policy Controls
+        UsageAndCostMonitorCard(
+          usageSummary = usageDashboardSummary,
+          allowAutomaticModelFallback = allowAutomaticModelFallback,
+          paidEndpointsAuthorized = paidEndpointsAuthorized,
+          onAllowAutomaticModelFallbackChange = onAllowAutomaticModelFallbackChange,
+          onPaidEndpointsAuthorizedChange = onPaidEndpointsAuthorizedChange,
+          onResetUsageStats = onResetUsageStats,
         )
 
         // Adaptive Theme Mode Section
@@ -465,14 +565,33 @@ fun SettingsScreen(
                   OutlinedTextField(
                     value = proxyBaseUrl,
                     onValueChange = onProxyBaseUrlChange,
-                    label = { Text("HTTPS Backend Proxy URL") },
-                    placeholder = { Text("https://api.your-proxy.com/") },
+                    label = { Text("Backend Proxy URL (HTTPS or Debug Emulator)") },
+                    placeholder = { Text("https://api.your-proxy.com/ or http://10.0.2.2:8080/") },
                     leadingIcon = { Icon(Icons.Outlined.Cloud, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth().testTag("proxy_url_input"),
                   )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text("Use Local Emulator Dev Proxy", style = MaterialTheme.typography.bodyMedium)
+                      Text(
+                        text = "Sets http://10.0.2.2:8080/ (allowed only in debug builds)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.mutedText,
+                      )
+                    }
+                    Switch(
+                      checked = useLocalDevProxy,
+                      onCheckedChange = onUseLocalDevProxyChange,
+                      modifier = Modifier.testTag("local_dev_proxy_switch"),
+                    )
+                  }
                 }
 
                 OutlinedTextField(
@@ -765,8 +884,27 @@ fun SettingsScreen(
               Text("Play Voice Preview")
             }
 
+            Text("Speech Synthesis Engine (Gemini Cloud TTS vs Device TTS)", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              val ttsChoices =
+                listOf("android_tts" to "Local Android TTS") +
+                  VerifiedModelCatalog.geminiTtsModelIds.map { it to it }
+              ttsChoices.forEach { (id, label) ->
+                FilterChip(
+                  selected = selectedTtsModelId.equals(id, ignoreCase = true),
+                  onClick = { onSelectTtsModel(id) },
+                  label = { Text(label) },
+                  modifier = Modifier.testTag("tts_engine_chip_$id"),
+                )
+              }
+            }
+
             Text(
-              text = "Note: Chat voice & previews use your device's local Android / Google TTS engine; Gemini Live Duplex Voice uses cloud Gemini Live audio when active.",
+              text = "Select a Gemini TTS model (requires Gemini API key) for studio-grade neural speech, or Local Android TTS for offline playback.",
               style = MaterialTheme.typography.labelSmall,
               color = colors.mutedText,
             )
@@ -1231,9 +1369,11 @@ private fun ProviderConfigAndDiscoveryCard(
   keyPortalTestTag: String = "",
   onSaveKey: () -> Unit,
   onTestConnection: () -> Unit,
+  onRemoveKey: (() -> Unit)? = null,
   onSelectDiscoveredModel: (String) -> Unit,
   keyFieldTestTag: String,
   testButtonTestTag: String,
+  removeKeyButtonTestTag: String = "",
 ) {
   val colors = LocalMousomiColors.current
   val uriHandler = LocalUriHandler.current
@@ -1386,14 +1526,52 @@ private fun ProviderConfigAndDiscoveryCard(
             Text("Test & Load", color = Color.White, maxLines = 1)
           }
         }
+        if (onRemoveKey != null && apiKey.isNotBlank()) {
+          IconButton(
+            onClick = onRemoveKey,
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .let { mod -> if (removeKeyButtonTestTag.isNotBlank()) mod.testTag(removeKeyButtonTestTag) else mod },
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.DeleteOutline,
+              contentDescription = "Remove $title key",
+              tint = Color(0xFFFCA5A5),
+            )
+          }
+        }
       }
 
       if (report != null) {
-        Text(
-          text = report.message,
-          style = MaterialTheme.typography.bodySmall,
-          color = healthColor,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = report.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = healthColor,
+          )
+          val diagParts = buildList {
+            report.httpStatusCode?.let { add("HTTP $it") }
+            report.rateLimitInfo?.takeIf { it.isNotBlank() }?.let { add(it) }
+            report.lastSuccessfulTestAtMs?.let { ts ->
+              add("Last OK: ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ts))}")
+            }
+          }
+          if (diagParts.isNotEmpty()) {
+            Text(
+              text = diagParts.joinToString(" · "),
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.mutedText,
+            )
+          }
+          if (!report.errorDetail.isNullOrBlank()) {
+            Text(
+              text = "Error detail: ${report.errorDetail}",
+              style = MaterialTheme.typography.labelSmall,
+              color = Color(0xFFFCA5A5),
+            )
+          }
+        }
       }
 
       val quickModels = remember(discoveredModels, recommendedQuickSelectIds) {
@@ -1442,3 +1620,159 @@ private fun ProviderConfigAndDiscoveryCard(
     }
   }
 }
+
+@Composable
+private fun GoogleAccountCloudSyncCard(
+  authSession: AuthUserSession,
+  isSigningIn: Boolean,
+  signInError: String?,
+  onSignInClick: () -> Unit,
+  onSyncNowClick: () -> Unit,
+  onSignOutClick: () -> Unit,
+) {
+  val colors = LocalMousomiColors.current
+  val isGoogleSignedIn = authSession.isSignedIn && !authSession.isGuest && authSession.uid.isNotBlank()
+  val displayTitle =
+    when {
+      isGoogleSignedIn && authSession.displayName.isNotBlank() -> authSession.displayName
+      authSession.isGuest -> "Guest Mode (Local Only)"
+      else -> "Not Signed In"
+    }
+  val subtitleText =
+    when {
+      isGoogleSignedIn && !authSession.email.isNullOrBlank() ->
+        "${authSession.email} · Firestore Cloud Sync Active"
+      isGoogleSignedIn -> "Signed in with Google · Firestore Cloud Sync Active"
+      else -> "Sign in with Google to sync conversations, settings, and Firebase AI Logic across devices."
+    }
+  val initial = displayTitle.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+
+  Surface(
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color =
+          if (isGoogleSignedIn) NeonGreen.copy(alpha = 0.45f)
+          else ElectricBlue.copy(alpha = 0.45f),
+      ),
+    tonalElevation = 2.dp,
+    modifier = Modifier.fillMaxWidth().testTag("settings_google_account_card"),
+  ) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Box(
+          modifier = Modifier.size(44.dp).clip(CircleShape).background(colors.avatarOrange),
+          contentAlignment = Alignment.Center,
+        ) {
+          val photo = authSession.photoUrl?.takeIf { isGoogleSignedIn && it.isNotBlank() }
+          if (photo != null) {
+            AsyncImage(
+              model = photo,
+              contentDescription = "Google account profile picture",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize().clip(CircleShape),
+            )
+          } else {
+            Text(
+              text = initial,
+              color = Color.White,
+              fontFamily = DisplayFontFamily,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 18.sp,
+            )
+          }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = displayTitle,
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = subtitleText,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isGoogleSignedIn) NeonGreen else colors.mutedText,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      if (!signInError.isNullOrBlank()) {
+        Text(
+          text = signInError,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.testTag("settings_google_signin_error"),
+        )
+      }
+
+      if (isGoogleSignedIn) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedButton(
+            onClick = onSyncNowClick,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_sync_cloud_now_button"),
+          ) {
+            Icon(Icons.Outlined.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Sync Now", maxLines = 1)
+          }
+          OutlinedButton(
+            onClick = onSignOutClick,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_google_sign_out_button"),
+          ) {
+            Text(
+              text = "Sign Out",
+              color = MaterialTheme.colorScheme.error,
+              maxLines = 1,
+            )
+          }
+        }
+      } else {
+        Button(
+          onClick = onSignInClick,
+          enabled = !isSigningIn,
+          shape = RoundedCornerShape(14.dp),
+          colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_google_sign_in_button"),
+        ) {
+          if (isSigningIn) {
+            CircularProgressIndicator(
+              color = Color.White,
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Signing in with Google…", color = Color.White)
+          } else {
+            Icon(Icons.Outlined.Cloud, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Sign in with Google", color = Color.White, fontWeight = FontWeight.SemiBold)
+          }
+        }
+      }
+    }
+  }
+}
+
+private tailrec fun Context.findSettingsActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findSettingsActivity()
+    else -> null
+  }

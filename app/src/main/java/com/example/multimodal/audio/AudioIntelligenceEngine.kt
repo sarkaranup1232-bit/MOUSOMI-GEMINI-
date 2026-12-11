@@ -16,12 +16,14 @@ import com.example.ai.provider.dto.GeminiPart
 import com.example.ai.provider.dto.ProxyAudioRequest
 import com.example.core.network.RetryPolicy
 import com.example.core.security.SecurityValidator
+import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.model.AiModelSpec
 import com.example.domain.model.AppSettings
 import com.example.domain.model.AudioAnalysisResult
 import com.example.domain.model.AudioTranscriptSegment
 import com.example.domain.model.ConnectionMode
 import com.example.domain.model.ProviderType
+import com.example.domain.model.VerifiedModelCatalog
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.Serializable
@@ -51,6 +53,7 @@ class AudioIntelligenceEngine @Inject constructor(
   private val providers: Map<ProviderType, @JvmSuppressWildcards AiProvider>,
   private val json: Json,
   private val firebaseAiLogicService: FirebaseAiLogicService? = null,
+  private val usageTracker: UsageAndCostTracker? = null,
 ) {
 
   suspend fun analyzeAudio(
@@ -69,7 +72,7 @@ class AudioIntelligenceEngine @Inject constructor(
       // Strategy 1: Backend HTTPS Proxy audio endpoint
       if (settings.connectionMode == ConnectionMode.BACKEND_PROXY) {
         val baseUrl =
-          securityValidator.validateHttpsUrl(settings.proxyBaseUrl).getOrElse {
+          securityValidator.validateBackendProxyUrl(settings.proxyBaseUrl).getOrElse {
             return Result.failure(it)
           }
         onProgress("Uploading audio to HTTPS backend transcription gateway…")
@@ -208,10 +211,26 @@ class AudioIntelligenceEngine @Inject constructor(
           responseFormat = formatPart,
         )
       }
+    usageTracker?.recordRateLimitHeaders(ProviderType.GROQ, resp.headers(), resp.code())
     if (!resp.isSuccessful) {
-      error("Groq Whisper error (HTTP ${resp.code()}).")
+      val errMsg = "Groq Whisper error (HTTP ${resp.code()})."
+      usageTracker?.recordError(
+        provider = ProviderType.GROQ,
+        modelId = VerifiedModelCatalog.GROQ_WHISPER_STT_MODEL_ID,
+        operationType = "AUDIO_STT",
+        httpStatusCode = resp.code(),
+        errorMessage = errMsg,
+      )
+      error(errMsg)
     }
     val body = resp.body() ?: error("Empty Whisper transcription response.")
+    usageTracker?.recordSuccess(
+      provider = ProviderType.GROQ,
+      modelId = VerifiedModelCatalog.GROQ_WHISPER_STT_MODEL_ID,
+      operationType = "AUDIO_STT",
+      audioSeconds = body.duration ?: 0.0,
+      httpStatusCode = resp.code(),
+    )
     val segments =
       body.segments.map { seg ->
         AudioTranscriptSegment(

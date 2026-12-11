@@ -104,8 +104,8 @@ fun AuthScreen(
   val isGoogleSignInConfigured = remember(authGateway) { authGateway.isGoogleSignInConfigured() }
   val googleSignInConfigNotice = remember(authGateway) { authGateway.googleSignInConfigurationMessage() }
 
-  LaunchedEffect(Unit) {
-    val signedIn = authGateway.attemptSilentSignIn()
+  LaunchedEffect(activity) {
+    val signedIn = authGateway.attemptSilentSignIn(activity)
     isAttemptingSilent = false
     if (signedIn) {
       onAuthSuccess()

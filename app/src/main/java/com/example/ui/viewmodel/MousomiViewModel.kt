@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -71,6 +72,7 @@ import com.example.core.security.SecurityValidator
 import com.example.core.storage.TempMediaCacheManager
 import com.example.core.voice.DictationTranscriptMerger
 import com.example.core.voice.GeminiLiveVoiceEngine
+import com.example.core.voice.GeminiTtsService
 import com.example.core.voice.LiveConnectionState
 import com.example.core.voice.LiveSessionPhase
 import com.example.core.voice.LiveVoiceControlCommand
@@ -85,7 +87,9 @@ import com.example.data.repository.AddOnRepository
 import com.example.data.repository.ChatRepositoryImpl
 import com.example.data.repository.Part4OperationsRepository
 import com.example.data.repository.Part5Repository
+import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.agent.AutonomousAgentOrchestrator
+import com.example.domain.auth.GoogleSignInOutcome
 import com.example.domain.auth.OptionalAuthGateway
 import com.example.domain.memory.LongTermMemoryManager
 import com.example.domain.memory.MemoryWriteOutcome
@@ -113,12 +117,16 @@ import com.example.domain.model.ImageAdjustmentParams
 import com.example.domain.model.ImageEditFeatureType
 import com.example.domain.model.ImageGenerationStatus
 import com.example.domain.model.ImageProcessingSource
+import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.LensAnalysisResult
 import com.example.domain.model.LensFollowUpTurn
 import com.example.domain.model.LiveDiscoveredModel
 import com.example.domain.model.ManagedTaskItem
 import com.example.domain.model.MediaAttachmentKind
 import com.example.domain.model.MemoryCategory
+import com.example.domain.model.ModelAvailabilityStatus
+import com.example.domain.model.ModelManager
+import com.example.domain.model.ModelRegistryEntry
 import com.example.domain.model.NormBoundingBox
 import com.example.domain.model.NormPoint
 import com.example.domain.model.NotificationIntelligenceConfig
@@ -131,6 +139,7 @@ import com.example.domain.model.PosterDesignSpec
 import com.example.domain.model.PrivacyAndPerformanceConfig
 import com.example.domain.model.ProcessedImagePayload
 import com.example.domain.model.ProviderTestReport
+import com.example.domain.model.ProviderType
 import com.example.domain.model.ReminderItemType
 import com.example.domain.model.ResponseBlock
 import com.example.domain.model.ResponseLanguage
@@ -154,6 +163,7 @@ import com.example.ui.model.AttachmentPreview
 import com.example.ui.model.ChatMessage
 import com.example.ui.model.InputMode
 import com.example.ui.model.MousomiUiState
+import com.example.ui.model.PendingPaidImageConfirmation
 import com.example.ui.model.SuggestionIconType
 import com.example.ui.model.SuggestionItem
 import com.example.ui.theme.AppThemeMode
@@ -234,6 +244,9 @@ class MousomiViewModel @Inject constructor(
   private val imageStudioFacade: ImageStudioFacade? = null,
   private val torchController: TorchController? = null,
   private val soundFixAudioEngine: SoundFixAudioEngine? = null,
+  private val modelManager: ModelManager? = null,
+  private val usageTracker: UsageAndCostTracker? = null,
+  private val geminiTtsService: GeminiTtsService? = null,
 ) : ViewModel() {
 
   constructor(
@@ -299,6 +312,9 @@ class MousomiViewModel @Inject constructor(
     imageStudioFacade = null,
     torchController = null,
     soundFixAudioEngine = null,
+    modelManager = null,
+    usageTracker = null,
+    geminiTtsService = null,
   )
 
   val geometryEngineForUi: SelectionGeometryEngine by lazy {
@@ -350,7 +366,12 @@ class MousomiViewModel @Inject constructor(
   private var nextRequestDeepResearchFlag: Boolean = false
   private var pendingOpenLiveAfterPermission: Boolean = false
   private var pendingLiveGreeting: Boolean = false
+  private var hasShownLiveWelcomeInSession: Boolean = false
+  private var liveWelcomeDismissJob: Job? = null
   private var dictationCommittedPrefix: String = ""
+  private var continuousRestartJob: Job? = null
+  private var continuousSilentRetryCount: Int = 0
+  private var continuousBusyRetryCount: Int = 0
 
   init {
     observeAuthAndCloudSync()
@@ -369,8 +390,12 @@ class MousomiViewModel @Inject constructor(
     emergencyStopController?.registerStopListener {
       activeGenerationJob?.cancel()
       activeGenerationJob = null
+      continuousRestartJob?.cancel()
+      continuousRestartJob = null
       activeAssistantMessageId = null
       silentRetryCount = 0
+      continuousSilentRetryCount = 0
+      continuousBusyRetryCount = 0
       pendingOpenLiveAfterPermission = false
       dictationCommittedPrefix = ""
       screenSelectionManager?.stopAndCleanup()
@@ -386,6 +411,7 @@ class MousomiViewModel @Inject constructor(
             isInlineDictationSessionActive = false,
             isInlineDictationPaused = false,
             inlineDictationError = null,
+            continuousDictationTurns = 0,
             isUsingGeminiLiveSocket = false,
             liveAssistantTranscript = "",
             liveSessionPhase = LiveSessionPhase.IDLE,
@@ -497,6 +523,100 @@ class MousomiViewModel @Inject constructor(
       }
   }
 
+  fun onSignInWithGoogle(activity: Activity) {
+    val gateway = authGateway
+    if (gateway == null) {
+      _uiState.update {
+        it.copy(
+          isGoogleSignInInProgress = false,
+          googleSignInError = "Google Sign-In service is unavailable.",
+          statusToastMessage = "Google Sign-In service is unavailable.",
+        )
+      }
+      return
+    }
+    if (_uiState.value.isGoogleSignInInProgress) return
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(isGoogleSignInInProgress = true, googleSignInError = null)
+      }
+      when (val outcome = gateway.signInWithGoogle(activity)) {
+        is GoogleSignInOutcome.Success -> {
+          val session = outcome.session
+          _uiState.update {
+            it.copy(
+              authSession = session,
+              isGoogleSignInInProgress = false,
+              googleSignInError = null,
+              statusToastMessage = "Signed in as ${session.displayName}",
+            )
+          }
+          if (session.isSignedIn && !session.isGuest && session.uid.isNotBlank() && firestoreSync != null) {
+            firestoreSync.syncUserProfileAndPreferences(
+              displayName = session.displayName,
+              email = session.email,
+              photoUrl = session.photoUrl,
+              settings = buildCurrentAppSettingsSnapshot(),
+            )
+            startFirestoreConversationsObserver()
+            observeActiveConversationMessages(_uiState.value.activeConversationId)
+          }
+        }
+        GoogleSignInOutcome.Cancelled -> {
+          _uiState.update {
+            it.copy(
+              isGoogleSignInInProgress = false,
+              googleSignInError = null,
+            )
+          }
+        }
+        is GoogleSignInOutcome.Error -> {
+          _uiState.update {
+            it.copy(
+              isGoogleSignInInProgress = false,
+              googleSignInError = outcome.message,
+              statusToastMessage = outcome.message,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  fun onSyncCloudNow() {
+    val session = authGateway?.getCurrentSession() ?: _uiState.value.authSession
+    if (!session.isSignedIn || session.isGuest || session.uid.isBlank()) {
+      _uiState.update {
+        it.copy(statusToastMessage = "Sign in with Google to sync preferences and chats.")
+      }
+      return
+    }
+    val sync = firestoreSync
+    if (sync == null) {
+      _uiState.update {
+        it.copy(statusToastMessage = "Cloud sync is not available in this build.")
+      }
+      return
+    }
+    viewModelScope.launch {
+      val result = sync.syncUserProfileAndPreferences(
+        displayName = session.displayName,
+        email = session.email,
+        photoUrl = session.photoUrl,
+        settings = buildCurrentAppSettingsSnapshot(),
+      )
+      startFirestoreConversationsObserver()
+      observeActiveConversationMessages(_uiState.value.activeConversationId)
+      _uiState.update {
+        it.copy(
+          statusToastMessage =
+            if (result.isSuccess) "Synced profile, preferences & chats to Cloud."
+            else result.exceptionOrNull()?.localizedMessage ?: "Cloud sync failed.",
+        )
+      }
+    }
+  }
+
   fun onSignOut() {
     stopCloudAndMediaSessions()
     viewModelScope.launch {
@@ -507,6 +627,8 @@ class MousomiViewModel @Inject constructor(
   private fun stopCloudAndMediaSessions() {
     activeGenerationJob?.cancel()
     activeGenerationJob = null
+    continuousRestartJob?.cancel()
+    continuousRestartJob = null
     firestoreConversationsJob?.cancel()
     firestoreMessagesJob?.cancel()
     messagesObserverJob?.cancel()
@@ -547,9 +669,13 @@ class MousomiViewModel @Inject constructor(
         val savedOpMode =
           runCatching { OperatingMode.valueOf(settings.operatingModeName) }
             .getOrDefault(OperatingMode.NORMAL_CHAT)
+        val savedQuality =
+          runCatching { ImageQualityPreset.valueOf(settings.imageQualityPresetName) }
+            .getOrDefault(ImageQualityPreset.STANDARD)
         notificationEngine?.updateConfig(settings.notificationConfig)
         screenShareSessionManager?.updateConfig(settings.screenIntelligenceConfig)
         performanceMonitor?.schedulePeriodicCacheCleanup(settings.privacyPerformanceConfig.autoCleanupTempFiles)
+        modelManager?.syncWithSettings(settings)
 
         _uiState.update { current ->
           val hydratedActivation =
@@ -588,7 +714,27 @@ class MousomiViewModel @Inject constructor(
             privacyPerformanceConfig = settings.privacyPerformanceConfig,
             activationResult = hydratedActivation,
             availableTtsVoices = voiceController.getAvailableVoices(settings.voicePreferences.preferredLanguage),
+            selectedTtsModelId = settings.selectedTtsModelId,
+            imageQualityPreset = savedQuality,
+            allowAutomaticModelFallback = settings.allowAutomaticModelFallback,
+            paidEndpointsAuthorized = settings.paidEndpointsAuthorized,
+            useLocalDevProxy = settings.useLocalDevProxy,
+            imageStudioState = current.imageStudioState.copy(qualityPreset = savedQuality),
           )
+        }
+      }
+    }
+    modelManager?.let { mgr ->
+      viewModelScope.launch {
+        mgr.state.collectLatest { mmState ->
+          _uiState.update { it.copy(modelManagerState = mmState) }
+        }
+      }
+    }
+    usageTracker?.let { tracker ->
+      viewModelScope.launch {
+        tracker.observeDashboardSummary().collectLatest { summary ->
+          _uiState.update { it.copy(usageDashboardSummary = summary) }
         }
       }
     }
@@ -911,6 +1057,10 @@ class MousomiViewModel @Inject constructor(
 
         when (vState) {
           is VoiceState.Listening -> {
+            if (vState.partialTranscript.isNotBlank()) {
+              continuousSilentRetryCount = 0
+              continuousBusyRetryCount = 0
+            }
             _uiState.update { state ->
               val updatedInput =
                 if (!state.isGeminiLiveOpen &&
@@ -932,6 +1082,8 @@ class MousomiViewModel @Inject constructor(
           }
           is VoiceState.TranscriptReady -> {
             silentRetryCount = 0
+            continuousSilentRetryCount = 0
+            continuousBusyRetryCount = 0
             val transcript = vState.transcript.trim()
             if (inLiveOverlay) {
               _uiState.update { state ->
@@ -953,7 +1105,7 @@ class MousomiViewModel @Inject constructor(
                 voiceController.startListening(snapshotBefore.voicePreferences.preferredLanguage)
               }
             } else {
-              // Standard Chat Bar multi-turn dictation: insert/append into inputText for review & editing (never auto-send)
+              // Standard Chat Bar continuous dictation: commit turn into inputText and auto-reopen SpeechRecognizer without chime
               val merged =
                 if (transcript.isNotBlank()) {
                   DictationTranscriptMerger.appendFinalTurn(dictationCommittedPrefix, transcript)
@@ -961,17 +1113,30 @@ class MousomiViewModel @Inject constructor(
                   dictationCommittedPrefix
                 }
               dictationCommittedPrefix = merged
+              val shouldContinue =
+                snapshotBefore.isInlineDictationSessionActive &&
+                  !snapshotBefore.isInlineDictationPaused &&
+                  snapshotBefore.isContinuousDictationMode &&
+                  snapshotBefore.hasAudioPermission &&
+                  !snapshotBefore.isGenerating
               _uiState.update { state ->
                 state.copy(
-                  voiceState = VoiceState.Idle,
+                  voiceState = if (shouldContinue) VoiceState.Listening("") else VoiceState.Idle,
                   inputText = merged,
                   isVoiceDialogOpen = false,
                   isInlineDictationSessionActive = true,
-                  isInlineDictationPaused = true,
+                  isInlineDictationPaused = !shouldContinue,
                   inlineDictationError = null,
+                  continuousDictationTurns =
+                    if (transcript.isNotBlank()) state.continuousDictationTurns + 1
+                    else state.continuousDictationTurns,
                 )
               }
-              voiceController.resetState()
+              if (shouldContinue) {
+                scheduleContinuousDictationRestart(delayMs = 140L)
+              } else {
+                voiceController.resetState()
+              }
             }
           }
           is VoiceState.Error -> {
@@ -1008,16 +1173,72 @@ class MousomiViewModel @Inject constructor(
                 }
               }
             } else {
-              // Inline Chat Bar error: stop showing active Listening, surface concise inline Retry
-              _uiState.update { state ->
-                state.copy(
-                  voiceState = vState,
-                  isVoiceDialogOpen = false,
-                  isInlineDictationPaused = true,
-                  inlineDictationError =
-                    if (state.isInlineDictationSessionActive) vState.message
-                    else state.inlineDictationError,
-                )
+              val shouldAttemptAutoRestart =
+                snapshotBefore.isInlineDictationSessionActive &&
+                  !snapshotBefore.isInlineDictationPaused &&
+                  snapshotBefore.isContinuousDictationMode &&
+                  snapshotBefore.hasAudioPermission &&
+                  !snapshotBefore.isGenerating
+              if (shouldAttemptAutoRestart && vState.isRecoverableSilence) {
+                continuousSilentRetryCount += 1
+                if (continuousSilentRetryCount <= 24) {
+                  _uiState.update { state ->
+                    state.copy(
+                      voiceState = VoiceState.Listening(""),
+                      isVoiceDialogOpen = false,
+                      isInlineDictationPaused = false,
+                      inlineDictationError = null,
+                    )
+                  }
+                  scheduleContinuousDictationRestart(delayMs = 240L)
+                } else {
+                  continuousSilentRetryCount = 0
+                  _uiState.update { state ->
+                    state.copy(
+                      voiceState = vState,
+                      isVoiceDialogOpen = false,
+                      isInlineDictationPaused = true,
+                      inlineDictationError = "Mic resting after extended silence. Tap Resume when ready.",
+                    )
+                  }
+                }
+              } else if (shouldAttemptAutoRestart && vState.isTransientRecoverable) {
+                continuousBusyRetryCount += 1
+                if (continuousBusyRetryCount <= 3) {
+                  _uiState.update { state ->
+                    state.copy(
+                      voiceState = VoiceState.Listening(""),
+                      isVoiceDialogOpen = false,
+                      isInlineDictationPaused = false,
+                      inlineDictationError = null,
+                    )
+                  }
+                  scheduleContinuousDictationRestart(delayMs = 320L * continuousBusyRetryCount)
+                } else {
+                  continuousBusyRetryCount = 0
+                  _uiState.update { state ->
+                    state.copy(
+                      voiceState = vState,
+                      isVoiceDialogOpen = false,
+                      isInlineDictationPaused = true,
+                      inlineDictationError = vState.message,
+                    )
+                  }
+                }
+              } else {
+                continuousSilentRetryCount = 0
+                continuousBusyRetryCount = 0
+                dictationCommittedPrefix = _uiState.value.inputText
+                _uiState.update { state ->
+                  state.copy(
+                    voiceState = vState,
+                    isVoiceDialogOpen = false,
+                    isInlineDictationPaused = true,
+                    inlineDictationError =
+                      if (state.isInlineDictationSessionActive) vState.message
+                      else state.inlineDictationError,
+                  )
+                }
               }
             }
           }
@@ -1446,6 +1667,9 @@ class MousomiViewModel @Inject constructor(
         ensureEditTargetFromLatestContext()
         _uiState.update { it.copy(isImageToolsSheetOpen = false, inputText = "Enhance lighting, sharpness, and color balance while preserving the subject") }
       }
+      "photo_to_sketch" -> {
+        onConvertAttachedPhotoToSketch(charcoalMode = false)
+      }
       "remove_bg" -> {
         ensureEditTargetFromLatestContext()
         _uiState.update { it.copy(isImageToolsSheetOpen = false, inputText = "Remove the background cleanly and keep the main subject crisp") }
@@ -1864,6 +2088,27 @@ class MousomiViewModel @Inject constructor(
             }
           }
           is PlannedAgentOutcome.ImageGenerationRequested -> {
+            val snapshot = _uiState.value
+            val isPureT2I = attachments.isEmpty() && editTarget == null
+            if (needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = isPureT2I)) {
+              val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
+              _uiState.update {
+                it.copy(
+                  pendingPaidImageConfirmation =
+                    PendingPaidImageConfirmation(
+                      prompt = trimmed,
+                      modelId = modelId,
+                      qualityPreset = snapshot.imageQualityPreset,
+                      estimatedCostLabel = snapshot.imageQualityPreset.estimatedCostLabel,
+                      fromImageStudio = false,
+                      editTarget = editTarget,
+                      attachments = attachments,
+                      conversationId = state.activeConversationId,
+                    )
+                )
+              }
+              return@launch
+            }
             imageAttachmentManager?.clearStagingKeepFiles()
             _uiState.update {
               it.copy(
@@ -1890,6 +2135,27 @@ class MousomiViewModel @Inject constructor(
           PlannedAgentOutcome.ForwardToMultimodalAi -> Unit
         }
 
+        val snapshot = _uiState.value
+        val isImageFlow = requestImgGen || editTarget != null || snapshot.selectedModel == AiModelOption.GEMINI_IMAGE_STUDIO
+        if (isImageFlow && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = attachments.isEmpty() && editTarget == null)) {
+          val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
+          _uiState.update {
+            it.copy(
+              pendingPaidImageConfirmation =
+                PendingPaidImageConfirmation(
+                  prompt = trimmed,
+                  modelId = modelId,
+                  qualityPreset = snapshot.imageQualityPreset,
+                  estimatedCostLabel = snapshot.imageQualityPreset.estimatedCostLabel,
+                  fromImageStudio = false,
+                  editTarget = editTarget,
+                  attachments = attachments,
+                  conversationId = state.activeConversationId,
+                )
+            )
+          }
+          return@launch
+        }
         imageAttachmentManager?.clearStagingKeepFiles()
         _uiState.update {
           it.copy(
@@ -1964,6 +2230,27 @@ class MousomiViewModel @Inject constructor(
         }
         return
       }
+    }
+
+    val isImageFlow = requestImgGen || editTarget != null || state.selectedModel == AiModelOption.GEMINI_IMAGE_STUDIO
+    if (isImageFlow && needsPaidImageConfirmationDialog(state, isPureTextToImage = attachments.isEmpty() && editTarget == null)) {
+      val modelId = state.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
+      _uiState.update {
+        it.copy(
+          pendingPaidImageConfirmation =
+            PendingPaidImageConfirmation(
+              prompt = trimmed,
+              modelId = modelId,
+              qualityPreset = state.imageQualityPreset,
+              estimatedCostLabel = state.imageQualityPreset.estimatedCostLabel,
+              fromImageStudio = false,
+              editTarget = editTarget,
+              attachments = attachments,
+              conversationId = state.activeConversationId,
+            )
+        )
+      }
+      return
     }
 
     imageAttachmentManager?.clearStagingKeepFiles()
@@ -2100,6 +2387,7 @@ class MousomiViewModel @Inject constructor(
     deepResearchRequested: Boolean = false,
     activeEditTarget: ActiveEditImageTarget? = null,
     regionOverlayImage: ProcessedImagePayload? = null,
+    paidImageConfirmedByUser: Boolean = false,
   ) {
     activeGenerationJob?.cancel()
     completedPulseJob?.cancel()
@@ -2230,6 +2518,8 @@ class MousomiViewModel @Inject constructor(
                 imageGenerationRequested = imageGenerationRequested,
                 activeEditTarget = activeEditTarget,
                 regionOverlayImage = regionOverlayImage,
+                imageQualityPreset = _uiState.value.imageQualityPreset,
+                paidImageConfirmedByUser = paidImageConfirmedByUser,
               )
             )
             .collect { event ->
@@ -2379,7 +2669,7 @@ class MousomiViewModel @Inject constructor(
 
                       val voicePrefs = _uiState.value.voicePreferences
                       if (voicePrefs.autoSpeakResponses || _uiState.value.isGeminiLiveOpen) {
-                        voiceController.speakResponse(assistantMsgId, stateVal.fullText, voicePrefs)
+                        speakTextWithPreferredEngine(assistantMsgId, stateVal.fullText, voicePrefs)
                       }
                       val privacyCfg = _uiState.value.privacyPerformanceConfig
                       if (privacyCfg.memoryEnabled && longTermMemoryManager != null) {
@@ -3997,6 +4287,35 @@ class MousomiViewModel @Inject constructor(
     }
   }
 
+  fun onDismissLiveWelcomeBanner() {
+    liveWelcomeDismissJob?.cancel()
+    liveWelcomeDismissJob = null
+    if (_uiState.value.isLiveWelcomeVisible || _uiState.value.liveWelcomeBanner.isNotBlank()) {
+      _uiState.update {
+        it.copy(
+          liveWelcomeBanner = "",
+          isLiveWelcomeVisible = false,
+        )
+      }
+    }
+  }
+
+  private fun showLiveWelcomeOnce(bannerText: String) {
+    if (bannerText.isBlank()) return
+    liveWelcomeDismissJob?.cancel()
+    _uiState.update {
+      it.copy(
+        liveWelcomeBanner = bannerText,
+        isLiveWelcomeVisible = true,
+      )
+    }
+    liveWelcomeDismissJob =
+      viewModelScope.launch {
+        delay(5_000L)
+        onDismissLiveWelcomeBanner()
+      }
+  }
+
   fun onToggleGeminiLive(open: Boolean) {
     if (open) {
       liveSessionStartedAtMs = System.currentTimeMillis()
@@ -4023,12 +4342,14 @@ class MousomiViewModel @Inject constructor(
       voiceController.playActivationChime(prefs)
       val firstName = com.example.domain.auth.resolveGreetingFirstName(_uiState.value.authSession)
       val fallbackGreetingText = buildLiveFallbackGreetingText(firstName, prefs.preferredLanguage)
+      val shouldShowSessionWelcome = !hasShownLiveWelcomeInSession
+      hasShownLiveWelcomeInSession = true
       val canUseLiveSocket =
         geminiLiveVoiceEngine != null &&
           geminiLiveVoiceEngine.isFirebaseAvailable() &&
           _uiState.value.hasAudioPermission
       if (canUseLiveSocket) {
-        pendingLiveGreeting = true
+        pendingLiveGreeting = shouldShowSessionWelcome
         _uiState.update {
           it.copy(
             isGeminiLiveOpen = true,
@@ -4038,6 +4359,11 @@ class MousomiViewModel @Inject constructor(
             isUsingGeminiLiveSocket = true,
             liveAssistantTranscript = "",
           )
+        }
+        if (shouldShowSessionWelcome) {
+          showLiveWelcomeOnce(fallbackGreetingText)
+        } else {
+          onDismissLiveWelcomeBanner()
         }
         val liveTranslationDir =
           if (_uiState.value.isLiveTranslationMode) _uiState.value.liveTranslationDirection else null
@@ -4052,12 +4378,14 @@ class MousomiViewModel @Inject constructor(
               _uiState.update { current ->
                 current.copy(
                   isUsingGeminiLiveSocket = false,
-                  liveAssistantTranscript = if (shouldSpeakGreeting) fallbackGreetingText else current.liveAssistantTranscript,
                   statusToastMessage = "Switched to voice fallback: $reason",
                 )
               }
+              if (shouldSpeakGreeting) {
+                showLiveWelcomeOnce(fallbackGreetingText)
+              }
               if (_uiState.value.isGeminiLiveOpen && _uiState.value.hasAudioPermission && !_uiState.value.isLiveVoicePaused) {
-                if (shouldSpeakGreeting) {
+                if (shouldSpeakGreeting && !_uiState.value.isLiveVoiceMuted) {
                   voiceController.speakResponse(
                     messageId = "live_greeting_${System.currentTimeMillis()}",
                     text = fallbackGreetingText,
@@ -4081,18 +4409,27 @@ class MousomiViewModel @Inject constructor(
             isLiveVoicePaused = false,
             isLiveVoiceMuted = false,
             isUsingGeminiLiveSocket = false,
-            liveAssistantTranscript = fallbackGreetingText,
+            liveAssistantTranscript = "",
           )
         }
+        if (shouldShowSessionWelcome) {
+          showLiveWelcomeOnce(fallbackGreetingText)
+        } else {
+          onDismissLiveWelcomeBanner()
+        }
         viewModelScope.launch {
-          delay(360L)
+          delay(320L)
           val latest = _uiState.value
           if (latest.isGeminiLiveOpen && !latest.isUsingGeminiLiveSocket && !latest.isLiveVoicePaused && !latest.isLiveVoiceMuted) {
-            voiceController.speakResponse(
-              messageId = "live_greeting_${System.currentTimeMillis()}",
-              text = fallbackGreetingText,
-              preferences = prefs,
-            )
+            if (shouldShowSessionWelcome) {
+              voiceController.speakResponse(
+                messageId = "live_greeting_${System.currentTimeMillis()}",
+                text = fallbackGreetingText,
+                preferences = prefs,
+              )
+            } else if (latest.hasAudioPermission && !latest.isGenerating) {
+              voiceController.startListening(prefs.preferredLanguage)
+            }
           }
         }
         return
@@ -4101,6 +4438,7 @@ class MousomiViewModel @Inject constructor(
       silentRetryCount = 0
       pendingOpenLiveAfterPermission = false
       pendingLiveGreeting = false
+      onDismissLiveWelcomeBanner()
       val startedAt = liveSessionStartedAtMs
       if (startedAt != null) {
         val convId = _uiState.value.activeConversationId
@@ -4141,6 +4479,8 @@ class MousomiViewModel @Inject constructor(
           liveCapturedPhotoPaths = emptyList(),
           liveSelectedPhotoIndex = -1,
           liveAssistantTranscript = "",
+          liveWelcomeBanner = "",
+          isLiveWelcomeVisible = false,
         )
       }
     }
@@ -4151,7 +4491,7 @@ class MousomiViewModel @Inject constructor(
     _uiState.update { it.copy(isLiveTranslationMode = nextEnabled) }
     val st = _uiState.value
     if (st.isGeminiLiveOpen && st.isUsingGeminiLiveSocket && geminiLiveVoiceEngine != null) {
-      pendingLiveGreeting = true
+      pendingLiveGreeting = false
       geminiLiveVoiceEngine.startSession(
         preferences = st.voicePreferences,
         allowInterruptions = st.privacyPerformanceConfig.allowVoiceInterruption,
@@ -4171,7 +4511,7 @@ class MousomiViewModel @Inject constructor(
     }
     val st = _uiState.value
     if (st.isGeminiLiveOpen && st.isUsingGeminiLiveSocket && geminiLiveVoiceEngine != null) {
-      pendingLiveGreeting = true
+      pendingLiveGreeting = false
       geminiLiveVoiceEngine.startSession(
         preferences = st.voicePreferences,
         allowInterruptions = st.privacyPerformanceConfig.allowVoiceInterruption,
@@ -4318,6 +4658,7 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onSendLiveFollowUp(promptText: String) {
+    onDismissLiveWelcomeBanner()
     val clean = promptText.trim()
     if (clean.isEmpty()) return
     liveSessionTurnsCount += 1
@@ -4389,6 +4730,27 @@ class MousomiViewModel @Inject constructor(
     onRefreshPermissions()
   }
 
+  private fun scheduleContinuousDictationRestart(delayMs: Long) {
+    continuousRestartJob?.cancel()
+    continuousRestartJob =
+      viewModelScope.launch {
+        delay(delayMs)
+        val latest = _uiState.value
+        if (!latest.isGeminiLiveOpen &&
+          latest.isInlineDictationSessionActive &&
+          !latest.isInlineDictationPaused &&
+          latest.isContinuousDictationMode &&
+          latest.hasAudioPermission &&
+          !latest.isGenerating
+        ) {
+          voiceController.startListening(
+            latest.voicePreferences.preferredLanguage,
+            continuousMode = true,
+          )
+        }
+      }
+  }
+
   fun onStartInlineDictation() {
     val state = _uiState.value
     if (state.isInlineDictationSessionActive &&
@@ -4398,21 +4760,32 @@ class MousomiViewModel @Inject constructor(
       onPauseInlineDictation()
       return
     }
+    continuousRestartJob?.cancel()
+    continuousSilentRetryCount = 0
+    continuousBusyRetryCount = 0
+    silentRetryCount = 0
     dictationCommittedPrefix = state.inputText
+    val isFreshSession = !state.isInlineDictationSessionActive
     _uiState.update {
       it.copy(
         isVoiceDialogOpen = false,
         isInlineDictationSessionActive = true,
         isInlineDictationPaused = false,
         inlineDictationError = null,
+        continuousDictationTurns = if (isFreshSession) 0 else it.continuousDictationTurns,
       )
     }
-    silentRetryCount = 0
     voiceController.playActivationChime(state.voicePreferences)
-    voiceController.interruptSpeakingAndListen(state.voicePreferences.preferredLanguage)
+    voiceController.interruptSpeakingAndListen(
+      state.voicePreferences.preferredLanguage,
+      continuousMode = true,
+    )
   }
 
   fun onPauseInlineDictation() {
+    continuousRestartJob?.cancel()
+    continuousSilentRetryCount = 0
+    continuousBusyRetryCount = 0
     voiceController.stopListening()
     dictationCommittedPrefix = _uiState.value.inputText
     _uiState.update {
@@ -4424,6 +4797,9 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onStopInlineDictation() {
+    continuousRestartJob?.cancel()
+    continuousSilentRetryCount = 0
+    continuousBusyRetryCount = 0
     voiceController.stopListening()
     dictationCommittedPrefix = _uiState.value.inputText
     _uiState.update {
@@ -4432,12 +4808,17 @@ class MousomiViewModel @Inject constructor(
         isInlineDictationSessionActive = false,
         isInlineDictationPaused = false,
         inlineDictationError = null,
+        continuousDictationTurns = 0,
       )
     }
   }
 
   fun onRetryInlineDictation() {
     val state = _uiState.value
+    continuousRestartJob?.cancel()
+    continuousSilentRetryCount = 0
+    continuousBusyRetryCount = 0
+    silentRetryCount = 0
     dictationCommittedPrefix = state.inputText
     _uiState.update {
       it.copy(
@@ -4446,8 +4827,10 @@ class MousomiViewModel @Inject constructor(
         inlineDictationError = null,
       )
     }
-    silentRetryCount = 0
-    voiceController.interruptSpeakingAndListen(state.voicePreferences.preferredLanguage)
+    voiceController.interruptSpeakingAndListen(
+      state.voicePreferences.preferredLanguage,
+      continuousMode = true,
+    )
   }
 
   fun onStartVoiceListening() {
@@ -4473,10 +4856,35 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onSpeakMessage(message: ChatMessage) {
-    voiceController.speakResponse(
+    continuousRestartJob?.cancel()
+    if (_uiState.value.isInlineDictationSessionActive && !_uiState.value.isInlineDictationPaused) {
+      onPauseInlineDictation()
+    }
+    speakTextWithPreferredEngine(
       messageId = message.id,
       text = message.text,
       preferences = _uiState.value.voicePreferences,
+    )
+  }
+
+  private fun speakTextWithPreferredEngine(
+    messageId: String,
+    text: String,
+    preferences: VoicePreferences,
+  ) {
+    val state = _uiState.value
+    val useCloudGeminiTts =
+      geminiTtsService != null &&
+        state.selectedTtsModelId.trim().isNotBlank() &&
+        !state.selectedTtsModelId.equals("android_tts", ignoreCase = true) &&
+        (state.geminiApiKey.isNotBlank() ||
+          (state.connectionMode == ConnectionMode.BACKEND_PROXY && state.proxyBaseUrl.isNotBlank()))
+    voiceController.speakWithSettings(
+      messageId = messageId,
+      text = text,
+      preferences = preferences,
+      settings = buildCurrentAppSettingsSnapshot(),
+      useCloudGeminiTts = useCloudGeminiTts,
     )
   }
 
@@ -4616,12 +5024,12 @@ class MousomiViewModel @Inject constructor(
   fun onSaveSettings(): Boolean {
     val state = _uiState.value
     if (state.connectionMode == ConnectionMode.BACKEND_PROXY) {
-      val validated = securityValidator.validateHttpsUrl(state.proxyBaseUrl)
+      val validated = securityValidator.validateBackendProxyUrl(state.proxyBaseUrl)
       if (validated.isFailure) {
         _uiState.update {
           it.copy(
             settingsErrorMessage =
-              validated.exceptionOrNull()?.message ?: "Proxy URL must use HTTPS."
+              validated.exceptionOrNull()?.message ?: "Proxy URL must use HTTPS (or http://10.0.2.2/localhost in debug)."
           )
         }
         return false
@@ -4803,10 +5211,24 @@ class MousomiViewModel @Inject constructor(
     val clean = modelId.trim()
     if (clean.isBlank()) return
     _uiState.update {
-      it.copy(
-        hydrogenBackingModelId = clean,
-        statusToastMessage = "Selected Gemini model: $clean",
-      )
+      if (VerifiedModelCatalog.isPaidImageModel(clean)) {
+        it.copy(
+          imageModelId = clean,
+          strictFreeImageOnly = false,
+          statusToastMessage = "Selected Gemini image model: $clean (Paid Tier)",
+        )
+      } else if (clean.contains("-tts", ignoreCase = true)) {
+        it.copy(
+          selectedTtsModelId = clean,
+          statusToastMessage = "Selected Gemini TTS model: $clean",
+        )
+      } else {
+        it.copy(
+          selectedModel = AiModelOption.GEMINI_4_HYDROGEN,
+          hydrogenBackingModelId = clean,
+          statusToastMessage = "Selected Gemini model: $clean",
+        )
+      }
     }
     persistCurrentSettings()
   }
@@ -4816,11 +5238,193 @@ class MousomiViewModel @Inject constructor(
     if (clean.isBlank()) return
     _uiState.update {
       it.copy(
+        selectedModel = AiModelOption.GROQ_HIGH_SPEED_REASONING,
         groqReasoningModelId = clean,
         statusToastMessage = "Selected Groq model: $clean",
       )
     }
     persistCurrentSettings()
+  }
+
+  fun onRemoveGeminiApiKey() {
+    val current = buildCurrentAppSettingsSnapshot()
+    val cleared =
+      oneTapApiActivationService?.buildRemovedGeminiSettings(current)
+        ?: current.copy(geminiApiKey = "")
+    modelManager?.clearProviderDiscovery(ProviderType.GEMINI)
+    viewModelScope.launch {
+      settingsRepository.saveSettings(cleared)
+      _uiState.update {
+        it.copy(
+          geminiApiKey = "",
+          geminiTestReport = null,
+          discoveredGeminiModels = emptyList(),
+          activationResult = deriveActivationResultFromStoredSettings(cleared, it.hasAudioPermission),
+          statusToastMessage = "Gemini API key removed from device.",
+        )
+      }
+    }
+  }
+
+  fun onRemoveGroqApiKey() {
+    val current = buildCurrentAppSettingsSnapshot()
+    val cleared =
+      oneTapApiActivationService?.buildRemovedGroqSettings(current)
+        ?: current.copy(groqApiKey = "")
+    modelManager?.clearProviderDiscovery(ProviderType.GROQ)
+    viewModelScope.launch {
+      settingsRepository.saveSettings(cleared)
+      _uiState.update {
+        it.copy(
+          groqApiKey = "",
+          groqTestReport = null,
+          discoveredGroqModels = emptyList(),
+          activationResult = deriveActivationResultFromStoredSettings(cleared, it.hasAudioPermission),
+          statusToastMessage = "Groq API key removed from device.",
+        )
+      }
+    }
+  }
+
+  fun onRefreshGeminiModels() {
+    onTestGeminiConnection()
+  }
+
+  fun onRefreshGroqModels() {
+    onTestGroqConnection()
+  }
+
+  fun onSelectRegistryModel(entry: ModelRegistryEntry) {
+    if (entry.availability == ModelAvailabilityStatus.UNLISTED_OR_UNAVAILABLE) {
+      _uiState.update {
+        it.copy(
+          statusToastMessage =
+            "${entry.displayName} is not listed as available for your configured project key.",
+        )
+      }
+    }
+    when (entry.provider) {
+      ProviderType.GEMINI -> onSelectDiscoveredGeminiModel(entry.id)
+      ProviderType.GROQ -> onSelectDiscoveredGroqModel(entry.id)
+      else -> Unit
+    }
+  }
+
+  fun onSelectTtsModel(modelId: String) {
+    val clean = modelId.trim()
+    if (clean.isBlank()) return
+    _uiState.update {
+      it.copy(
+        selectedTtsModelId = clean,
+        statusToastMessage =
+          if (clean.equals("android_tts", ignoreCase = true)) "Switched TTS to Local Android TTS"
+          else "Selected Gemini Cloud TTS: $clean",
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onUpdateImageQualityPreset(preset: ImageQualityPreset) {
+    _uiState.update {
+      it.copy(
+        imageQualityPreset = preset,
+        imageStudioState = it.imageStudioState.copy(qualityPreset = preset),
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onUpdateAllowAutomaticModelFallback(enabled: Boolean) {
+    _uiState.update { it.copy(allowAutomaticModelFallback = enabled) }
+    persistCurrentSettings()
+  }
+
+  fun onUpdatePaidEndpointsAuthorized(authorized: Boolean) {
+    _uiState.update {
+      it.copy(
+        paidEndpointsAuthorized = authorized,
+        allowPaidImageFallbackApproved = authorized || it.allowPaidImageFallbackApproved,
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onUpdateUseLocalDevProxy(enabled: Boolean) {
+    _uiState.update { state ->
+      val updatedUrl =
+        if (enabled && state.proxyBaseUrl.isBlank()) "http://10.0.2.2:8080/"
+        else state.proxyBaseUrl
+      state.copy(
+        useLocalDevProxy = enabled,
+        proxyBaseUrl = updatedUrl,
+        connectionMode = if (enabled) ConnectionMode.BACKEND_PROXY else state.connectionMode,
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onResetUsageStats() {
+    viewModelScope.launch {
+      usageTracker?.resetAll()
+      _uiState.update { it.copy(statusToastMessage = "API usage counters reset.") }
+    }
+  }
+
+  fun onCancelPaidImageExecution() {
+    _uiState.update {
+      it.copy(
+        pendingPaidImageConfirmation = null,
+        statusToastMessage = "Paid image request cancelled.",
+      )
+    }
+  }
+
+  fun onConfirmPaidImageExecution() {
+    val pending = _uiState.value.pendingPaidImageConfirmation ?: return
+    _uiState.update { it.copy(pendingPaidImageConfirmation = null) }
+    if (pending.fromImageStudio) {
+      when (pending.pendingFeature) {
+        ImageEditFeatureType.OBJECT_REMOVE_REPLACE -> onApplyStudioObjectRemove(bypassPaidConfirm = true)
+        ImageEditFeatureType.CREATIVE_AI_EDIT -> onApplyStudioCreativeEdit(bypassPaidConfirm = true)
+        else -> onStudioGenerateFluxImage(remix = pending.remix, bypassPaidConfirm = true)
+      }
+    } else {
+      imageAttachmentManager?.clearStagingKeepFiles()
+      _uiState.update {
+        it.copy(
+          inputText = "",
+          pendingAttachments = emptyList(),
+          activeEditTarget = null,
+        )
+      }
+      viewModelScope.launch {
+        executePrompt(
+          conversationId = pending.conversationId,
+          prompt = pending.prompt,
+          attachments = pending.attachments,
+          imageGenerationRequested = true,
+          activeEditTarget = pending.editTarget,
+          paidImageConfirmedByUser = true,
+        )
+      }
+    }
+  }
+
+  private fun needsPaidImageConfirmationDialog(
+    state: MousomiUiState,
+    isPureTextToImage: Boolean,
+  ): Boolean {
+    val modelId = state.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
+    if (!VerifiedModelCatalog.isPaidImageModel(modelId)) return false
+    if (state.paidEndpointsAuthorized) return false
+    if (state.connectionMode == ConnectionMode.BACKEND_PROXY) return false
+    val hasCloudflare = state.cloudflareAccountId.isNotBlank() && state.cloudflareApiToken.isNotBlank()
+    if (hasCloudflare) return false
+    return if (isPureTextToImage) {
+      !state.strictFreeImageOnly && (state.geminiApiKey.isNotBlank() || state.allowPaidImageFallbackApproved)
+    } else {
+      state.geminiApiKey.isNotBlank() || state.allowPaidImageFallbackApproved
+    }
   }
 
   private fun deriveActivationResultFromStoredSettings(
@@ -4926,6 +5530,11 @@ class MousomiViewModel @Inject constructor(
       agentBudgetConfig = state.agentBudgetConfig,
       notificationConfig = state.notificationConfig,
       privacyPerformanceConfig = state.privacyPerformanceConfig,
+      selectedTtsModelId = state.selectedTtsModelId,
+      imageQualityPresetName = state.imageQualityPreset.name,
+      allowAutomaticModelFallback = state.allowAutomaticModelFallback,
+      paidEndpointsAuthorized = state.paidEndpointsAuthorized,
+      useLocalDevProxy = state.useLocalDevProxy,
     )
   }
 
@@ -5119,9 +5728,31 @@ class MousomiViewModel @Inject constructor(
     }
   }
 
-  fun onStudioGenerateFluxImage(remix: Boolean = false) {
+  fun onStudioGenerateFluxImage(
+    remix: Boolean = false,
+    bypassPaidConfirm: Boolean = false,
+  ) {
     val facade = imageStudioFacade ?: return
-    val currentStudio = _uiState.value.imageStudioState
+    val snapshot = _uiState.value
+    val currentStudio = snapshot.imageStudioState
+    if (!bypassPaidConfirm && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = true)) {
+      val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
+      _uiState.update {
+        it.copy(
+          pendingPaidImageConfirmation =
+            PendingPaidImageConfirmation(
+              prompt = currentStudio.promptInput.trim().ifBlank { "Creative studio artwork" },
+              modelId = modelId,
+              qualityPreset = currentStudio.qualityPreset,
+              estimatedCostLabel = currentStudio.qualityPreset.estimatedCostLabel,
+              fromImageStudio = true,
+              remix = remix,
+              pendingFeature = ImageEditFeatureType.TEXT_TO_IMAGE,
+            )
+        )
+      }
+      return
+    }
     val nextSeed = if (remix) ((System.currentTimeMillis() % 900_000L) + 100_000L) else null
     viewModelScope.launch {
       _uiState.update {
@@ -5140,6 +5771,7 @@ class MousomiViewModel @Inject constructor(
           state = _uiState.value.imageStudioState,
           settings = buildCurrentAppSettingsSnapshot(),
           overrideSeed = nextSeed,
+          paidImageConfirmedByUser = bypassPaidConfirm || snapshot.paidEndpointsAuthorized,
         ) { stage ->
           _uiState.update { it.copy(imageStudioState = it.imageStudioState.copy(status = stage)) }
         }
@@ -5163,15 +5795,55 @@ class MousomiViewModel @Inject constructor(
           }
         },
         onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.FAILED,
-                  errorMessage = err.message ?: "Failed to generate image.",
-                )
+          val fallbackSrc = _uiState.value.imageStudioState.sourceUriOrPath
+          if (!fallbackSrc.isNullOrBlank()) {
+            val sketchRes = facade.runPhotoToSketch(_uiState.value.imageStudioState, charcoalMode = false)
+            sketchRes.fold(
+              onSuccess = { file ->
+                _uiState.update {
+                  it.copy(
+                    imageStudioState =
+                      it.imageStudioState.copy(
+                        isBusy = false,
+                        status = ImageGenerationStatus.COMPLETED,
+                        beforeFilePath = fallbackSrc,
+                        outputFilePath = file.absolutePath,
+                        outputHasTransparency = false,
+                        outputSourceBadge = "Pencil Sketch Fallback (On-Device)",
+                        errorMessage = null,
+                      ),
+                    statusToastMessage = "Cloud image generation unavailable — converted your photo to an on-device Pencil Sketch.",
+                  )
+                }
+              },
+              onFailure = { sketchErr ->
+                _uiState.update {
+                  it.copy(
+                    imageStudioState =
+                      it.imageStudioState.copy(
+                        isBusy = false,
+                        status = ImageGenerationStatus.FAILED,
+                        errorMessage = err.message ?: sketchErr.message ?: "Failed to generate image.",
+                      )
+                  )
+                }
+              },
             )
+          } else {
+            val baseMsg = err.message ?: "Failed to generate image."
+            val msgWithTip =
+              if (baseMsg.contains("Sketch", ignoreCase = true)) baseMsg
+              else "$baseMsg Tip: Pick a photo on the Photo Enhance tab to convert it to an on-device Pencil or Charcoal Sketch."
+            _uiState.update {
+              it.copy(
+                imageStudioState =
+                  it.imageStudioState.copy(
+                    isBusy = false,
+                    status = ImageGenerationStatus.FAILED,
+                    errorMessage = msgWithTip,
+                  )
+              )
+            }
           }
         },
       )
@@ -5224,6 +5896,159 @@ class MousomiViewModel @Inject constructor(
           _uiState.update {
             it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
           }
+        },
+      )
+    }
+  }
+
+  fun onApplyStudioSketch(charcoalMode: Boolean = false) {
+    val facade = imageStudioFacade ?: return
+    val currentSrc = _uiState.value.imageStudioState.sourceUriOrPath
+    if (currentSrc.isNullOrBlank()) {
+      _uiState.update {
+        it.copy(
+          imageStudioState =
+            it.imageStudioState.copy(
+              status = ImageGenerationStatus.FAILED,
+              errorMessage = "Select a photo first to convert it to a sketch.",
+            )
+        )
+      }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.GENERATING, errorMessage = null))
+      }
+      val res = facade.runPhotoToSketch(_uiState.value.imageStudioState, charcoalMode = charcoalMode)
+      res.fold(
+        onSuccess = { file ->
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeFile(file.absolutePath, bounds)
+          _uiState.update {
+            it.copy(
+              imageStudioState =
+                it.imageStudioState.copy(
+                  isBusy = false,
+                  status = ImageGenerationStatus.COMPLETED,
+                  beforeFilePath = currentSrc,
+                  outputFilePath = file.absolutePath,
+                  outputHasTransparency = false,
+                  outputWidthPx = bounds.outWidth.coerceAtLeast(0),
+                  outputHeightPx = bounds.outHeight.coerceAtLeast(0),
+                  outputSourceBadge = if (charcoalMode) "Charcoal Sketch (On-Device)" else "Pencil Sketch (On-Device)",
+                )
+            )
+          }
+        },
+        onFailure = { err ->
+          _uiState.update {
+            it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
+          }
+        },
+      )
+    }
+  }
+
+  fun onConvertAttachedPhotoToSketch(charcoalMode: Boolean = false) {
+    val facade = imageStudioFacade
+    val snapshot = _uiState.value
+    val srcUriOrPath =
+      snapshot.pendingAttachments.filterIsInstance<AttachmentPreview.PickedPhotoUri>().lastOrNull()?.uri
+        ?: snapshot.activeEditTarget?.filePath?.takeIf { it.isNotBlank() }
+        ?: snapshot.activeEditTarget?.uriString?.takeIf { it.isNotBlank() }
+        ?: snapshot.imageStudioState.sourceUriOrPath?.takeIf { it.isNotBlank() }
+
+    if (facade == null || srcUriOrPath.isNullOrBlank()) {
+      openImageStudio(ImageEditFeatureType.PHOTO_ENHANCE)
+      _uiState.update {
+        it.copy(
+          isImageToolsSheetOpen = false,
+          statusToastMessage = "Pick a photo to convert it into a Pencil or Charcoal Sketch.",
+        )
+      }
+      return
+    }
+
+    val styleLabel = if (charcoalMode) "Charcoal Sketch" else "Pencil Sketch"
+    val conversationId = snapshot.activeConversationId
+    val nowMs = System.currentTimeMillis()
+    _uiState.update {
+      it.copy(
+        isImageToolsSheetOpen = false,
+        pendingAttachments = emptyList(),
+        activeEditTarget = null,
+        responseState = AiResponseState.Loading,
+      )
+    }
+
+    viewModelScope.launch {
+      val userDomain =
+        DomainMessage(
+          id = "msg_${UUID.randomUUID()}",
+          conversationId = conversationId,
+          isUser = true,
+          text = "Convert attached photo to $styleLabel",
+          timestampMs = nowMs,
+          imageUris = listOf(srcUriOrPath),
+        )
+      chatRepository.upsertMessage(userDomain)
+
+      val res = facade.localEditor.convertToSketch(sourceUriOrPath = srcUriOrPath, charcoalMode = charcoalMode)
+      res.fold(
+        onSuccess = { file ->
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeFile(file.absolutePath, bounds)
+          val mediaId = "sketch_${UUID.randomUUID()}"
+          val generated =
+            GeneratedImageResult(
+              mediaId = mediaId,
+              rootMediaId = mediaId,
+              versionNumber = 1,
+              prompt = "On-device $styleLabel conversion",
+              editInstruction = "Convert photo to $styleLabel",
+              filePath = file.absolutePath,
+              mimeType = "image/png",
+              width = bounds.outWidth.coerceAtLeast(0),
+              height = bounds.outHeight.coerceAtLeast(0),
+              providerModel = "on-device:Pencil-Sketch",
+              captionText = "Converted your attached photo into a $styleLabel on-device.",
+              status = ImageGenerationStatus.COMPLETED,
+              sourceBadge = "$styleLabel (On-Device)",
+              executionSource = ImageProcessingSource.LOCAL_EDITING,
+              beforeFilePath = srcUriOrPath,
+              hasTransparency = false,
+            )
+          val assistantMsgId = "msg_${UUID.randomUUID()}"
+          val assistantDomain =
+            DomainMessage(
+              id = assistantMsgId,
+              conversationId = conversationId,
+              isUser = false,
+              text = generated.captionText,
+              timestampMs = nowMs + 1,
+              modelUsed = "On-Device Sketch Engine",
+              categoryLabel = "Image Sketch",
+              isError = false,
+              blocks = listOf(ResponseBlock.GeneratedImageBlock(generated)),
+            )
+          chatRepository.upsertMessage(assistantDomain)
+          part5Repository?.saveImageVersion(conversationId, assistantMsgId, generated)
+          _uiState.update { it.copy(responseState = AiResponseState.Idle) }
+        },
+        onFailure = { err ->
+          val errDomain =
+            DomainMessage(
+              id = "msg_${UUID.randomUUID()}",
+              conversationId = conversationId,
+              isUser = false,
+              text = err.message ?: "Unable to convert photo to $styleLabel.",
+              timestampMs = nowMs + 1,
+              modelUsed = "On-Device Sketch Engine",
+              isError = true,
+            )
+          chatRepository.upsertMessage(errDomain)
+          _uiState.update { it.copy(responseState = AiResponseState.Error(err.message ?: "Sketch conversion failed")) }
         },
       )
     }
@@ -5303,8 +6128,27 @@ class MousomiViewModel @Inject constructor(
     }
   }
 
-  fun onApplyStudioObjectRemove() {
+  fun onApplyStudioObjectRemove(bypassPaidConfirm: Boolean = false) {
     val facade = imageStudioFacade ?: return
+    val snapshot = _uiState.value
+    if (!bypassPaidConfirm && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = false)) {
+      val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
+      _uiState.update {
+        it.copy(
+          pendingPaidImageConfirmation =
+            PendingPaidImageConfirmation(
+              prompt = snapshot.imageStudioState.promptInput.trim().ifBlank { "Object remove & reconstruct" },
+              modelId = modelId,
+              qualityPreset = snapshot.imageStudioState.qualityPreset,
+              estimatedCostLabel = snapshot.imageStudioState.qualityPreset.estimatedCostLabel,
+              fromImageStudio = true,
+              sourceUriOrPath = snapshot.imageStudioState.sourceUriOrPath,
+              pendingFeature = ImageEditFeatureType.OBJECT_REMOVE_REPLACE,
+            )
+        )
+      }
+      return
+    }
     viewModelScope.launch {
       _uiState.update {
         it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.PREPARING_PROMPT, errorMessage = null))
@@ -5313,6 +6157,7 @@ class MousomiViewModel @Inject constructor(
         facade.runObjectMaskInpaint(
           state = _uiState.value.imageStudioState,
           settings = buildCurrentAppSettingsSnapshot(),
+          paidImageConfirmedByUser = bypassPaidConfirm || snapshot.paidEndpointsAuthorized,
         ) { stage ->
           _uiState.update { it.copy(imageStudioState = it.imageStudioState.copy(status = stage)) }
         }
@@ -5342,8 +6187,27 @@ class MousomiViewModel @Inject constructor(
     }
   }
 
-  fun onApplyStudioCreativeEdit() {
+  fun onApplyStudioCreativeEdit(bypassPaidConfirm: Boolean = false) {
     val facade = imageStudioFacade ?: return
+    val snapshot = _uiState.value
+    if (!bypassPaidConfirm && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = false)) {
+      val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
+      _uiState.update {
+        it.copy(
+          pendingPaidImageConfirmation =
+            PendingPaidImageConfirmation(
+              prompt = snapshot.imageStudioState.promptInput.trim().ifBlank { "Creative AI edit" },
+              modelId = modelId,
+              qualityPreset = snapshot.imageStudioState.qualityPreset,
+              estimatedCostLabel = snapshot.imageStudioState.qualityPreset.estimatedCostLabel,
+              fromImageStudio = true,
+              sourceUriOrPath = snapshot.imageStudioState.sourceUriOrPath,
+              pendingFeature = ImageEditFeatureType.CREATIVE_AI_EDIT,
+            )
+        )
+      }
+      return
+    }
     viewModelScope.launch {
       _uiState.update {
         it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.PREPARING_PROMPT, errorMessage = null))
@@ -5352,6 +6216,7 @@ class MousomiViewModel @Inject constructor(
         facade.runCreativeEditOrPlan(
           state = _uiState.value.imageStudioState,
           settings = buildCurrentAppSettingsSnapshot(),
+          paidImageConfirmedByUser = bypassPaidConfirm || snapshot.paidEndpointsAuthorized,
         ) { stage ->
           _uiState.update { it.copy(imageStudioState = it.imageStudioState.copy(status = stage)) }
         }
@@ -5568,6 +6433,7 @@ class MousomiViewModel @Inject constructor(
 
   override fun onCleared() {
     super.onCleared()
+    continuousRestartJob?.cancel()
     screenSharePulseJob?.cancel()
     soundFixAudioEngine?.stopAll()
     voiceController.release()

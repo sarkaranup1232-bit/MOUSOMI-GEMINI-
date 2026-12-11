@@ -264,13 +264,14 @@ class IntelligenceAndFunctionCallingTest {
   }
 
   @Test
-  fun `orchestrator never silently switches Gemini to Groq on transient failure and retries same provider`() =
+  fun `orchestrator never silently switches Gemini to Groq or retries another model by default on HTTP 503`() =
     runTest {
       val settings =
         AppSettings(
           connectionMode = ConnectionMode.DIRECT_DEV_KEYS,
           geminiApiKey = "AIzaTestKey1234567890",
           groqApiKey = "gsk_TestKey1234567890",
+          allowAutomaticModelFallback = false,
         )
       val settingsRepo = fakeSettingsRepository(settings)
 
@@ -312,6 +313,74 @@ class IntelligenceAndFunctionCallingTest {
           .processMessage(
             OrchestrationRequest(
               conversationId = "c_gemini_no_cross",
+              userPrompt = "Explain quantum tunneling briefly.",
+              historyMessages = emptyList(),
+              requestedModelId = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
+            )
+          )
+          .toList()
+
+      assertEquals(0, groqInvokedCount)
+      assertEquals(listOf(VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID), geminiModelsAttempted)
+      val errors =
+        events
+          .filterIsInstance<OrchestrationEvent.StateChanged>()
+          .map { it.state }
+          .filterIsInstance<AiResponseState.Error>()
+      assertEquals(1, errors.size)
+      assertTrue(errors.first().message.contains("503"))
+    }
+
+  @Test
+  fun `orchestrator retries same-provider Flash-Lite only when allowAutomaticModelFallback is enabled`() =
+    runTest {
+      val settings =
+        AppSettings(
+          connectionMode = ConnectionMode.DIRECT_DEV_KEYS,
+          geminiApiKey = "AIzaTestKey1234567890",
+          groqApiKey = "gsk_TestKey1234567890",
+          allowAutomaticModelFallback = true,
+        )
+      val settingsRepo = fakeSettingsRepository(settings)
+
+      val geminiModelsAttempted = mutableListOf<String>()
+      var groqInvokedCount = 0
+
+      val failingGemini =
+        object : AiProvider {
+          override val providerType: ProviderType = ProviderType.GEMINI
+
+          override fun streamChat(request: AiChatRequest): Flow<AiStreamEvent> = flow {
+            geminiModelsAttempted += request.model.id
+            throw AiProviderException("Service unavailable (HTTP 503).", httpStatusCode = 503)
+          }
+        }
+      val spyGroq =
+        object : AiProvider {
+          override val providerType: ProviderType = ProviderType.GROQ
+
+          override fun streamChat(request: AiChatRequest): Flow<AiStreamEvent> = flow {
+            groqInvokedCount++
+            emit(AiStreamEvent.Delta("Should never be called"))
+            emit(AiStreamEvent.Completed)
+          }
+        }
+
+      val orchestrator =
+        DefaultAiOrchestrator(
+          modelRouter = router,
+          settingsRepository = settingsRepo,
+          securityValidator = validator,
+          rateLimiter = ClientRateLimiter(),
+          providers = mapOf(ProviderType.GEMINI to failingGemini, ProviderType.GROQ to spyGroq),
+          tools = emptySet(),
+        )
+
+      val events =
+        orchestrator
+          .processMessage(
+            OrchestrationRequest(
+              conversationId = "c_gemini_optin_fallback",
               userPrompt = "Explain quantum tunneling briefly.",
               historyMessages = emptyList(),
               requestedModelId = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,

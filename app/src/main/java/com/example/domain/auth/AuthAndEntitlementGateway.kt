@@ -75,7 +75,7 @@ interface OptionalAuthGateway {
 
   fun getCurrentSession(): AuthUserSession
 
-  suspend fun attemptSilentSignIn(): Boolean = false
+  suspend fun attemptSilentSignIn(activity: Activity? = null): Boolean = false
 
   suspend fun signInWithGoogle(activity: Activity): GoogleSignInOutcome =
     GoogleSignInOutcome.Error("Interactive sign-in not configured in this test gateway.")

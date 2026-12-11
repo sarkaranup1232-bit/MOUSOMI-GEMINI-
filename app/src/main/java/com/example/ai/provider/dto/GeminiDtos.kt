@@ -73,11 +73,34 @@ data class GeminiThinkingConfig(
 )
 
 @Serializable
+data class GeminiImageConfigDto(
+  val aspectRatio: String? = null,
+  val imageSize: String? = null,
+)
+
+@Serializable
+data class GeminiPrebuiltVoiceConfigDto(
+  val voiceName: String,
+)
+
+@Serializable
+data class GeminiVoiceConfigDto(
+  val prebuiltVoiceConfig: GeminiPrebuiltVoiceConfigDto? = null,
+)
+
+@Serializable
+data class GeminiSpeechConfigDto(
+  val voiceConfig: GeminiVoiceConfigDto? = null,
+)
+
+@Serializable
 data class GeminiGenerationConfig(
   val temperature: Double = 0.7,
   val responseModalities: List<String>? = null,
   val responseMimeType: String? = null,
   val thinkingConfig: GeminiThinkingConfig? = null,
+  val imageConfig: GeminiImageConfigDto? = null,
+  val speechConfig: GeminiSpeechConfigDto? = null,
 )
 
 @Serializable

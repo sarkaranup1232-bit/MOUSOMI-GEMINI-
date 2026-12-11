@@ -167,10 +167,10 @@ object EdgeLightStateMapper {
     val effectiveBrightness =
       when {
         !shouldShow -> 0f
-        lowPower -> (rawBrightness * 0.42f).coerceIn(0.24f, 0.44f)
-        screenSharePulseActive -> 1.0f
-        isIdleAmbient -> (rawBrightness * 0.88f).coerceIn(0.56f, 0.92f)
-        else -> (rawBrightness * 1.04f).coerceIn(0.84f, 1.0f)
+        lowPower -> (rawBrightness * 0.40f).coerceIn(0.22f, 0.40f)
+        screenSharePulseActive -> 0.86f
+        isIdleAmbient -> (rawBrightness * 0.76f).coerceIn(0.38f, 0.70f)
+        else -> (rawBrightness * 0.92f).coerceIn(0.58f, 0.82f)
       }
 
     val effectiveSpeed =
@@ -217,8 +217,8 @@ object EdgeLightStateMapper {
           config.reducedMotion,
       glowScale =
         when {
-          lowPower -> 0.85f
-          else -> (intensity.glowMultiplier * 1.42f).coerceIn(1.05f, 1.92f)
+          lowPower -> 0.82f
+          else -> (intensity.glowMultiplier * 1.18f).coerceIn(0.95f, 1.52f)
         },
       activationSignal = edgeActivationSignal,
     )

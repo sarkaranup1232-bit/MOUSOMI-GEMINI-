@@ -101,6 +101,8 @@ class FirestoreCloudSyncRepository @Inject constructor(
     FirebaseFirestore.getInstance(dbId)
   }
 
+  fun isSignedIn(): Boolean = currentUidOrNull() != null
+
   private fun currentUidOrNull(): String? =
     runCatching { Firebase.auth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
 
@@ -323,11 +325,14 @@ class FirestoreCloudSyncRepository @Inject constructor(
       val convRef = db.collection("users").document(uid)
         .collection("conversations").document(message.conversationId)
       if (!convRef.get().await().exists()) {
-        upsertConversation(
+        val convResult = upsertConversation(
           conversationId = message.conversationId,
           title = if (message.isUser && message.text.isNotBlank()) message.text.take(60) else "New Conversation",
           updatedAtMs = message.timestampMs,
         )
+        if (convResult.isFailure) {
+          return Result.failure(convResult.exceptionOrNull() ?: IllegalStateException("Failed to create parent conversation"))
+        }
       }
       val msgRef = convRef.collection("messages").document(message.id)
       docPath = msgRef.path

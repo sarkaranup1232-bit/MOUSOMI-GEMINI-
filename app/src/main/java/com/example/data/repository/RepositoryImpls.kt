@@ -70,7 +70,7 @@ class ChatRepositoryImpl @Inject constructor(
         updatedAtMs = now,
       )
     chatDao.upsertConversation(entity)
-    firestoreSync?.let { sync ->
+    firestoreSync?.takeIf { it.isSignedIn() }?.let { sync ->
       sync.syncScope.launch {
         sync.upsertConversation(conversationId, initialTitle, now)
       }
@@ -90,7 +90,7 @@ class ChatRepositoryImpl @Inject constructor(
       title = title,
       updatedAtMs = now,
     )
-    firestoreSync?.let { sync ->
+    firestoreSync?.takeIf { it.isSignedIn() }?.let { sync ->
       sync.syncScope.launch {
         sync.upsertConversation(conversationId, title, now)
       }
@@ -99,7 +99,7 @@ class ChatRepositoryImpl @Inject constructor(
 
   override suspend fun deleteConversation(conversationId: String) {
     chatDao.deleteConversation(conversationId)
-    firestoreSync?.let { sync ->
+    firestoreSync?.takeIf { it.isSignedIn() }?.let { sync ->
       sync.syncScope.launch {
         sync.deleteConversation(conversationId)
       }
@@ -149,7 +149,7 @@ class ChatRepositoryImpl @Inject constructor(
         attachedMediaJson = mediaJson,
       )
     )
-    firestoreSync?.let { sync ->
+    firestoreSync?.takeIf { it.isSignedIn() }?.let { sync ->
       sync.syncScope.launch {
         sync.upsertMessage(message)
       }
@@ -260,7 +260,7 @@ class SettingsRepositoryImpl @Inject constructor(
   override suspend fun saveSettings(settings: AppSettings) {
     dataStore.save(settings)
     val session = authGateway?.getCurrentSession()
-    if (session?.isSignedIn == true && firestoreSync != null) {
+    if (session?.isSignedIn == true && !session.isGuest && firestoreSync != null && firestoreSync.isSignedIn()) {
       firestoreSync.syncScope.launch {
         firestoreSync.syncUserProfileAndPreferences(
           displayName = session.displayName,

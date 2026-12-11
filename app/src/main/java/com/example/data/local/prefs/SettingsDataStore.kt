@@ -83,6 +83,11 @@ class SettingsDataStore @Inject constructor(
     val AGENT_BUDGET_JSON = stringPreferencesKey("agent_budget_json")
     val NOTIFICATION_INTEL_JSON = stringPreferencesKey("notification_intel_json")
     val PRIVACY_PERF_JSON = stringPreferencesKey("privacy_perf_json")
+    val SELECTED_TTS_MODEL_ID = stringPreferencesKey("selected_tts_model_id")
+    val IMAGE_QUALITY_PRESET = stringPreferencesKey("image_quality_preset")
+    val ALLOW_AUTO_MODEL_FALLBACK = booleanPreferencesKey("allow_auto_model_fallback")
+    val PAID_ENDPOINTS_AUTHORIZED = booleanPreferencesKey("paid_endpoints_authorized")
+    val USE_LOCAL_DEV_PROXY = booleanPreferencesKey("use_local_dev_proxy")
   }
 
   val settingsFlow: Flow<AppSettings> =
@@ -127,6 +132,11 @@ class SettingsDataStore @Inject constructor(
       prefs[Keys.AGENT_BUDGET_JSON] = json.encodeToString(settings.agentBudgetConfig)
       prefs[Keys.NOTIFICATION_INTEL_JSON] = json.encodeToString(settings.notificationConfig)
       prefs[Keys.PRIVACY_PERF_JSON] = json.encodeToString(settings.privacyPerformanceConfig)
+      prefs[Keys.SELECTED_TTS_MODEL_ID] = settings.selectedTtsModelId.trim()
+      prefs[Keys.IMAGE_QUALITY_PRESET] = settings.imageQualityPresetName
+      prefs[Keys.ALLOW_AUTO_MODEL_FALLBACK] = settings.allowAutomaticModelFallback
+      prefs[Keys.PAID_ENDPOINTS_AUTHORIZED] = settings.paidEndpointsAuthorized
+      prefs[Keys.USE_LOCAL_DEV_PROXY] = settings.useLocalDevProxy
     }
   }
 
@@ -178,7 +188,7 @@ class SettingsDataStore @Inject constructor(
           volume = (prefs[Keys.VOICE_VOLUME] ?: 1.0f).coerceIn(0.1f, 1.0f),
           autoLanguageDetection = prefs[Keys.AUTO_LANGUAGE_DETECTION] ?: true,
         ),
-      selectedModelOptionName = prefs[Keys.SELECTED_MODEL_OPTION] ?: "MOUSOMI_AUTO",
+      selectedModelOptionName = prefs[Keys.SELECTED_MODEL_OPTION] ?: "GEMINI_4_HYDROGEN",
       hydrogenBackingModelId =
         prefs[Keys.HYDROGEN_BACKING_MODEL_ID]?.ifBlank { VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID }
           ?: VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
@@ -208,6 +218,14 @@ class SettingsDataStore @Inject constructor(
         decodeOrDefault(prefs[Keys.NOTIFICATION_INTEL_JSON], NotificationIntelligenceConfig()),
       privacyPerformanceConfig =
         decodeOrDefault(prefs[Keys.PRIVACY_PERF_JSON], PrivacyAndPerformanceConfig()),
+      selectedTtsModelId =
+        prefs[Keys.SELECTED_TTS_MODEL_ID]?.ifBlank { VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID }
+          ?: VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+      imageQualityPresetName =
+        prefs[Keys.IMAGE_QUALITY_PRESET] ?: "STANDARD",
+      allowAutomaticModelFallback = prefs[Keys.ALLOW_AUTO_MODEL_FALLBACK] ?: false,
+      paidEndpointsAuthorized = prefs[Keys.PAID_ENDPOINTS_AUTHORIZED] ?: false,
+      useLocalDevProxy = prefs[Keys.USE_LOCAL_DEV_PROXY] ?: false,
     )
   }
 

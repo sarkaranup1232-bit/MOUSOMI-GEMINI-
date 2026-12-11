@@ -85,6 +85,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.ai.image.PollinationsAspectRatio
 import com.example.domain.model.ImageEditFeatureType
+import com.example.domain.model.ImageQualityPreset
+import com.example.domain.model.VerifiedModelCatalog
 import com.example.ui.components.BeforeAfterImageSlider
 import com.example.ui.components.geminiBackgroundGlow
 import com.example.ui.model.MousomiUiState
@@ -157,8 +159,18 @@ fun ImageStudioScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
+              val headerEngineLabel =
+                when {
+                  uiState.cloudflareAccountId.isNotBlank() && uiState.cloudflareApiToken.isNotBlank() ->
+                    "Cloudflare Free-Tier"
+                  uiState.strictFreeImageOnly || uiState.imageModelId == VerifiedModelCatalog.POLLINATIONS_FLUX_ID ->
+                    "Free-First Studio (${VerifiedModelCatalog.POLLINATIONS_FLUX_ID})"
+                  VerifiedModelCatalog.isPaidImageModel(uiState.imageModelId) ->
+                    "${uiState.imageModelId} (Paid Tier)"
+                  else -> uiState.imageModelId
+                }
               Text(
-                text = "Pollinations Flux • On-Device ML Kit • Offline Poster",
+                text = "$headerEngineLabel • On-Device ML Kit • Offline Poster",
                 style = MaterialTheme.typography.labelSmall,
                 color = NeonCyan,
                 maxLines = 1,
@@ -308,10 +320,16 @@ fun ImageStudioScreen(
               ImageEditFeatureType.TEXT_TO_IMAGE -> {
                 TextToImageFluxPanel(
                   studio = studio,
+                  activeImageModelId = uiState.imageModelId,
+                  strictFreeImageOnly = uiState.strictFreeImageOnly,
+                  hasCloudflareFree =
+                    uiState.cloudflareAccountId.isNotBlank() && uiState.cloudflareApiToken.isNotBlank(),
+                  supportedQualities = VerifiedModelCatalog.supportedImageQualities(uiState.imageModelId),
                   onPromptChanged = viewModel::onUpdateStudioPrompt,
                   onEnhanceToggle = viewModel::onToggleStudioEnhancePrompt,
                   onEnhanceNow = viewModel::onEnhanceStudioPrompt,
                   onSelectAspectRatio = viewModel::onUpdateStudioAspectRatio,
+                  onSelectQualityPreset = viewModel::onUpdateImageQualityPreset,
                   onSeedChanged = viewModel::onUpdateStudioSeed,
                   onGenerate = { viewModel.onStudioGenerateFluxImage(remix = false) },
                 )
@@ -323,6 +341,7 @@ fun ImageStudioScreen(
                   onRotate90 = viewModel::onRotateStudioImage,
                   onFlipHorizontal = viewModel::onFlipStudioImage,
                   onApply = viewModel::onApplyStudioPhotoEnhance,
+                  onConvertToSketch = viewModel::onApplyStudioSketch,
                 )
               }
               ImageEditFeatureType.PORTRAIT_EDIT -> {
@@ -363,6 +382,7 @@ fun ImageStudioScreen(
                   state = studio,
                   onPromptChanged = viewModel::onUpdateStudioPrompt,
                   onApply = viewModel::onApplyStudioCreativeEdit,
+                  onConvertToSketch = viewModel::onApplyStudioSketch,
                 )
               }
               ImageEditFeatureType.BENGALI_ENGLISH_POSTER -> {
@@ -415,10 +435,15 @@ fun ImageStudioScreen(
 @Composable
 private fun TextToImageFluxPanel(
   studio: com.example.ui.model.ImageStudioUiState,
+  activeImageModelId: String,
+  strictFreeImageOnly: Boolean,
+  hasCloudflareFree: Boolean,
+  supportedQualities: List<ImageQualityPreset>,
   onPromptChanged: (String) -> Unit,
   onEnhanceToggle: (Boolean) -> Unit,
   onEnhanceNow: () -> Unit,
   onSelectAspectRatio: (String) -> Unit,
+  onSelectQualityPreset: (ImageQualityPreset) -> Unit,
   onSeedChanged: (String) -> Unit,
   onGenerate: () -> Unit,
 ) {
@@ -476,6 +501,31 @@ private fun TextToImageFluxPanel(
       }
     }
 
+    if (supportedQualities.isNotEmpty()) {
+      Text(
+        text = "Model Quality (${activeImageModelId})",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Medium,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        supportedQualities.forEach { preset ->
+          FilterChip(
+            selected = studio.qualityPreset == preset,
+            onClick = { onSelectQualityPreset(preset) },
+            label = { Text(preset.label) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = ElectricBlue.copy(alpha = 0.25f),
+              selectedLabelColor = NeonCyan,
+            ),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("studio_quality_${preset.name}"),
+          )
+        }
+      }
+    }
+
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedTextField(
         value = studio.seedText,
@@ -492,6 +542,16 @@ private fun TextToImageFluxPanel(
       }
     }
 
+    val generateLabel =
+      when {
+        hasCloudflareFree -> "Generate with Cloudflare Free-Tier"
+        strictFreeImageOnly || activeImageModelId == VerifiedModelCatalog.POLLINATIONS_FLUX_ID ->
+          "Generate Free Image (Pollinations Flux)"
+        VerifiedModelCatalog.isPaidImageModel(activeImageModelId) ->
+          "Generate with $activeImageModelId (Paid Tier)"
+        else -> "Generate with $activeImageModelId"
+      }
+
     Button(
       onClick = onGenerate,
       enabled = !studio.isBusy && studio.promptInput.isNotBlank(),
@@ -501,7 +561,7 @@ private fun TextToImageFluxPanel(
     ) {
       Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(Modifier.width(8.dp))
-      Text("Generate with Pollinations.ai Flux")
+      Text(generateLabel)
     }
   }
 }

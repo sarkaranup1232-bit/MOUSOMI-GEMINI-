@@ -10,6 +10,7 @@ import com.example.ai.sse.SseStreamParser
 import com.example.core.device.PhoneFunctionCallingBridge
 import com.example.core.network.AiProviderException
 import com.example.core.network.RetryPolicy
+import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.model.ProviderType
 import com.example.domain.model.TokenUsage
 import javax.inject.Inject
@@ -20,12 +21,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @Singleton
 class GroqAiProvider @Inject constructor(
   private val apiService: GroqApiService,
   private val json: Json,
   private val phoneFunctionCallingBridge: PhoneFunctionCallingBridge? = null,
+  private val usageTracker: UsageAndCostTracker? = null,
 ) : AiProvider {
 
   override val providerType: ProviderType = ProviderType.GROQ
@@ -43,15 +48,43 @@ class GroqAiProvider @Inject constructor(
 
     val messages = buildList {
       if (request.systemPrompt.isNotBlank()) {
-        add(GroqMessage(role = "system", content = request.systemPrompt))
+        add(GroqMessage.text(role = "system", content = request.systemPrompt))
       }
       request.turns.forEach { turn ->
-        add(
-          GroqMessage(
-            role = if (turn.isUser) "user" else "assistant",
-            content = turn.text,
+        if (turn.isUser && turn.images.isNotEmpty()) {
+          val contentArray =
+            buildJsonArray {
+              if (turn.text.isNotBlank()) {
+                add(
+                  buildJsonObject {
+                    put("type", "text")
+                    put("text", turn.text)
+                  }
+                )
+              }
+              turn.images.forEach { img ->
+                add(
+                  buildJsonObject {
+                    put("type", "image_url")
+                    put(
+                      "image_url",
+                      buildJsonObject {
+                        put("url", "data:${img.mimeType};base64,${img.base64Data}")
+                      },
+                    )
+                  }
+                )
+              }
+            }
+          add(GroqMessage(role = "user", content = contentArray))
+        } else {
+          add(
+            GroqMessage.text(
+              role = if (turn.isUser) "user" else "assistant",
+              content = turn.text,
+            )
           )
-        )
+        }
       }
     }.toMutableList()
 
@@ -80,7 +113,7 @@ class GroqAiProvider @Inject constructor(
           break
         }
 
-        messages += GroqMessage(role = "assistant", content = null, toolCalls = toolCalls)
+        messages += GroqMessage.nullContent(role = "assistant", toolCalls = toolCalls)
         for (call in toolCalls) {
           val fnName = call.function?.name.orEmpty()
           val rawArgs = call.function?.arguments.orEmpty()
@@ -98,7 +131,7 @@ class GroqAiProvider @Inject constructor(
               """{"error":"Unsupported function $fnName"}"""
             }
           messages +=
-            GroqMessage(
+            GroqMessage.text(
               role = "tool",
               content = resultPayload,
               toolCallId = call.id ?: "call_${call.index}",
@@ -136,12 +169,17 @@ class GroqAiProvider @Inject constructor(
 
     val partialCalls = sortedMapOf<Int, MutableToolCallBuilder>()
 
-    SseStreamParser.parseDataEvents {
-      apiService.streamChatCompletion(
-        authorization = "Bearer $apiKey",
-        request = payload,
-      )
-    }.collect { jsonChunk ->
+    SseStreamParser.parseDataEventsWithMetadata(
+      executeCall = {
+        apiService.streamChatCompletion(
+          authorization = "Bearer $apiKey",
+          request = payload,
+        )
+      },
+      onHeaders = { statusCode, headers ->
+        usageTracker?.recordRateLimitHeaders(ProviderType.GROQ, headers, statusCode)
+      },
+    ).collect { jsonChunk ->
       val chunk =
         try {
           json.decodeFromString<GroqStreamChunk>(jsonChunk)

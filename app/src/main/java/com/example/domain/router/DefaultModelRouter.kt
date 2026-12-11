@@ -16,9 +16,10 @@ import javax.inject.Singleton
 @Singleton
 class DefaultModelRouter @Inject constructor(
   private val firebaseAiLogicService: FirebaseAiLogicService? = null,
+  private val modelManager: com.example.domain.model.ModelManager? = null,
 ) : ModelRouter {
 
-  constructor() : this(firebaseAiLogicService = null)
+  constructor() : this(firebaseAiLogicService = null, modelManager = null)
 
   override fun classifyTask(prompt: String, hasImages: Boolean): TaskCategory {
     if (hasImages) return TaskCategory.IMAGE_ANALYSIS
@@ -150,7 +151,7 @@ class DefaultModelRouter @Inject constructor(
     if (useProxy && settings.proxyBaseUrl.isBlank()) {
       return Result.failure(
         IllegalStateException(
-          "Backend Proxy mode is active, but no HTTPS Proxy URL is configured in Settings."
+          "Backend Proxy mode is active, but no Proxy URL is configured in Settings."
         )
       )
     }
@@ -167,7 +168,7 @@ class DefaultModelRouter @Inject constructor(
     if (!hasGemini && !hasGroq && !isPollinationsStudio) {
       return Result.failure(
         IllegalStateException(
-          "No API key or HTTPS backend proxy configured. Open Settings to add a Gemini or Groq key."
+          "No API key or backend proxy configured. Open Settings to add a Gemini or Groq key."
         )
       )
     }
@@ -190,20 +191,9 @@ class DefaultModelRouter @Inject constructor(
       val explicitSpec = resolveExplicitSpec(req, settings)
       if (explicitSpec != null) {
         if (hasImages && !explicitSpec.capabilities.supportsVision) {
-          if (hasGemini) {
-            return Result.success(
-              RoutingDecision(
-                selectedModel = hydrogenSpec,
-                category = category,
-                reason =
-                  "${explicitSpec.displayName} is text-only; routed to ${hydrogenSpec.displayName} for verified vision.",
-                useProxy = useProxy,
-              )
-            )
-          }
           return Result.failure(
             IllegalStateException(
-              "${explicitSpec.displayName} does not support image/video analysis, and no Gemini vision key/proxy is configured."
+              "${explicitSpec.displayName} (${explicitSpec.id}) does not support image/vision input. Please switch to a vision-capable model such as Gemini 4 Hydrogen or a Groq vision model."
             )
           )
         }
@@ -234,46 +224,24 @@ class DefaultModelRouter @Inject constructor(
           )
         }
 
-        if (!hasImages && hasGroq && explicitSpec.provider == ProviderType.GEMINI) {
-          return Result.success(
-            RoutingDecision(
-              selectedModel = groqReasoningSpec,
-              category = category,
-              reason =
-                "Gemini key missing; routed to ${groqReasoningSpec.displayName} (${groqReasoningSpec.id}).",
-              useProxy = useProxy,
-            )
-          )
-        }
-        if (hasGemini && explicitSpec.provider == ProviderType.GROQ) {
-          return Result.success(
-            RoutingDecision(
-              selectedModel = hydrogenSpec,
-              category = category,
-              reason = "Groq key missing; routed to ${hydrogenSpec.displayName}.",
-              useProxy = useProxy,
-            )
-          )
-        }
-
         val missingProvider =
           if (explicitSpec.provider == ProviderType.GEMINI) "Google Gemini" else "Groq"
         return Result.failure(
           IllegalStateException(
-            "$missingProvider API key is missing in Settings for ${explicitSpec.displayName}."
+            "$missingProvider API key is missing in Settings for ${explicitSpec.displayName} (${explicitSpec.id}). Add the key or select another model."
           )
         )
       }
     }
 
-    // Mousomi Auto intelligent routing across the 7-model ecosystem
+    // Mousomi Auto intelligent routing across configured providers
     val operatingMode =
       runCatching { OperatingMode.valueOf(settings.operatingModeName) }
         .getOrDefault(OperatingMode.NORMAL_CHAT)
 
     val preferredOrder: List<AiModelSpec> =
       when {
-        hasImages -> listOf(hydrogenSpec, flashLiteSpec, imageSpec)
+        hasImages -> listOf(hydrogenSpec, flashLiteSpec, groqReasoningSpec, imageSpec)
         operatingMode == OperatingMode.DEEP_RESEARCH ||
           operatingMode == OperatingMode.GOOGLE_AI_SEARCH ||
           operatingMode == OperatingMode.LATEST_NEWS ->
@@ -293,7 +261,7 @@ class DefaultModelRouter @Inject constructor(
           if (hasGroq && !hasGemini) {
             listOf(groqHelperSpec, groqReasoningSpec, VerifiedModelCatalog.groqLlama8bInstant)
           } else {
-            listOf(flashLiteSpec, hydrogenSpec, groqHelperSpec, groqReasoningSpec)
+            listOf(hydrogenSpec, flashLiteSpec, groqHelperSpec, groqReasoningSpec)
           }
         else -> listOf(hydrogenSpec, flashLiteSpec, liveAudioSpec, groqReasoningSpec, groqHelperSpec)
       }
@@ -311,7 +279,7 @@ class DefaultModelRouter @Inject constructor(
         ?: return Result.failure(
           IllegalStateException(
             if (hasImages) {
-              "Image/video understanding requires a Gemini API key or HTTPS proxy configured in Settings."
+              "Image/video understanding requires a vision-capable Gemini or Groq key or proxy configured in Settings."
             } else {
               "No compatible model available for current credentials."
             }
@@ -343,9 +311,17 @@ class DefaultModelRouter @Inject constructor(
         VerifiedModelCatalog.createArgonProSpec()
       VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID -> VerifiedModelCatalog.createFlash38Spec()
       VerifiedModelCatalog.BALANCED_CODING_36_ID -> VerifiedModelCatalog.createFlash36Spec()
+      VerifiedModelCatalog.FAST_FLASH_LITE_31_ID -> VerifiedModelCatalog.createFlashLite31Spec()
+      VerifiedModelCatalog.REALTIME_VOICE_38_MODEL_ID -> VerifiedModelCatalog.createLiveVoice38Spec()
+      VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+      VerifiedModelCatalog.TTS_38_FLASH_LITE_MODEL_ID,
+      VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID -> VerifiedModelCatalog.createTtsSpec(req)
       VerifiedModelCatalog.POLLINATIONS_FLUX_ID -> VerifiedModelCatalog.createPollinationsFluxSpec()
       VerifiedModelCatalog.IMAGE_STUDIO_SLOT_ID, "GEMINI_IMAGE_STUDIO", imageSpec.id,
-      VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID, VerifiedModelCatalog.DEPRECATED_IMAGE_MODEL_ID -> imageSpec
+      VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+      VerifiedModelCatalog.DEPRECATED_IMAGE_MODEL_ID,
+      VerifiedModelCatalog.FLASH_LITE_31_IMAGE_MODEL_ID,
+      VerifiedModelCatalog.PRO_3_IMAGE_MODEL_ID -> imageSpec
       VerifiedModelCatalog.FLASH_LITE_SLOT_ID, "GEMINI_FLASH_LITE", "GEMINI_FLASH",
       VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID ->
         VerifiedModelCatalog.geminiFlashLite
@@ -358,7 +334,40 @@ class DefaultModelRouter @Inject constructor(
         groqHelperSpec
       VerifiedModelCatalog.groqLlama70b.id -> VerifiedModelCatalog.groqLlama70b
       VerifiedModelCatalog.groqLlama8bInstant.id -> VerifiedModelCatalog.groqLlama8bInstant
-      else -> VerifiedModelCatalog.allModels.firstOrNull { it.id == req || it.selectorSlotId == req }
+      else -> {
+        val managerEntry = modelManager?.getEntry(req)
+        if (managerEntry != null) {
+          if (managerEntry.provider == ProviderType.GROQ) {
+            VerifiedModelCatalog.createGroqReasoningSpec(managerEntry.id)
+          } else {
+            VerifiedModelCatalog.createHydrogenSpec(managerEntry.id)
+          }
+        } else {
+          VerifiedModelCatalog.allModels.firstOrNull { it.id == req || it.selectorSlotId == req }
+            ?: inferDynamicSpec(req)
+        }
+      }
+    }
+  }
+
+  private fun inferDynamicSpec(modelId: String): AiModelSpec? {
+    val clean = modelId.trim()
+    if (clean.isEmpty()) return null
+    val lower = clean.lowercase()
+    return when {
+      lower.startsWith("gemini") || lower.contains("imagen") || lower.contains("nano-banana") ->
+        VerifiedModelCatalog.createHydrogenSpec(clean)
+      lower.contains("llama") ||
+        lower.contains("qwen") ||
+        lower.contains("mixtral") ||
+        lower.contains("gemma") ||
+        lower.contains("deepseek") ||
+        lower.contains("openai/") ||
+        lower.contains("moonshot") ||
+        lower.contains("compound") ||
+        lower.contains("whisper") ->
+        VerifiedModelCatalog.createGroqReasoningSpec(clean)
+      else -> null
     }
   }
 

@@ -141,28 +141,12 @@ fun RichAppCard(
             modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)),
           )
         } else if (!card.domain.isNullOrBlank()) {
-          val faviconSize = if (card.kind == RichLinkKind.MAPS) 128 else 64
-          SubcomposeAsyncImage(
-            model = "https://www.google.com/s2/favicons?sz=$faviconSize&domain=${card.domain}",
-            contentDescription = card.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)),
-            error = {
-              Icon(
-                imageVector = fallbackIcon,
-                contentDescription = card.title,
-                tint = accentColor,
-                modifier = Modifier.size(24.dp),
-              )
-            },
-            loading = {
-              Icon(
-                imageVector = fallbackIcon,
-                contentDescription = card.title,
-                tint = accentColor,
-                modifier = Modifier.size(24.dp),
-              )
-            },
+          SourceLogoSticker(
+            domainOrUrl = card.domain,
+            publisher = card.title,
+            size = 32.dp,
+            isMapLink = card.kind == RichLinkKind.MAPS,
+            roundedCorner = true,
           )
         } else {
           Icon(

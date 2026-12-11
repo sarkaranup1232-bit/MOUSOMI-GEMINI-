@@ -889,12 +889,12 @@ private fun AssistantChatBubble(
       shape = RoundedCornerShape(topStart = 6.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 22.dp),
       color =
         if (colors.isDark) GoogleAiModeSurfaceDark
-        else colors.assistantBubbleContainer.copy(alpha = 0.95f),
+        else colors.assistantBubbleContainer,
       border =
         BorderStroke(
           1.dp,
-          if (message.isError) Color(0xFFEF4444).copy(alpha = 0.55f)
-          else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+          if (message.isError) Color(0xFFEF4444).copy(alpha = 0.65f)
+          else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
         ),
       modifier = Modifier.weight(1f),
     ) {
@@ -922,7 +922,9 @@ private fun AssistantChatBubble(
         } else if (message.text.isNotBlank()) {
           MarkdownMessageContent(
             markdown = message.text,
-            textColor = if (message.isError) Color(0xFFFCA5A5) else onBg,
+            textColor =
+              if (message.isError) (if (colors.isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C))
+              else onBg,
             sources = messageSources,
             onCitationClick = { clickedSources ->
               if (clickedSources.isNotEmpty()) {
@@ -1311,41 +1313,14 @@ fun CitationSourcesBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier =
-                    Modifier
-                      .size(24.dp)
-                      .clip(CircleShape)
-                      .background(
-                        if (isMapLink) NeonGreen.copy(alpha = 0.18f)
-                        else GoogleBlue.copy(alpha = 0.18f)
-                      ),
-                ) {
-                  if (isMapLink) {
-                    Icon(
-                      imageVector = Icons.Outlined.Place,
-                      contentDescription = "Google Maps",
-                      tint = NeonGreen,
-                      modifier = Modifier.size(14.dp),
-                    )
-                  } else {
-                    Text(
-                      text = initialChar,
-                      color = if (colors.isDark) Color(0xFF8AB4F8) else GoogleBlue,
-                      style = MaterialTheme.typography.labelSmall,
-                      fontWeight = FontWeight.Bold,
-                    )
-                    if (!faviconModel.isNullOrBlank()) {
-                      AsyncImage(
-                        model = faviconModel,
-                        contentDescription = "$publisherLabel favicon",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(18.dp).clip(CircleShape),
-                      )
-                    }
-                  }
-                }
+                SourceLogoSticker(
+                  domainOrUrl = src.sourceDomain.ifBlank { src.url },
+                  faviconUrl = faviconModel,
+                  publisher = publisherLabel,
+                  size = 24.dp,
+                  isMapLink = isMapLink,
+                  roundedCorner = true,
+                )
                 Text(
                   text = publisherLabel,
                   style = MaterialTheme.typography.labelLarge,

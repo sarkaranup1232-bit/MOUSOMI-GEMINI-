@@ -109,8 +109,10 @@ interface ChatDao {
     ImageAssetEntity::class,
     ImageProviderStatusEntity::class,
     TodoNoteEntity::class,
+    ApiUsageEventEntity::class,
+    ProviderRateLimitEntity::class,
   ],
-  version = 7,
+  version = 8,
   exportSchema = false,
 )
 abstract class MousomiDatabase : RoomDatabase() {
@@ -121,6 +123,7 @@ abstract class MousomiDatabase : RoomDatabase() {
   abstract fun addOnDao(): AddOnDao
   abstract fun imageStudioDao(): ImageStudioDao
   abstract fun todoNoteDao(): TodoNoteDao
+  abstract fun apiUsageDao(): ApiUsageDao
 
   companion object {
     val MIGRATION_1_2 =
@@ -508,6 +511,53 @@ abstract class MousomiDatabase : RoomDatabase() {
           )
           db.execSQL("CREATE INDEX IF NOT EXISTS index_todo_note_items_kind ON todo_note_items(kind)")
           db.execSQL("CREATE INDEX IF NOT EXISTS index_todo_note_items_updatedAtMs ON todo_note_items(updatedAtMs)")
+        }
+      }
+
+    val MIGRATION_7_8 =
+      object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS api_usage_events (
+              id TEXT NOT NULL PRIMARY KEY,
+              timestampMs INTEGER NOT NULL,
+              provider TEXT NOT NULL,
+              modelId TEXT NOT NULL,
+              operationType TEXT NOT NULL,
+              promptTokens INTEGER NOT NULL,
+              completionTokens INTEGER NOT NULL,
+              totalTokens INTEGER NOT NULL,
+              imageCount INTEGER NOT NULL,
+              audioSeconds REAL NOT NULL,
+              httpStatusCode INTEGER,
+              isError INTEGER NOT NULL,
+              errorMessage TEXT,
+              estimatedCostUsd REAL NOT NULL,
+              rateLimitSummary TEXT
+            )
+            """.trimIndent()
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_api_usage_events_timestampMs ON api_usage_events(timestampMs)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_api_usage_events_provider ON api_usage_events(provider)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_api_usage_events_modelId ON api_usage_events(modelId)")
+
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS provider_rate_limits (
+              provider TEXT NOT NULL PRIMARY KEY,
+              requestsLimit INTEGER,
+              requestsRemaining INTEGER,
+              tokensLimit INTEGER,
+              tokensRemaining INTEGER,
+              resetRequests TEXT,
+              resetTokens TEXT,
+              retryAfterSeconds INTEGER,
+              lastHttpStatus INTEGER,
+              lastUpdatedMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
         }
       }
   }

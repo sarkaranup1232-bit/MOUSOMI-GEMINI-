@@ -118,17 +118,29 @@ class Part3IntelligenceUnitTest {
     assertEquals("Groq High-Speed Reasoning", groqRoute.selectedModel.displayName)
     assertEquals(ProviderType.GROQ, groqRoute.selectedModel.provider)
 
-    // Graceful failover when Groq key is missing but user picked Groq Reasoning
+    // Never silently switch explicit Groq Reasoning selection to Gemini when Groq key is missing
     val geminiOnlySettings = AppSettings(geminiApiKey = "AIzaTestKey1234567890", groqApiKey = "")
-    val failover =
+    val explicitMissing =
       router.route(
         prompt = "Write a unit test",
         hasImages = false,
         imageCount = 0,
         requestedModelId = VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID,
         settings = geminiOnlySettings,
+      )
+    assertTrue(explicitMissing.isFailure)
+    assertTrue(explicitMissing.exceptionOrNull()?.message.orEmpty().contains("Groq API key is missing"))
+
+    // Mousomi Auto uses configured Gemini credentials cleanly
+    val autoDecision =
+      router.route(
+        prompt = "Write a unit test",
+        hasImages = false,
+        imageCount = 0,
+        requestedModelId = VerifiedModelCatalog.MOUSOMI_AUTO_SLOT_ID,
+        settings = geminiOnlySettings,
       ).getOrThrow()
-    assertEquals(ProviderType.GEMINI, failover.selectedModel.provider)
+    assertEquals(ProviderType.GEMINI, autoDecision.selectedModel.provider)
   }
 
   @Test

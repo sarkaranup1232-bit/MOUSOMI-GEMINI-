@@ -63,6 +63,29 @@ enum class LatencyTier {
   DEEP_REASONING,
 }
 
+enum class PricingTier(val label: String) {
+  FREE("Free Tier"),
+  PAID("Paid Tier"),
+  UNKNOWN("Tier Unverified"),
+}
+
+enum class ModelAvailabilityStatus(val label: String) {
+  AVAILABLE_IN_PROJECT("Available in Project"),
+  UNLISTED_OR_UNAVAILABLE("Unavailable / Unlisted"),
+  DEPRECATED("Deprecated"),
+  UNVERIFIED("Unverified"),
+}
+
+enum class ImageQualityPreset(
+  val label: String,
+  val apiImageSize: String,
+  val estimatedCostLabel: String,
+) {
+  LITE("Lite", "512", "Paid tier · Est. ~$0.02/image"),
+  STANDARD("Standard", "1K", "Paid tier · Est. ~$0.04/image"),
+  HIGH_QUALITY("High Quality", "2K", "Paid tier · Est. ~$0.08/image"),
+}
+
 enum class ResponseLanguage(val label: String, val localeTag: String) {
   AUTO("Auto (Match Prompt)", "en-US"),
   ENGLISH("English (Global)", "en-US"),
@@ -94,6 +117,7 @@ data class AiCapabilities(
   val supportsImageGeneration: Boolean = false,
   val supportsLiveAudio: Boolean = false,
   val supportsPromptGuard: Boolean = false,
+  val supportsTtsAudio: Boolean = false,
 )
 
 data class AiModelSpec(
@@ -106,6 +130,9 @@ data class AiModelSpec(
   val description: String,
   val selectorSlotId: String = id,
   val fallbackModelIds: List<String> = emptyList(),
+  val pricingTier: PricingTier = PricingTier.FREE,
+  val isDeprecated: Boolean = false,
+  val compatibleEndpoints: List<String> = listOf("streamGenerateContent", "generateContent"),
 )
 
 object VerifiedModelCatalog {
@@ -123,11 +150,18 @@ object VerifiedModelCatalog {
   const val FLAGSHIP_FLASH_38_ID = "gemini-3.8-flash"
   const val LEGACY_HYDROGEN_FALLBACK_ID = FLAGSHIP_FLASH_38_ID
   const val BALANCED_CODING_36_ID = "gemini-3.6-flash"
+  const val FAST_FLASH_LITE_31_ID = "gemini-3.1-flash-lite"
   const val POLLINATIONS_FLUX_ID = "pollinations-flux"
   const val DEFAULT_IMAGE_MODEL_ID = "gemini-nano-banana-2.1"
   const val DEPRECATED_IMAGE_MODEL_ID = "gemini-3.1-flash-image"
+  const val FLASH_LITE_31_IMAGE_MODEL_ID = "gemini-3.1-flash-lite-image"
+  const val PRO_3_IMAGE_MODEL_ID = "gemini-3-pro-image"
   const val DEFAULT_FLASH_LITE_MODEL_ID = "gemini-3.5-flash-lite"
   const val DEFAULT_LIVE_AUDIO_MODEL_ID = "gemini-4-live"
+  const val REALTIME_VOICE_38_MODEL_ID = "gemini-3.8-live"
+  const val TTS_38_FLASH_MODEL_ID = "gemini-3.8-flash-tts"
+  const val TTS_38_FLASH_LITE_MODEL_ID = "gemini-3.8-flash-lite-tts"
+  const val TTS_31_FLASH_MODEL_ID = "gemini-3.1-flash-tts"
   const val DEFAULT_GROQ_REASONING_MODEL_ID = "qwen/qwen3.8-27b"
   const val FALLBACK_GROQ_REASONING_MODEL_ID = "openai/gpt-oss-120b"
   const val FALLBACK_GROQ_MODEL_ID = "llama-3.3-70b-versatile"
@@ -135,6 +169,45 @@ object VerifiedModelCatalog {
   const val GROQ_WHISPER_STT_MODEL_ID = "whisper-large-v3-turbo"
   const val DEFAULT_GROQ_HELPER_MODEL_ID = "openai/gpt-oss-20b"
   const val GROQ_SAFEGUARD_MODEL_ID = "openai/gpt-oss-safeguard-20b"
+
+  val paidGeminiImageModelIds: Set<String> =
+    setOf(
+      DEFAULT_IMAGE_MODEL_ID,
+      DEPRECATED_IMAGE_MODEL_ID,
+      FLASH_LITE_31_IMAGE_MODEL_ID,
+      PRO_3_IMAGE_MODEL_ID,
+    )
+
+  val deprecatedGeminiModelIds: Set<String> = setOf(DEPRECATED_IMAGE_MODEL_ID)
+
+  val geminiTtsModelIds: List<String> =
+    listOf(TTS_38_FLASH_MODEL_ID, TTS_38_FLASH_LITE_MODEL_ID, TTS_31_FLASH_MODEL_ID)
+
+  fun isPaidImageModel(modelId: String): Boolean {
+    val lower = modelId.trim().lowercase()
+    if (lower.isBlank() || lower == POLLINATIONS_FLUX_ID || lower.startsWith("@cf/")) return false
+    return lower in paidGeminiImageModelIds ||
+      lower.contains("nano-banana") ||
+      lower.endsWith("-image") ||
+      lower.contains("imagen")
+  }
+
+  fun isDeprecatedModel(modelId: String): Boolean =
+    modelId.trim().lowercase() in deprecatedGeminiModelIds
+
+  fun supportedImageQualities(modelId: String): List<ImageQualityPreset> {
+    val lower = modelId.trim().lowercase()
+    return when {
+      lower == POLLINATIONS_FLUX_ID || lower.startsWith("@cf/") -> emptyList()
+      lower == FLASH_LITE_31_IMAGE_MODEL_ID ->
+        listOf(ImageQualityPreset.LITE, ImageQualityPreset.STANDARD)
+      lower == DEPRECATED_IMAGE_MODEL_ID ->
+        listOf(ImageQualityPreset.STANDARD)
+      lower == DEFAULT_IMAGE_MODEL_ID || lower == PRO_3_IMAGE_MODEL_ID || isPaidImageModel(lower) ->
+        listOf(ImageQualityPreset.LITE, ImageQualityPreset.STANDARD, ImageQualityPreset.HIGH_QUALITY)
+      else -> emptyList()
+    }
+  }
 
   fun createHydrogenSpec(backingModelId: String = DEFAULT_HYDROGEN_BACKING_MODEL_ID): AiModelSpec {
     val cleanId = backingModelId.trim().ifBlank { DEFAULT_HYDROGEN_BACKING_MODEL_ID }
@@ -296,6 +369,73 @@ object VerifiedModelCatalog {
       description = "Creative Image Generation Mode (Free Zero-Key Flux Engine)",
       fallbackModelIds = listOf(DEFAULT_IMAGE_MODEL_ID),
     )
+
+  fun createFlashLite31Spec(): AiModelSpec =
+    AiModelSpec(
+      id = FAST_FLASH_LITE_31_ID,
+      selectorSlotId = FLASH_LITE_SLOT_ID,
+      displayName = "Gemini 3.1 Flash-Lite",
+      shortLabel = "3.1 Lite",
+      provider = ProviderType.GEMINI,
+      latencyTier = LatencyTier.ULTRA_FAST,
+      capabilities =
+        AiCapabilities(
+          supportsStreaming = true,
+          supportsVision = true,
+          supportsMultiImage = true,
+          supportsSystemInstruction = true,
+          maxContextTokens = 1_048_576,
+          supportsGoogleSearchGrounding = true,
+          supportsAudioInput = true,
+          supportsVideoFrameAnalysis = true,
+        ),
+      description = "Ultra-Fast Intelligence · Gemini 3.1 Flash-Lite",
+    )
+
+  fun createLiveVoice38Spec(): AiModelSpec =
+    AiModelSpec(
+      id = REALTIME_VOICE_38_MODEL_ID,
+      selectorSlotId = LIVE_AUDIO_SLOT_ID,
+      displayName = "Gemini 3.8 Live",
+      shortLabel = "3.8 Live",
+      provider = ProviderType.GEMINI,
+      latencyTier = LatencyTier.ULTRA_FAST,
+      capabilities =
+        AiCapabilities(
+          supportsStreaming = true,
+          supportsVision = true,
+          supportsMultiImage = false,
+          supportsSystemInstruction = true,
+          maxContextTokens = 128_000,
+          supportsAudioInput = true,
+          supportsLiveAudio = true,
+        ),
+      description = "Real-Time Voice Intelligence · Gemini 3.8 Live",
+      compatibleEndpoints = listOf("BidiGenerateContent"),
+    )
+
+  fun createTtsSpec(modelId: String = TTS_38_FLASH_MODEL_ID): AiModelSpec {
+    val cleanId = modelId.trim().ifBlank { TTS_38_FLASH_MODEL_ID }
+    return AiModelSpec(
+      id = cleanId,
+      selectorSlotId = cleanId,
+      displayName = "Gemini TTS ($cleanId)",
+      shortLabel = "TTS",
+      provider = ProviderType.GEMINI,
+      latencyTier = LatencyTier.ULTRA_FAST,
+      capabilities =
+        AiCapabilities(
+          supportsStreaming = false,
+          supportsVision = false,
+          supportsMultiImage = false,
+          supportsSystemInstruction = false,
+          maxContextTokens = 32_768,
+          supportsTtsAudio = true,
+        ),
+      description = "Gemini Text-to-Speech ($cleanId)",
+      compatibleEndpoints = listOf("generateContent"),
+    )
+  }
 
   val geminiFlashLite =
     AiModelSpec(
@@ -607,6 +747,13 @@ data class LiveDiscoveredModel(
   val supportsNativeBrowserSearch: Boolean = false,
   val supportsLiveAudio: Boolean = false,
   val ownedBy: String = "",
+  val supportsImageGeneration: Boolean = false,
+  val supportsTtsAudio: Boolean = false,
+  val pricingTier: PricingTier = PricingTier.FREE,
+  val isDeprecated: Boolean = false,
+  val deprecationNotice: String? = null,
+  val compatibleEndpoints: List<String> = listOf("generateContent"),
+  val maxContextTokens: Int = 128_000,
 )
 
 data class ProviderTestReport(
@@ -616,6 +763,10 @@ data class ProviderTestReport(
   val maskedKey: String = "",
   val discoveredModels: List<LiveDiscoveredModel> = emptyList(),
   val checkedAtMs: Long = System.currentTimeMillis(),
+  val httpStatusCode: Int? = null,
+  val rateLimitInfo: String? = null,
+  val errorDetail: String? = null,
+  val lastSuccessfulTestAtMs: Long? = null,
 )
 
 data class AppSettings(
@@ -629,7 +780,7 @@ data class AppSettings(
   val allowPaidImageFallbackApproved: Boolean = false,
   val themeModeName: String = "LIGHT",
   val voicePreferences: VoicePreferences = VoicePreferences(),
-  val selectedModelOptionName: String = "MOUSOMI_AUTO",
+  val selectedModelOptionName: String = "GEMINI_4_HYDROGEN",
   val operatingModeName: String = OperatingMode.NORMAL_CHAT.name,
   val hydrogenBackingModelId: String = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
   val groqReasoningModelId: String = VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID,
@@ -645,4 +796,9 @@ data class AppSettings(
   val agentBudgetConfig: AgentBudgetConfig = AgentBudgetConfig(),
   val notificationConfig: NotificationIntelligenceConfig = NotificationIntelligenceConfig(),
   val privacyPerformanceConfig: PrivacyAndPerformanceConfig = PrivacyAndPerformanceConfig(),
+  val selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+  val imageQualityPresetName: String = ImageQualityPreset.STANDARD.name,
+  val allowAutomaticModelFallback: Boolean = false,
+  val paidEndpointsAuthorized: Boolean = false,
+  val useLocalDevProxy: Boolean = false,
 )

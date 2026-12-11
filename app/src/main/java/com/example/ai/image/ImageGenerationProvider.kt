@@ -18,6 +18,7 @@ import com.example.ai.provider.api.ProxyApiService
 import com.example.ai.provider.dto.GeminiContent
 import com.example.ai.provider.dto.GeminiGenerateRequest
 import com.example.ai.provider.dto.GeminiGenerationConfig
+import com.example.ai.provider.dto.GeminiImageConfigDto
 import com.example.ai.provider.dto.GeminiInlineData
 import com.example.ai.provider.dto.GeminiPart
 import com.example.ai.provider.dto.ProxyImageDto
@@ -28,6 +29,7 @@ import com.example.core.security.SecurityValidator
 import com.example.data.local.db.ImageAssetEntity
 import com.example.data.local.db.ImageStudioDao
 import com.example.data.local.db.ImageTaskEntity
+import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.model.AppSettings
 import com.example.domain.model.ConnectionMode
 import com.example.domain.model.GeneratedImageResult
@@ -35,7 +37,9 @@ import com.example.domain.model.ImageEditFeatureType
 import com.example.domain.model.ImageGenerationStatus
 import com.example.domain.model.ImageProcessingSource
 import com.example.domain.model.ImageProviderCapabilities
+import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.ProcessedImagePayload
+import com.example.domain.model.ProviderType
 import com.example.domain.model.VerifiedModelCatalog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -72,6 +76,8 @@ data class ImageGenerationRequest(
   val aspectHeight: Int = 1024,
   val seed: Long? = null,
   val enhancePrompt: Boolean = false,
+  val qualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
+  val paidImageConfirmedByUser: Boolean = false,
 )
 
 sealed interface ImageGenerationEvent {
@@ -302,6 +308,7 @@ class CompositeImageGenerationProvider @Inject constructor(
   private val cloudflareWorkersAiService: CloudflareWorkersAiService? = null,
   private val imageStudioDao: ImageStudioDao? = null,
   private val pollinationsImageService: PollinationsImageService? = null,
+  private val usageTracker: UsageAndCostTracker? = null,
 ) : ImageGenerationProvider {
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -340,7 +347,7 @@ class CompositeImageGenerationProvider @Inject constructor(
     }
 
     if (useProxy) {
-      val validatedProxy = securityValidator.validateHttpsUrl(settings.proxyBaseUrl)
+      val validatedProxy = securityValidator.validateBackendProxyUrl(settings.proxyBaseUrl)
       if (validatedProxy.isFailure) {
         emit(
           ImageGenerationEvent.Failure(
@@ -662,6 +669,17 @@ class CompositeImageGenerationProvider @Inject constructor(
     sourceKind: ImageProcessingSource,
     collector: FlowCollector<ImageGenerationEvent>,
   ) {
+    val isPaid = VerifiedModelCatalog.isPaidImageModel(modelId)
+    if (isPaid && !request.paidImageConfirmedByUser && !request.settings.paidEndpointsAuthorized) {
+      collector.emit(
+        ImageGenerationEvent.Failure(
+          message =
+            "Paid Gemini image model ($modelId) requires explicit confirmation before execution (${request.qualityPreset.estimatedCostLabel}).",
+          terminalStatus = ImageGenerationStatus.FAILED,
+        )
+      )
+      return
+    }
     try {
       collector.emit(ImageGenerationEvent.Stage(ImageGenerationStatus.UPLOADING_REQUEST))
       val parts = mutableListOf(GeminiPart(text = request.prompt))
@@ -679,6 +697,14 @@ class CompositeImageGenerationProvider @Inject constructor(
         parts += GeminiPart(inlineData = GeminiInlineData(mimeType = mask.mimeType, data = mask.base64Data))
       }
 
+      val supportedQualities = VerifiedModelCatalog.supportedImageQualities(modelId)
+      val imageConfig =
+        if (request.qualityPreset in supportedQualities) {
+          GeminiImageConfigDto(imageSize = request.qualityPreset.apiImageSize)
+        } else {
+          null
+        }
+
       val apiRequest =
         GeminiGenerateRequest(
           contents = listOf(GeminiContent(role = "user", parts = parts)),
@@ -686,6 +712,7 @@ class CompositeImageGenerationProvider @Inject constructor(
             GeminiGenerationConfig(
               temperature = if (request.sourceImage != null) 0.55 else 0.85,
               responseModalities = listOf("TEXT", "IMAGE"),
+              imageConfig = imageConfig,
             ),
         )
 
@@ -698,6 +725,7 @@ class CompositeImageGenerationProvider @Inject constructor(
             request = apiRequest,
           )
         }
+      usageTracker?.recordRateLimitHeaders(ProviderType.GEMINI, response.headers(), response.code())
 
       if (!response.isSuccessful) {
         val code = response.code()
@@ -710,6 +738,13 @@ class CompositeImageGenerationProvider @Inject constructor(
             429 -> "Image generation quota or rate limit exhausted (HTTP 429)."
             else -> "Image generation failed ($code): ${response.message()}"
           }
+        usageTracker?.recordError(
+          provider = ProviderType.GEMINI,
+          modelId = modelId,
+          operationType = "IMAGE",
+          httpStatusCode = code,
+          errorMessage = msg,
+        )
         collector.emit(ImageGenerationEvent.Failure(msg, terminalStatus = status))
         return
       }
@@ -721,13 +756,18 @@ class CompositeImageGenerationProvider @Inject constructor(
       val captionText = candidateParts.mapNotNull { it.text }.joinToString("\n").trim()
 
       if (imagePart == null) {
-        collector.emit(
-          ImageGenerationEvent.Failure(
-            captionText.ifBlank {
-              "The model ($modelId) did not return an image. Check that your Image Model ID supports image output."
-            }
-          )
+        val noImageMsg =
+          captionText.ifBlank {
+            "The model ($modelId) did not return an image. Check that your Image Model ID supports image output."
+          }
+        usageTracker?.recordError(
+          provider = ProviderType.GEMINI,
+          modelId = modelId,
+          operationType = "IMAGE",
+          httpStatusCode = response.code(),
+          errorMessage = noImageMsg,
         )
+        collector.emit(ImageGenerationEvent.Failure(noImageMsg))
         return
       }
 
@@ -755,13 +795,36 @@ class CompositeImageGenerationProvider @Inject constructor(
           hasTransparency = saved.hasTransparency,
         )
       persistTaskAndAssetSafe(request, finalRes, "gemini_image_studio", modelId)
+      val meta = body?.usageMetadata
+      usageTracker?.recordSuccess(
+        provider = ProviderType.GEMINI,
+        modelId = modelId,
+        operationType = "IMAGE",
+        promptTokens = meta?.promptTokenCount ?: 0,
+        completionTokens = meta?.candidatesTokenCount ?: 0,
+        totalTokens = meta?.totalTokenCount ?: 0,
+        imageCount = 1,
+        httpStatusCode = response.code(),
+        qualityPreset = request.qualityPreset,
+      )
       collector.emit(ImageGenerationEvent.Success(finalRes))
     } catch (e: AiProviderException) {
+      usageTracker?.recordError(
+        provider = ProviderType.GEMINI,
+        modelId = modelId,
+        operationType = "IMAGE",
+        httpStatusCode = e.httpStatusCode,
+        errorMessage = e.message,
+      )
       collector.emit(ImageGenerationEvent.Failure(e.message))
     } catch (e: IOException) {
-      collector.emit(ImageGenerationEvent.Failure("Network error during image generation: ${e.message ?: "offline"}"))
+      val msg = "Network error during image generation: ${e.message ?: "offline"}"
+      usageTracker?.recordError(ProviderType.GEMINI, modelId, "IMAGE", null, msg)
+      collector.emit(ImageGenerationEvent.Failure(msg))
     } catch (e: Exception) {
-      collector.emit(ImageGenerationEvent.Failure(e.localizedMessage ?: "Unexpected image generation error."))
+      val msg = e.localizedMessage ?: "Unexpected image generation error."
+      usageTracker?.recordError(ProviderType.GEMINI, modelId, "IMAGE", null, msg)
+      collector.emit(ImageGenerationEvent.Failure(msg))
     }
   }
 

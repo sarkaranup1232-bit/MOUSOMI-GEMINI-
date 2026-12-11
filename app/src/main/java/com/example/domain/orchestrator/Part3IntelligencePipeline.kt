@@ -14,6 +14,7 @@ import com.example.analytics.statistics.StatisticalAnalyzer
 import com.example.core.alarms.ReminderManager
 import com.example.core.device.AndroidSystemService
 import com.example.core.device.DeviceActionExecutor
+import com.example.core.image.LocalPhotoEditorEngine
 import com.example.data.repository.Part5Repository
 import com.example.domain.model.AgentTaskLifecycleState
 import com.example.domain.model.AiModelSpec
@@ -65,6 +66,7 @@ class Part3IntelligencePipeline @Inject constructor(
   private val videoAndMusicService: VideoAndMusicGenerationService? = null,
   private val liveSearchCoordinator: LiveSearchCoordinator? = null,
   private val androidSystemService: AndroidSystemService? = null,
+  private val localPhotoEditorEngine: LocalPhotoEditorEngine? = null,
 ) {
 
   suspend fun handleSpecialIntent(
@@ -511,9 +513,63 @@ class Part3IntelligencePipeline @Inject constructor(
 
     val target = request.activeEditTarget
     val sourceImage = request.currentTurnImages.firstOrNull()
+    val sketchKeywords =
+      listOf("sketch", "pencil", "charcoal", "স্কেচ", "পেন্সিল", "स्केच", "पेंसिल")
+    val requestedSketch = sketchKeywords.any { cleanPrompt.contains(it, ignoreCase = true) }
+    val requestedCharcoal =
+      cleanPrompt.contains("charcoal", ignoreCase = true) ||
+        cleanPrompt.contains("চারকোল", ignoreCase = true)
+
+    suspend fun runOnDeviceSketchFallback(reasonNote: String? = null): PipelinePreparation? {
+      val editor = localPhotoEditorEngine ?: return null
+      val srcInput =
+        target?.filePath?.takeIf { it.isNotBlank() }
+          ?: sourceImage?.uriString?.takeIf { it.isNotBlank() }
+          ?: return null
+      val sketchFile = editor.convertToSketch(srcInput, charcoalMode = requestedCharcoal).getOrNull()
+        ?: return null
+      val sketchId = "sketch_${UUID.randomUUID()}"
+      val modeTitle = if (requestedCharcoal) "On-Device Charcoal Sketch" else "On-Device Pencil Sketch"
+      val caption =
+        if (reasonNote != null) {
+          "API image model unavailable ($reasonNote). Converted your attached photo into an $modeTitle instead."
+        } else {
+          "Converted your attached photo into an $modeTitle (100% local processing)."
+        }
+      val sketchResult =
+        GeneratedImageResult(
+          mediaId = sketchId,
+          rootMediaId = target?.rootMediaId ?: sketchId,
+          parentMediaId = target?.mediaId,
+          versionNumber =
+            if (target != null) target.versionNumber + 1 else 1,
+          prompt = cleanPrompt.ifBlank { modeTitle },
+          editInstruction = cleanPrompt.ifBlank { modeTitle },
+          filePath = sketchFile.absolutePath,
+          beforeFilePath = srcInput,
+          mimeType = "image/png",
+          providerModel = "on-device:Pencil-Sketch",
+          captionText = caption,
+          status = ImageGenerationStatus.COMPLETED,
+          sourceBadge = com.example.domain.model.ImageProcessingSource.LOCAL_EDITING.badgeLabel,
+          executionSource = com.example.domain.model.ImageProcessingSource.LOCAL_EDITING,
+        )
+      val blocks = listOf(ResponseBlock.GeneratedImageBlock(sketchResult))
+      collector.emit(OrchestrationEvent.BlocksUpdated(blocks))
+      return PipelinePreparation.AlreadyCompleted(
+        fullText = caption,
+        blocks = blocks,
+        modelName = modeTitle,
+      )
+    }
+
+    if (sourceImage != null && requestedSketch) {
+      runOnDeviceSketchFallback(reasonNote = null)?.let { return it }
+    }
+
     if (intent == IntelligenceIntent.IMAGE_EDITING && sourceImage == null) {
       return PipelinePreparation.Aborted(
-        "Attach or select an image to edit first, then describe the visual change."
+        "Attach or select an image to edit or convert into a sketch first."
       )
     }
 
@@ -545,6 +601,8 @@ class Part3IntelligencePipeline @Inject constructor(
           featureType =
             if (sourceImage != null) com.example.domain.model.ImageEditFeatureType.CREATIVE_AI_EDIT
             else com.example.domain.model.ImageEditFeatureType.TEXT_TO_IMAGE,
+          qualityPreset = request.imageQualityPreset,
+          paidImageConfirmedByUser = request.paidImageConfirmedByUser,
         )
       )
       .collect { event ->
@@ -578,6 +636,15 @@ class Part3IntelligencePipeline @Inject constructor(
 
     val err = failureMsg
     if (err != null) {
+      if (sourceImage != null) {
+        runOnDeviceSketchFallback(reasonNote = err)?.let { return it }
+      }
+      val helpfulErr =
+        if (sourceImage == null && !err.contains("Sketch", ignoreCase = true)) {
+          "$err — Tip: Attach any photo and use Photo Sketch in Image Tools or Creative Studio to convert it into a Pencil Sketch on-device."
+        } else {
+          err
+        }
       val failedBlock =
         ResponseBlock.GeneratedImageBlock(
           GeneratedImageResult(
@@ -589,11 +656,11 @@ class Part3IntelligencePipeline @Inject constructor(
             filePath = "",
             providerModel = modelDisplay,
             status = ImageGenerationStatus.FAILED,
-            errorMessage = err,
+            errorMessage = helpfulErr,
           )
         )
       collector.emit(OrchestrationEvent.BlocksUpdated(listOf(failedBlock)))
-      return PipelinePreparation.Aborted(err)
+      return PipelinePreparation.Aborted(helpfulErr)
     }
 
     val finalResult = completedResult ?: return PipelinePreparation.Aborted("No image result returned.")

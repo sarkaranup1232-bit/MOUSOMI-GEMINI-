@@ -50,6 +50,7 @@ import com.example.service.MediaProjectionCaptureService
 import com.example.service.MousomiOverlayService
 import com.example.ui.components.EdgeLightPerimeterOverlay
 import com.example.ui.components.MousomiDesignTokens
+import com.example.ui.components.PaidImageConfirmationDialog
 import com.example.ui.screens.AccessibilityOnboardingScreen
 import com.example.ui.screens.AssistantHubScreen
 import com.example.ui.screens.AuthScreen
@@ -99,7 +100,12 @@ class MainActivity : ComponentActivity() {
     if (intent.action == ACTION_ATTACH_SCREEN_SELECTION) {
       pendingAttachScreenSelectionState.value = true
     }
-    if (intent.action == ACTION_OPEN_CONTROL_CENTER || intent.action == ACTION_OPEN_SETTINGS) {
+    if (
+      intent.action == ACTION_OPEN_CONTROL_CENTER ||
+        intent.action == ACTION_OPEN_SETTINGS ||
+        intent.action == ACTION_OPEN_LIVE_CAMERA ||
+        intent.action == ACTION_OPEN_LENS
+    ) {
       pendingRouteActionState.value = intent.action
     }
   }
@@ -113,7 +119,12 @@ class MainActivity : ComponentActivity() {
     pendingQuickActionState.value = extractQuickAction(intent)
     pendingPopupActionState.value = extractPopupAction(intent)
     pendingAttachScreenSelectionState.value = intent?.action == ACTION_ATTACH_SCREEN_SELECTION
-    if (intent?.action == ACTION_OPEN_CONTROL_CENTER || intent?.action == ACTION_OPEN_SETTINGS) {
+    if (
+      intent?.action == ACTION_OPEN_CONTROL_CENTER ||
+        intent?.action == ACTION_OPEN_SETTINGS ||
+        intent?.action == ACTION_OPEN_LIVE_CAMERA ||
+        intent?.action == ACTION_OPEN_LENS
+    ) {
       pendingRouteActionState.value = intent.action
     }
 
@@ -280,6 +291,16 @@ class MainActivity : ComponentActivity() {
             navController.navigate(MousomiRoutes.CONTROL_CENTER) { launchSingleTop = true }
           ACTION_OPEN_SETTINGS ->
             navController.navigate(MousomiRoutes.SETTINGS) { launchSingleTop = true }
+          ACTION_OPEN_LENS ->
+            navController.navigate(MousomiRoutes.LENS) { launchSingleTop = true }
+          ACTION_OPEN_LIVE_CAMERA -> {
+            navController.navigate(MousomiRoutes.CHAT) {
+              launchSingleTop = true
+              popUpTo(MousomiRoutes.CHAT) { inclusive = false }
+            }
+            viewModel.onToggleGeminiLive(true)
+            viewModel.onToggleLiveVideoCamera(true)
+          }
         }
       }
 
@@ -641,6 +662,26 @@ class MainActivity : ComponentActivity() {
                 onPreferredVoiceNameChange = viewModel::onUpdatePreferredVoiceName,
                 onRefreshVoices = viewModel::onRefreshAvailableVoices,
                 onPreviewVoice = viewModel::onPreviewVoice,
+                modelManagerState = uiState.modelManagerState,
+                usageDashboardSummary = uiState.usageDashboardSummary,
+                selectedTtsModelId = uiState.selectedTtsModelId,
+                allowAutomaticModelFallback = uiState.allowAutomaticModelFallback,
+                paidEndpointsAuthorized = uiState.paidEndpointsAuthorized,
+                useLocalDevProxy = uiState.useLocalDevProxy,
+                onRemoveGeminiKey = viewModel::onRemoveGeminiApiKey,
+                onRemoveGroqKey = viewModel::onRemoveGroqApiKey,
+                onSelectRegistryModel = viewModel::onSelectRegistryModel,
+                onSelectTtsModel = viewModel::onSelectTtsModel,
+                onAllowAutomaticModelFallbackChange = viewModel::onUpdateAllowAutomaticModelFallback,
+                onPaidEndpointsAuthorizedChange = viewModel::onUpdatePaidEndpointsAuthorized,
+                onUseLocalDevProxyChange = viewModel::onUpdateUseLocalDevProxy,
+                onResetUsageStats = viewModel::onResetUsageStats,
+                authSession = uiState.authSession,
+                isSigningInWithGoogle = uiState.isGoogleSignInInProgress,
+                googleSignInError = uiState.googleSignInError,
+                onSignInWithGoogle = viewModel::onSignInWithGoogle,
+                onSyncCloudNow = viewModel::onSyncCloudNow,
+                onSignOut = viewModel::onSignOut,
                 onBack = { navController.popBackStack() },
               )
             }
@@ -706,6 +747,14 @@ class MainActivity : ComponentActivity() {
           if (!isFullLiveScreenHandlingEdgeLight) {
             EdgeLightPerimeterOverlay(params = edgeParams)
           }
+
+          uiState.pendingPaidImageConfirmation?.let { pending ->
+            PaidImageConfirmationDialog(
+              pending = pending,
+              onConfirm = viewModel::onConfirmPaidImageExecution,
+              onCancel = viewModel::onCancelPaidImageExecution,
+            )
+          }
         }
       }
         }
@@ -736,5 +785,7 @@ class MainActivity : ComponentActivity() {
     const val ACTION_ATTACH_SCREEN_SELECTION = "com.example.action.ATTACH_SCREEN_SELECTION"
     const val ACTION_OPEN_CONTROL_CENTER = "com.example.action.OPEN_CONTROL_CENTER"
     const val ACTION_OPEN_SETTINGS = "com.example.action.OPEN_SETTINGS"
+    const val ACTION_OPEN_LIVE_CAMERA = "com.example.action.OPEN_LIVE_CAMERA"
+    const val ACTION_OPEN_LENS = "com.example.action.OPEN_LENS"
   }
 }
