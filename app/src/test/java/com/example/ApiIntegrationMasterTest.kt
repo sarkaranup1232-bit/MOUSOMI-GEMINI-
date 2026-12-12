@@ -652,7 +652,8 @@ class ApiIntegrationMasterTest {
       )
 
     assertTrue(ok.isSuccess)
-    assertEquals(VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID, capturedModel)
+    assertEquals("gemini-2.5-flash-preview-tts", capturedModel)
+    assertEquals("gemini-2.5-flash-preview-tts", ok.getOrThrow().modelId)
     assertEquals(listOf("AUDIO"), capturedModalities)
     assertEquals(24_000, ok.getOrThrow().sampleRateHz)
     assertEquals(fakeAudioBytes.toList(), ok.getOrThrow().audioBytes.toList())

@@ -358,11 +358,17 @@ class AssistantAgentCommandRouter @Inject constructor() {
     if (matchesAny(lower, "open youtube queue", "youtube queue", "youtube music queue", "continuous music", "play continuous music")) {
       return AgentCommandIntent.PlayYouTubeQueue(query = "", preferFavorites = false)
     }
+    val mentionsYouTubeOrQueue =
+      "youtube" in lower || "queue" in lower || "continuous" in lower
     if (
       "আমার পছন্দের গান" in clean ||
       "পছন্দের গান" in clean ||
-      lower.contains("play my favorite song") ||
-      lower.contains("play my favourite song") ||
+      (mentionsYouTubeOrQueue && (
+        lower.contains("play my favorite song") ||
+        lower.contains("play my favourite song") ||
+        lower.contains("favorite songs") ||
+        lower.contains("favourite songs")
+      )) ||
       lower.contains("favorite songs on youtube")
     ) {
       return AgentCommandIntent.PlayYouTubeQueue(query = "", preferFavorites = true)
