@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Check
@@ -40,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +62,7 @@ fun GitHubExportBundleCard(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val uriHandler = LocalUriHandler.current
   val colors = LocalMousomiColors.current
   val (firebaseEmbedded, webClientPresent) =
     remember(context) { GitHubExportHelper.detectFirebaseEmbeddedInApp(context) }
@@ -227,25 +231,46 @@ fun GitHubExportBundleCard(
           onClick = {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(
+              ClipData.newPlainText("Mousomi One-Click Push", report.oneClickPushCommand),
+            )
+            onNotifyCopied("One-click push command copied to clipboard")
+          },
+          shape = RoundedCornerShape(14.dp),
+          colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("settings_copy_one_click_push_button"),
+        ) {
+          Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("1-Click Push", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+
+        OutlinedButton(
+          onClick = {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(
               ClipData.newPlainText("Mousomi GitHub Export Script", report.manualGitCommands),
             )
             onNotifyCopied("GitHub export & push script copied to clipboard")
           },
           shape = RoundedCornerShape(14.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
           modifier = Modifier.weight(1f).height(48.dp).testTag("settings_copy_github_export_button"),
         ) {
-          Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+          Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text("Copy Script", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+          Text("Copy Script", maxLines = 1)
         }
+      }
 
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         OutlinedButton(
           onClick = {
             val shareIntent =
               Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Mousomi AI — GitHub Export & APK Push Guide")
+                putExtra(Intent.EXTRA_SUBJECT, "Mousomi AI — One-Click GitHub Push & APK Guide")
                 putExtra(Intent.EXTRA_TEXT, report.shareableGuideText)
               }
             runCatching {
@@ -258,6 +283,20 @@ fun GitHubExportBundleCard(
           Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
           Text("Share Guide", maxLines = 1)
+        }
+
+        if (report.actionsUrl.isNotBlank()) {
+          OutlinedButton(
+            onClick = {
+              runCatching { uriHandler.openUri(report.actionsUrl) }
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_open_github_actions_button"),
+          ) {
+            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Actions APK", color = NeonCyan, maxLines = 1)
+          }
         }
       }
     }

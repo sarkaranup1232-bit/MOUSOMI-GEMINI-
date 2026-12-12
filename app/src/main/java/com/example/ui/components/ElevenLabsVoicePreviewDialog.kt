@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -22,9 +23,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,9 +44,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,10 +58,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.voice.ElevenLabsTtsService
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LocalMousomiColors
@@ -108,9 +121,21 @@ fun ElevenLabsVoicePreviewDialog(
   onStopPlayback: () -> Unit,
   onVerifyAndActivate: () -> Unit,
   onDismiss: () -> Unit,
+  onApiKeyChange: (String) -> Unit = {},
+  onVoiceIdChange: (String) -> Unit = {},
+  onModelIdChange: (String) -> Unit = {},
 ) {
   val colors = LocalMousomiColors.current
-  val hasCredentials = apiKey.isNotBlank() && voiceId.isNotBlank()
+  val sanitizedVoiceId = ElevenLabsTtsService.sanitizeVoiceId(voiceId)
+  val hasCredentials = apiKey.isNotBlank() && sanitizedVoiceId.isNotBlank()
+  var showCredentialsEditor by remember { mutableStateOf(apiKey.isBlank() || voiceId.isBlank()) }
+  var showApiKey by remember { mutableStateOf(false) }
+  val modelOptions =
+    listOf(
+      ElevenLabsTtsService.MODEL_MULTILINGUAL_V2 to "Multilingual v2",
+      ElevenLabsTtsService.MODEL_FLASH_V2_5 to "Flash v2.5",
+      ElevenLabsTtsService.MODEL_TURBO_V2_5 to "Turbo v2.5",
+    )
   val smoothEnergy by animateFloatAsState(
     targetValue = if (isPlaying) voiceRmsNormalized.coerceIn(0.18f, 1f) else 0.08f,
     animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
@@ -268,6 +293,136 @@ fun ElevenLabsVoicePreviewDialog(
           }
         }
 
+        // Editable Credentials & Model Section (allows testing any API Key, Voice ID, and Model right inside the preview dialog)
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+          border =
+            BorderStroke(
+              1.dp,
+              if (hasCredentials) NeonGreen.copy(alpha = 0.35f) else WarmAmber.copy(alpha = 0.4f),
+            ),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = if (hasCredentials) "Credentials Ready to Test" else "Enter ElevenLabs Credentials",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (hasCredentials) NeonGreen else WarmAmber,
+                )
+                Text(
+                  text =
+                    if (hasCredentials) {
+                      "Voice ID: ${sanitizedVoiceId.take(14)}${if (sanitizedVoiceId.length > 14) "…" else ""} · $modelId"
+                    } else {
+                      "Add API Key & Voice ID below to stream a live preview"
+                    },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.mutedText,
+                )
+              }
+              TextButton(
+                onClick = { showCredentialsEditor = !showCredentialsEditor },
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("voice_preview_toggle_credentials_button"),
+              ) {
+                Text(if (showCredentialsEditor) "Hide" else "Edit")
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                  imageVector =
+                    if (showCredentialsEditor) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                  contentDescription = if (showCredentialsEditor) "Hide credentials" else "Edit credentials",
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+
+            AnimatedVisibility(visible = showCredentialsEditor) {
+              Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                  value = apiKey,
+                  onValueChange = onApiKeyChange,
+                  label = { Text("ElevenLabs API Key") },
+                  placeholder = { Text("sk_...") },
+                  singleLine = true,
+                  leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
+                  visualTransformation =
+                    if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                  trailingIcon = {
+                    IconButton(
+                      onClick = { showApiKey = !showApiKey },
+                      modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                      Icon(
+                        imageVector =
+                          if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription =
+                          if (showApiKey) "Hide ElevenLabs API key" else "Show ElevenLabs API key",
+                      )
+                    }
+                  },
+                  shape = RoundedCornerShape(14.dp),
+                  modifier = Modifier.fillMaxWidth().testTag("voice_preview_api_key_input"),
+                )
+
+                val showVoiceIdFormatHint = voiceId.isNotBlank() && sanitizedVoiceId.isBlank()
+                OutlinedTextField(
+                  value = voiceId,
+                  onValueChange = onVoiceIdChange,
+                  label = { Text("ElevenLabs Voice ID") },
+                  placeholder = { Text("e.g. EXAVITQu4vr4xnSDxMaL") },
+                  singleLine = true,
+                  isError = showVoiceIdFormatHint,
+                  supportingText =
+                    if (showVoiceIdFormatHint) {
+                      { Text("Voice ID must be 8–64 letters, numbers, underscores, or hyphens.") }
+                    } else {
+                      null
+                    },
+                  leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                  shape = RoundedCornerShape(14.dp),
+                  modifier = Modifier.fillMaxWidth().testTag("voice_preview_voice_id_input"),
+                )
+
+                Text(
+                  text = "Preview Synthesis Model",
+                  style = MaterialTheme.typography.labelMedium,
+                )
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  modelOptions.forEach { (id, label) ->
+                    FilterChip(
+                      selected = modelId.equals(id, ignoreCase = true),
+                      onClick = { onModelIdChange(id) },
+                      label = { Text(label) },
+                      colors =
+                        FilterChipDefaults.filterChipColors(
+                          selectedContainerColor = colors.activeChipContainer,
+                          selectedLabelColor = MaterialTheme.colorScheme.onBackground,
+                        ),
+                      modifier = Modifier.testTag("voice_preview_model_$id"),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
         // Quick Sample Presets
         Text(
           text = "Sample Phrases",
@@ -305,12 +460,19 @@ fun ElevenLabsVoicePreviewDialog(
         )
 
         if (!statusMessage.isNullOrBlank()) {
+          val isPositiveStatus =
+            !isError && (
+              isPlaying ||
+                statusMessage.contains("activated", ignoreCase = true) ||
+                statusMessage.contains("verified", ignoreCase = true) ||
+                statusMessage.contains("finished", ignoreCase = true)
+              )
           Surface(
             shape = RoundedCornerShape(12.dp),
             color =
               when {
                 isError -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-                isPlaying -> NeonGreen.copy(alpha = 0.12f)
+                isPositiveStatus -> NeonGreen.copy(alpha = 0.12f)
                 else -> NeonCyan.copy(alpha = 0.1f)
               },
             border =
@@ -318,7 +480,7 @@ fun ElevenLabsVoicePreviewDialog(
                 1.dp,
                 when {
                   isError -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-                  isPlaying -> NeonGreen.copy(alpha = 0.45f)
+                  isPositiveStatus -> NeonGreen.copy(alpha = 0.45f)
                   else -> NeonCyan.copy(alpha = 0.35f)
                 },
               ),
@@ -330,7 +492,7 @@ fun ElevenLabsVoicePreviewDialog(
               color =
                 when {
                   isError -> MaterialTheme.colorScheme.error
-                  isPlaying -> NeonGreen
+                  isPositiveStatus -> NeonGreen
                   else -> WarmAmber
                 },
               modifier = Modifier.padding(12.dp).testTag("voice_preview_status_banner"),

@@ -5167,6 +5167,7 @@ class MousomiViewModel @Inject constructor(
       it.copy(
         elevenLabsApiKey = key,
         elevenLabsStatusMessage = null,
+        elevenLabsPreviewIsError = false,
         settingsErrorMessage = null,
       )
     }
@@ -5176,7 +5177,9 @@ class MousomiViewModel @Inject constructor(
     _uiState.update {
       it.copy(
         elevenLabsVoiceId = voiceId,
+        elevenLabsVoiceName = "",
         elevenLabsStatusMessage = null,
+        elevenLabsPreviewIsError = false,
         settingsErrorMessage = null,
       )
     }
@@ -5195,13 +5198,22 @@ class MousomiViewModel @Inject constructor(
     val sanitizedVoiceId = ElevenLabsTtsService.sanitizeVoiceId(rawVoiceId)
     if (rawKey.isBlank()) {
       _uiState.update {
-        it.copy(elevenLabsStatusMessage = "Please enter your ElevenLabs API Key first.")
+        it.copy(
+          elevenLabsStatusMessage = "Please enter your ElevenLabs API Key first.",
+          elevenLabsPreviewStatus = "Please enter your ElevenLabs API Key first.",
+          elevenLabsPreviewIsError = true,
+        )
       }
       return
     }
     if (sanitizedVoiceId.isBlank()) {
+      val msg = "Please enter a valid ElevenLabs Voice ID (8–64 letters and numbers)."
       _uiState.update {
-        it.copy(elevenLabsStatusMessage = "Please enter a valid ElevenLabs Voice ID (8–64 letters and numbers).")
+        it.copy(
+          elevenLabsStatusMessage = msg,
+          elevenLabsPreviewStatus = msg,
+          elevenLabsPreviewIsError = true,
+        )
       }
       return
     }
@@ -5210,6 +5222,8 @@ class MousomiViewModel @Inject constructor(
         it.copy(
           isTestingElevenLabs = true,
           elevenLabsStatusMessage = "Verifying ElevenLabs API Key & Voice ID...",
+          elevenLabsPreviewStatus = "Verifying ElevenLabs API Key & Voice ID…",
+          elevenLabsPreviewIsError = false,
         )
       }
       val verifyResult =
@@ -5222,6 +5236,8 @@ class MousomiViewModel @Inject constructor(
       if (verifyResult.success) {
         val resolvedVoiceName = verifyResult.voiceName.ifBlank { "Studio Voice" }
         val updatedPrefs = _uiState.value.voicePreferences.copy(autoSpeakResponses = true)
+        val wasPlayingPreview = _uiState.value.isElevenLabsPreviewPlaying
+        val isDialogOpen = _uiState.value.isElevenLabsPreviewDialogOpen
         _uiState.update {
           it.copy(
             elevenLabsApiKey = rawKey,
@@ -5230,23 +5246,31 @@ class MousomiViewModel @Inject constructor(
             voicePreferences = updatedPrefs,
             isTestingElevenLabs = false,
             elevenLabsStatusMessage = "Activated! \"$resolvedVoiceName\" is now active across the entire app.",
+            elevenLabsPreviewStatus = "Verified & activated \"$resolvedVoiceName\"! Ready for Chat & Live.",
+            elevenLabsPreviewIsError = false,
             statusToastMessage = "ElevenLabs voice \"$resolvedVoiceName\" activated across Mousomi AI.",
           )
         }
         val snapshot = buildCurrentAppSettingsSnapshot()
         settingsRepository.saveSettings(snapshot)
         voiceController.updateActiveSettings(snapshot)
-        voiceController.previewVoiceWithSettings(
-          preferences = updatedPrefs,
-          settings = snapshot,
-        )
+        if (!wasPlayingPreview && !isDialogOpen) {
+          voiceController.previewVoiceWithSettings(
+            preferences = updatedPrefs,
+            settings = snapshot,
+          )
+        }
       } else {
+        val failureMsg =
+          verifyResult.message.ifBlank {
+            "Could not verify ElevenLabs API Key or Voice ID."
+          }
         _uiState.update {
           it.copy(
             isTestingElevenLabs = false,
-            elevenLabsStatusMessage = verifyResult.message.ifBlank {
-              "Could not verify ElevenLabs API Key or Voice ID."
-            },
+            elevenLabsStatusMessage = failureMsg,
+            elevenLabsPreviewStatus = failureMsg,
+            elevenLabsPreviewIsError = true,
           )
         }
       }
@@ -5281,16 +5305,19 @@ class MousomiViewModel @Inject constructor(
         "নমস্কার, আমি মৌসুমী। আপনার ইলেভেন ল্যাবস ভয়েস সঠিকভাবে কাজ করছে এবং কথাগুলো একদম স্বাভাবিক শোনাচ্ছে।"
       }
     _uiState.update {
+      val missingCreds =
+        it.elevenLabsApiKey.isBlank() ||
+          ElevenLabsTtsService.sanitizeVoiceId(it.elevenLabsVoiceId).isBlank()
       it.copy(
         isElevenLabsPreviewDialogOpen = true,
         elevenLabsPreviewText = defaultText,
         elevenLabsPreviewStatus =
-          if (it.elevenLabsApiKey.isBlank() || it.elevenLabsVoiceId.isBlank()) {
-            "Enter your ElevenLabs API Key and Voice ID in Settings first."
+          if (missingCreds) {
+            "Enter your ElevenLabs API Key and Voice ID above to test a voice sample."
           } else {
             "Tap Play ElevenLabs Sample to hear your voice before chatting."
           },
-        elevenLabsPreviewIsError = it.elevenLabsApiKey.isBlank() || it.elevenLabsVoiceId.isBlank(),
+        elevenLabsPreviewIsError = false,
       )
     }
   }

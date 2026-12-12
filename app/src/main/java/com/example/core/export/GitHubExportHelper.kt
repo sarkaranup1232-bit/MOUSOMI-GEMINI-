@@ -18,11 +18,14 @@ data class GitHubExportBundleReport(
   val scriptCommand: String,
   val manualGitCommands: String,
   val shareableGuideText: String,
+  val oneClickPushCommand: String = "",
+  val actionsUrl: String = "",
+  val releasesUrl: String = "",
 )
 
 /**
  * Validates custom GitHub repository URLs strictly and produces a ready-to-run
- * export & push bundle guide that preserves `app/google-services.json`,
+ * export & one-click push guide that preserves `app/google-services.json`,
  * `firebase_applet_config.xml`, `debug.keystore.base64`, and the GitHub Actions APK workflow.
  */
 object GitHubExportHelper {
@@ -35,11 +38,12 @@ object GitHubExportHelper {
 
   val INCLUDED_CRITICAL_FILES: List<String> =
     listOf(
-      "app/google-services.json (Firebase & Google Sign-In)",
+      "app/google-services.json (Optional Firebase & Google Sign-In)",
       "app/src/main/res/values/firebase_applet_config.xml",
       "debug.keystore.base64 (Matching SHA-1 signing key)",
-      ".github/workflows/android-build.yml (Auto APK + Releases CI)",
-      "scripts/export_github_bundle.sh (1-command bundle & push script)",
+      ".github/workflows/android-build.yml (One-Click Auto APK + Releases CI)",
+      "scripts/one_click_push.sh (1-command commit, push & APK trigger)",
+      "scripts/export_github_bundle.sh (Clean zip bundle & push helper)",
       ".env.example (Safe placeholder template)",
       "gradlew + gradle/wrapper/* (Pinned Gradle wrapper)",
     )
@@ -90,6 +94,15 @@ object GitHubExportHelper {
     return if (SAFE_BRANCH_REGEX.matches(trimmed)) trimmed else "main"
   }
 
+  fun toWebRepoUrl(normalizedRepoUrl: String): String {
+    val base = normalizedRepoUrl.removeSuffix(".git")
+    return if (base.startsWith("git@github.com:")) {
+      "https://github.com/${base.removePrefix("git@github.com:")}"
+    } else {
+      base
+    }
+  }
+
   fun detectFirebaseEmbeddedInApp(context: Context): Pair<Boolean, Boolean> {
     val res = context.resources
     val pkg = context.packageName
@@ -114,29 +127,36 @@ object GitHubExportHelper {
     val safeBranch = sanitizeBranchName(branchName)
     val targetRepo =
       if (validation.isValid) validation.normalizedRepoUrl else "https://github.com/YOUR_USERNAME/YOUR_REPO.git"
+    val webUrl = if (validation.isValid) toWebRepoUrl(targetRepo) else ""
+    val actionsUrl = if (webUrl.isNotBlank()) "$webUrl/actions" else ""
+    val releasesUrl = if (webUrl.isNotBlank()) "$webUrl/releases/tag/latest" else ""
+
+    val oneClickCmd =
+      "chmod +x scripts/one_click_push.sh scripts/export_github_bundle.sh && " +
+        "./scripts/one_click_push.sh '$targetRepo' '$safeBranch'"
 
     val scriptCmd =
       "chmod +x scripts/export_github_bundle.sh && " +
-        "./scripts/export_github_bundle.sh --push '$targetRepo' --branch '$safeBranch'"
+        "./scripts/export_github_bundle.sh --push '$targetRepo' --branch '$safeBranch' --force"
 
     val manualGit =
       """
-      # 1) Create clean zip bundle (preserves app/google-services.json, excludes .env)
-      chmod +x scripts/export_github_bundle.sh
+      # 1) One-Click Push & Auto APK Build (recommended):
+      $oneClickCmd
+
+      # 2) Or build a clean snapshot zip / force-push bundle:
       ./scripts/export_github_bundle.sh --out dist/mousomi-ai-github-bundle.zip
+      ./scripts/export_github_bundle.sh --push '$targetRepo' --branch '$safeBranch' --force
 
-      # 2) Or push directly to your custom GitHub repository:
-      ./scripts/export_github_bundle.sh --push '$targetRepo' --branch '$safeBranch'
-
-      # 3) After pushing, open GitHub -> Releases (latest) or Actions -> Mousomi-AI-debug-apk to download your APK.
+      # 3) Download built APK: GitHub -> Releases (latest) or Actions -> Mousomi-AI-debug-apk
       """.trimIndent()
 
     val guide =
       buildString {
-        appendLine("Mousomi AI — Custom GitHub Repository Export & APK Build Guide")
+        appendLine("Mousomi AI — One-Click GitHub Push & APK Build Guide")
         appendLine("Application ID: ${BuildConfig.APPLICATION_ID}")
-        appendLine("Firebase google-services.json status: ${if (firebaseConfigEmbedded) "Embedded & Verified" else "Check app/google-services.json"}")
-        appendLine("Google Sign-In Web Client ID: ${if (defaultWebClientIdPresent) "Present" else "Check Firebase OAuth config"}")
+        appendLine("Firebase google-services.json status: ${if (firebaseConfigEmbedded) "Embedded & Verified" else "Optional (Debug APK builds cleanly; add GOOGLE_SERVICES_JSON_BASE64 for Firebase)"}")
+        appendLine("Google Sign-In Web Client ID: ${if (defaultWebClientIdPresent) "Present" else "Optional until Firebase configured"}")
         appendLine()
         appendLine("Included Files:")
         INCLUDED_CRITICAL_FILES.forEach { appendLine("  + $it") }
@@ -144,7 +164,7 @@ object GitHubExportHelper {
         appendLine("Excluded Private Files:")
         EXCLUDED_SECRET_FILES.forEach { appendLine("  - $it") }
         appendLine()
-        appendLine("One-Command Bundle & Push:")
+        appendLine("One-Click Push & Auto APK Commands:")
         appendLine(manualGit)
       }
 
@@ -157,6 +177,9 @@ object GitHubExportHelper {
       scriptCommand = scriptCmd,
       manualGitCommands = manualGit,
       shareableGuideText = guide,
+      oneClickPushCommand = oneClickCmd,
+      actionsUrl = actionsUrl,
+      releasesUrl = releasesUrl,
     )
   }
 }

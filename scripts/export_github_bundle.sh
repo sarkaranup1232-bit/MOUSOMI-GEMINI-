@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Mousomi AI — Clean GitHub Export & Push Bundle Helper
+# Mousomi AI — Clean GitHub Export & One-Click Push Bundle Helper
 # Bundles all Android source files, Gradle wrapper, GitHub Actions APK workflow,
-# validated app/google-services.json, firebase_applet_config.xml, and
-# debug.keystore.base64 while strictly excluding local secrets (.env, keystores).
+# firebase_applet_config.xml, debug.keystore.base64, and optional app/google-services.json
+# while strictly excluding local secrets (.env, local.properties, raw keystores).
 #
 # Usage:
 #   ./scripts/export_github_bundle.sh
 #   ./scripts/export_github_bundle.sh --out dist/mousomi-github-bundle.zip
 #   ./scripts/export_github_bundle.sh --push https://github.com/USER/REPO.git --branch main
+#   ./scripts/export_github_bundle.sh --push https://github.com/USER/REPO.git --branch main --force
 # =============================================================================
 set -euo pipefail
 
@@ -17,6 +18,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUT_ZIP="${PROJECT_ROOT}/dist/mousomi-ai-github-bundle.zip"
 PUSH_REPO=""
 PUSH_BRANCH="main"
+FORCE_PUSH=0
 EXPECTED_PACKAGE="com.aistudio.mousomiai.xkmzpq"
 
 usage() {
@@ -28,6 +30,7 @@ Options:
   --push <repo_url>  Push clean bundle directly to a custom GitHub repo URL
                      (accepts https://github.com/OWNER/REPO.git or git@github.com:OWNER/REPO.git)
   --branch <name>    Target git branch when pushing (default: main)
+  --force            Force-push snapshot when target branch already has unrelated commits
   -h, --help         Show this help message
 EOF
 }
@@ -48,6 +51,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "Error: --branch requires a branch name" >&2; exit 1; }
       PUSH_BRANCH="$2"
       shift 2
+      ;;
+    --force)
+      FORCE_PUSH=1
+      shift
       ;;
     -h|--help)
       usage
@@ -74,7 +81,7 @@ if [[ ! "${PUSH_BRANCH}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
   exit 1
 fi
 
-echo "==> Checking required project and Firebase files in ${PROJECT_ROOT}"
+echo "==> Checking required project files in ${PROJECT_ROOT}"
 REQUIRED_FILES=(
   "gradlew"
   "gradle/wrapper/gradle-wrapper.jar"
@@ -84,7 +91,6 @@ REQUIRED_FILES=(
   "app/build.gradle.kts"
   ".env.example"
   ".github/workflows/android-build.yml"
-  "app/google-services.json"
   "app/src/main/res/values/firebase_applet_config.xml"
   "debug.keystore.base64"
 )
@@ -104,13 +110,19 @@ if [[ "${MISSING}" -ne 0 ]]; then
   exit 1
 fi
 
-echo "==> Validating app/google-services.json package and OAuth client ID"
-if ! grep -q "\"package_name\"[[:space:]]*:[[:space:]]*\"${EXPECTED_PACKAGE}\"" "${PROJECT_ROOT}/app/google-services.json"; then
-  echo "Error: app/google-services.json does not match expected package ${EXPECTED_PACKAGE}." >&2
-  exit 1
-fi
-if ! grep -q "apps.googleusercontent.com" "${PROJECT_ROOT}/app/google-services.json"; then
-  echo "Warning: No Google OAuth Web Client ID detected inside app/google-services.json." >&2
+HAS_GOOGLE_SERVICES=0
+if [[ -f "${PROJECT_ROOT}/app/google-services.json" ]]; then
+  echo "  [OK]      app/google-services.json (found — validating)"
+  if ! grep -q "\"package_name\"[[:space:]]*:[[:space:]]*\"${EXPECTED_PACKAGE}\"" "${PROJECT_ROOT}/app/google-services.json"; then
+    echo "Error: app/google-services.json does not match expected package ${EXPECTED_PACKAGE}." >&2
+    exit 1
+  fi
+  if ! grep -q "apps.googleusercontent.com" "${PROJECT_ROOT}/app/google-services.json"; then
+    echo "Warning: No Google OAuth Web Client ID detected inside app/google-services.json." >&2
+  fi
+  HAS_GOOGLE_SERVICES=1
+else
+  echo "  [INFO]    app/google-services.json not present locally (CI builds Debug APK cleanly; add GOOGLE_SERVICES_JSON_BASE64 secret for Firebase/Release)."
 fi
 
 STAGING_DIR="$(mktemp -d)"
@@ -164,12 +176,13 @@ else
 fi
 
 chmod +x "${BUNDLE_DIR}/gradlew"
-if [[ -f "${BUNDLE_DIR}/scripts/export_github_bundle.sh" ]]; then
-  chmod +x "${BUNDLE_DIR}/scripts/export_github_bundle.sh"
-fi
+for script_file in "${BUNDLE_DIR}"/scripts/*.sh; do
+  if [[ -f "${script_file}" ]]; then
+    chmod +x "${script_file}"
+  fi
+done
 
 # Double-check critical files survived staging and no .env leaked
-test -f "${BUNDLE_DIR}/app/google-services.json"
 test -f "${BUNDLE_DIR}/debug.keystore.base64"
 test -f "${BUNDLE_DIR}/.github/workflows/android-build.yml"
 if [[ -f "${BUNDLE_DIR}/.env" ]]; then
@@ -207,14 +220,28 @@ if [[ -n "${PUSH_REPO}" ]]; then
     git init -q
     git checkout -q -B "${PUSH_BRANCH}"
     git add -A
-    # Guarantee app/google-services.json is tracked in the commit
-    if ! git ls-files --error-unmatch app/google-services.json >/dev/null 2>&1; then
-      echo "Error: app/google-services.json was not staged for commit!" >&2
-      exit 1
+    if [[ "${HAS_GOOGLE_SERVICES}" -eq 1 ]]; then
+      git add -f app/google-services.json
     fi
-    git commit -q -m "Export Mousomi AI Android project with Firebase config and CI APK workflow"
+
+    GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$(git config user.name || echo 'Mousomi Export Bot')}"
+    GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config user.email || echo 'noreply@users.noreply.github.com')}"
+    git -c user.name="${GIT_AUTHOR_NAME}" -c user.email="${GIT_AUTHOR_EMAIL}" \
+      commit -q -m "Export Mousomi AI Android project with CI & One-Click APK workflow"
+
     git remote add origin "${PUSH_REPO}"
-    git push -u origin "${PUSH_BRANCH}"
+    if [[ "${FORCE_PUSH}" -eq 1 ]]; then
+      git push -u --force origin "${PUSH_BRANCH}"
+    else
+      git push -u origin "${PUSH_BRANCH}"
+    fi
   )
-  echo "==> Push complete! GitHub Actions will automatically build and publish Mousomi-AI-debug.apk."
+
+  REPO_WEB_URL="${PUSH_REPO%.git}"
+  if [[ "${REPO_WEB_URL}" == git@github.com:* ]]; then
+    REPO_WEB_URL="https://github.com/${REPO_WEB_URL#git@github.com:}"
+  fi
+  echo "==> Push complete!"
+  echo "    Actions:  ${REPO_WEB_URL}/actions"
+  echo "    Releases: ${REPO_WEB_URL}/releases/tag/latest"
 fi

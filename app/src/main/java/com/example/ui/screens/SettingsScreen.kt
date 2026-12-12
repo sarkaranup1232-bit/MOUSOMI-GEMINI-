@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
@@ -1015,6 +1016,19 @@ fun SettingsScreen(
               Text("Play Voice Preview")
             }
 
+            OutlinedButton(
+              onClick = onOpenElevenLabsPreviewDialog,
+              shape = RoundedCornerShape(14.dp),
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .testTag("settings_voice_section_elevenlabs_preview_button"),
+            ) {
+              Icon(Icons.Outlined.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Test ElevenLabs Key & Voice ID")
+            }
+
             Text("Speech Synthesis Engine (Gemini Cloud TTS vs Device TTS)", style = MaterialTheme.typography.labelLarge)
             FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1293,6 +1307,9 @@ fun SettingsScreen(
       onStopPlayback = onStopElevenLabsPreview,
       onVerifyAndActivate = onVerifyAndActivateElevenLabs,
       onDismiss = onCloseElevenLabsPreviewDialog,
+      onApiKeyChange = onElevenLabsApiKeyChange,
+      onVoiceIdChange = onElevenLabsVoiceIdChange,
+      onModelIdChange = onElevenLabsModelIdChange,
     )
   }
 }

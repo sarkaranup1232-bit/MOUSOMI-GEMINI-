@@ -2,11 +2,17 @@ package com.example
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.example.core.automation.MiniAppKind
 import com.example.core.automation.MiniAppTemplates
 import com.example.core.automation.PhoneFinderState
@@ -448,5 +454,48 @@ class VoiceAssistantUpgradeTest {
     composeRule.onNodeWithTag("github_export_bundle_card").assertIsDisplayed()
     composeRule.onNodeWithTag("settings_copy_github_export_button").performScrollTo().performClick()
     assertTrue(copiedNotice.contains("copied", ignoreCase = true))
+  }
+
+  @Test
+  fun `ElevenLabsVoicePreviewDialog allows entering API key, Voice ID, and model inline before previewing`() {
+    var apiKey by mutableStateOf("")
+    var voiceId by mutableStateOf("")
+    var modelId by mutableStateOf(ElevenLabsTtsService.MODEL_MULTILINGUAL_V2)
+    var sampleText by mutableStateOf(DEFAULT_VOICE_PREVIEW_PRESETS.first().text)
+    var playClicked = false
+
+    composeRule.setContent {
+      MousomiTheme(themeMode = AppThemeMode.DARK) {
+        ElevenLabsVoicePreviewDialog(
+          apiKey = apiKey,
+          voiceId = voiceId,
+          modelId = modelId,
+          voiceName = "",
+          sampleText = sampleText,
+          isPlaying = false,
+          isVerifying = false,
+          voiceRmsNormalized = 0f,
+          statusMessage = "Enter your ElevenLabs API Key and Voice ID above to test a voice sample.",
+          isError = false,
+          onSampleTextChange = { sampleText = it },
+          onPlaySample = { playClicked = true },
+          onStopPlayback = {},
+          onVerifyAndActivate = {},
+          onDismiss = {},
+          onApiKeyChange = { apiKey = it },
+          onVoiceIdChange = { voiceId = it },
+          onModelIdChange = { modelId = it },
+        )
+      }
+    }
+
+    composeRule.onNodeWithTag("voice_preview_play_button").performScrollTo().assertIsNotEnabled()
+    composeRule.onNodeWithTag("voice_preview_api_key_input").performScrollTo().performTextInput("sk_live_test_123456")
+    composeRule.onNodeWithTag("voice_preview_voice_id_input").performScrollTo().performTextInput("EXAVITQu4vr4xnSDxMaL")
+    composeRule.onNodeWithTag("voice_preview_model_${ElevenLabsTtsService.MODEL_FLASH_V2_5}").performScrollTo().performClick()
+
+    assertEquals(ElevenLabsTtsService.MODEL_FLASH_V2_5, modelId)
+    composeRule.onNodeWithTag("voice_preview_play_button").performScrollTo().assertIsEnabled().performClick()
+    assertTrue(playClicked)
   }
 }
