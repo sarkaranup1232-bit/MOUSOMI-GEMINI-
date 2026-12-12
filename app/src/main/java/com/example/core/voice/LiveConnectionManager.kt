@@ -89,7 +89,7 @@ class LiveConnectionManager @Inject constructor(
 
     _connectionState.value = LiveConnectionState.Connecting
     return runCatching {
-      val voiceName = voiceNameFor(preferences.voiceGender)
+      val voiceName = voiceNameFor(preferences)
       val tools =
         if (includePhoneTools) listOf(PhoneFunctionCallingBridge.firebaseTool()) else emptyList()
       val liveModel: LiveGenerativeModel =
@@ -109,8 +109,8 @@ class LiveConnectionManager @Inject constructor(
       _connectionState.value = LiveConnectionState.Connected
       session
     }.onFailure { err ->
-      val msg = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to connect to Gemini Live session."
-      _connectionState.value = LiveConnectionState.Failed(msg)
+      val msg = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Live socket unavailable; using direct voice mode."
+      _connectionState.value = LiveConnectionState.FallbackContinuous(msg)
     }
   }
 
@@ -144,6 +144,9 @@ class LiveConnectionManager @Inject constructor(
     val base = custom?.takeIf { it.isNotBlank() } ?: DEFAULT_SYSTEM_INSTRUCTION
     return "$base $langHint $voiceStyleRule"
   }
+
+  fun voiceNameFor(preferences: VoicePreferences): String =
+    preferences.resolveActiveVoicePreset().apiVoiceName
 
   fun voiceNameFor(gender: VoiceGender): String =
     when (gender) {

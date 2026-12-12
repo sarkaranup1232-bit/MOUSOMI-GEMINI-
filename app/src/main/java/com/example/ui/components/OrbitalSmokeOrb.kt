@@ -28,11 +28,10 @@ import com.example.ui.components.OrbRenderingEngine.drawSmokeOrbFrame
 import kotlin.math.PI
 
 /**
- * Unified Orbital Holographic Smoke Orb powered by [OrbRenderingEngine]:
- * - Continuous seamless multicolor neon perimeter border across all 8 OrbVisualModes.
- * - Pre-allocated lightweight orbital particles, atmospheric dust & flowing plasma ribbon.
- * - Real-time voice-reactive swirling translucent nebula & smoke inside the orb driven strictly
- *   by genuine [OrbReactiveFrame] / [VoiceAudioMetrics] (mic PCM DSP + AI audio playback amplitude).
+ * Voice-Reactive Pure Volumetric Smoke Glass Orb powered by [OrbRenderingEngine]:
+ * - Clean circular luminous glass sphere with zero outer rings or overlaid waveform bars by default.
+ * - Real-time swirling, rising & falling white and faint luminous cyan volumetric smoke strictly
+ *   inside the sphere driven by live microphone PCM amplitude, pitch, and assistant speech energy.
  */
 @Composable
 fun OrbitalSmokeOrb(
@@ -43,7 +42,8 @@ fun OrbitalSmokeOrb(
   reducedMotion: Boolean = false,
   lowPowerMode: Boolean = false,
   orbSize: Dp = 180.dp,
-  showCenterSparkle: Boolean = true,
+  showCenterSparkle: Boolean = false,
+  pureSmokeGlassStyle: Boolean = true,
   reactiveFrame: OrbReactiveFrame? = null,
   modifier: Modifier = Modifier,
 ) {
@@ -57,8 +57,8 @@ fun OrbitalSmokeOrb(
   val orbitDurationMs =
     when {
       reducedMotion -> 12000
-      effectiveMode == OrbVisualMode.PROCESSING || effectiveMode == OrbVisualMode.IMAGE_GENERATION -> 2500
-      effectiveMode == OrbVisualMode.LISTENING || effectiveMode == OrbVisualMode.SPEAKING -> 3600
+      effectiveMode == OrbVisualMode.PROCESSING || effectiveMode == OrbVisualMode.IMAGE_GENERATION -> 2600
+      effectiveMode == OrbVisualMode.LISTENING || effectiveMode == OrbVisualMode.SPEAKING -> 3400
       else -> 6400
     }
 
@@ -74,7 +74,7 @@ fun OrbitalSmokeOrb(
     transition.animateFloat(
       initialValue = 0f,
       targetValue = (2f * PI).toFloat(),
-      animationSpec = infiniteRepeatable(tween(if (reducedMotion) 9000 else 4200, easing = LinearEasing), RepeatMode.Restart),
+      animationSpec = infiniteRepeatable(tween(if (reducedMotion) 9000 else 3800, easing = LinearEasing), RepeatMode.Restart),
       label = "smoke_phase",
     )
 
@@ -92,13 +92,13 @@ fun OrbitalSmokeOrb(
       reactiveFrame != null -> reactiveFrame.reactiveAmplitude.coerceIn(0f, 1f)
       effectiveMode == OrbVisualMode.LISTENING -> maxOf(audioMetrics.rmsNormalized, fallbackRms).coerceIn(0f, 1f)
       effectiveMode == OrbVisualMode.SPEAKING -> maxOf(fallbackRms, audioMetrics.rmsNormalized).coerceIn(0f, 1f)
-      else -> 0f
+      else -> maxOf(audioMetrics.rmsNormalized, fallbackRms).coerceIn(0f, 1f) * 0.45f
     }
 
   val smoothEnergy by
     animateFloatAsState(
       targetValue = measuredRms,
-      animationSpec = tween(105),
+      animationSpec = tween(90),
       label = "audio_energy_smooth",
     )
 
@@ -114,6 +114,7 @@ fun OrbitalSmokeOrb(
   val particleSeeds = remember(lowPowerMode) { OrbRenderingEngine.createParticleSeeds(lowPowerMode) }
   val smokeSeeds = remember(lowPowerMode) { OrbRenderingEngine.createSmokeSeeds(lowPowerMode) }
   val ribbonPath = remember { Path() }
+  val sphereClipPath = remember { Path() }
 
   Box(
     modifier = modifier.size(orbSize).testTag("orbital_smoke_orb"),
@@ -136,10 +137,12 @@ fun OrbitalSmokeOrb(
         particleSeeds = particleSeeds,
         smokeSeeds = smokeSeeds,
         ribbonPath = ribbonPath,
+        pureSmokeGlassStyle = pureSmokeGlassStyle,
+        sphereClipPath = sphereClipPath,
       )
     }
 
-    if (showCenterSparkle) {
+    if (showCenterSparkle && !pureSmokeGlassStyle) {
       GeminiLiveWaveformIcon(
         tint = Color.White.copy(alpha = if (effectiveMuted) 0.55f else 0.96f),
         size = orbSize * 0.25f,

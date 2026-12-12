@@ -723,6 +723,30 @@ enum class ConnectionMode(val label: String) {
   BACKEND_PROXY("HTTPS Backend Proxy"),
 }
 
+enum class NaturalVoicePreset(
+  val apiVoiceName: String,
+  val displayLabel: String,
+  val subtitle: String,
+  val gender: VoiceGender,
+) {
+  AOEDE("Aoede", "Aoede · Google Natural Female", "Warm, expressive default female voice", VoiceGender.FEMALE),
+  KORE("Kore", "Kore · Natural Female", "Clear, friendly conversational female voice", VoiceGender.FEMALE),
+  LEDA("Leda", "Leda · Soft Natural Female", "Gentle, calm storytelling female voice", VoiceGender.FEMALE),
+  ZEPHYR("Zephyr", "Zephyr · Bright Female", "Energetic, crisp assistant female voice", VoiceGender.FEMALE),
+  PUCK("Puck", "Puck · Expressive Male", "Upbeat, conversational male voice", VoiceGender.MALE),
+  CHARON("Charon", "Charon · Deep Calm Male", "Composed, warm deep male voice", VoiceGender.MALE),
+  FENRIR("Fenrir", "Fenrir · Crisp Male", "Direct, articulate assistant male voice", VoiceGender.MALE);
+
+  companion object {
+    val femalePresets: List<NaturalVoicePreset> = entries.filter { it.gender == VoiceGender.FEMALE }
+    val malePresets: List<NaturalVoicePreset> = entries.filter { it.gender == VoiceGender.MALE }
+
+    fun fromNameOrDefault(raw: String?): NaturalVoicePreset =
+      entries.firstOrNull { it.name.equals(raw, ignoreCase = true) || it.apiVoiceName.equals(raw, ignoreCase = true) }
+        ?: AOEDE
+  }
+}
+
 data class VoicePreferences(
   val preferredLanguage: ResponseLanguage = ResponseLanguage.AUTO,
   val autoSpeakResponses: Boolean = false,
@@ -733,7 +757,27 @@ data class VoicePreferences(
   val preferredVoiceName: String = "",
   val volume: Float = 1.0f,
   val autoLanguageDetection: Boolean = true,
-)
+  val voicePreset: NaturalVoicePreset = NaturalVoicePreset.AOEDE,
+  val autoSwitchVoiceDaily: Boolean = false,
+  val voiceSessionRotationCount: Int = 0,
+  val wakePhrase: String = "Mousomi wake up",
+  val wakeStandbyEnabled: Boolean = false,
+) {
+  fun resolveActiveVoicePreset(dayOfYear: Int = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)): NaturalVoicePreset {
+    if (!autoSwitchVoiceDaily) {
+      return if (voicePreset.gender == voiceGender) {
+        voicePreset
+      } else {
+        if (voiceGender == VoiceGender.FEMALE) NaturalVoicePreset.AOEDE else NaturalVoicePreset.CHARON
+      }
+    }
+    val pool =
+      if (voiceGender == VoiceGender.FEMALE) NaturalVoicePreset.femalePresets
+      else NaturalVoicePreset.entries
+    val index = ((dayOfYear + voiceSessionRotationCount).coerceAtLeast(0)) % pool.size
+    return pool[index]
+  }
+}
 
 data class LiveDiscoveredModel(
   val id: String,
@@ -801,4 +845,12 @@ data class AppSettings(
   val allowAutomaticModelFallback: Boolean = false,
   val paidEndpointsAuthorized: Boolean = false,
   val useLocalDevProxy: Boolean = false,
-)
+  val savedMiniAppsJson: String = "[]",
+  val elevenLabsApiKey: String = "",
+  val elevenLabsVoiceId: String = "",
+  val elevenLabsModelId: String = "eleven_multilingual_v2",
+  val elevenLabsVoiceName: String = "",
+) {
+  fun isElevenLabsActive(): Boolean =
+    elevenLabsApiKey.trim().isNotEmpty() && elevenLabsVoiceId.trim().isNotEmpty()
+}

@@ -776,16 +776,22 @@ class AndroidTextToSpeechEngine @Inject constructor(
         }
       val locale = Locale.forLanguageTag(effectiveTag)
       engine.language = locale
-      selectPreferredVoice(
-        engine = engine,
-        locale = locale,
-        gender = preferences.voiceGender,
-        preferredVoiceName = preferences.preferredVoiceName,
-      )
-      // Smooth pace & natural tone avoiding harsh robotic distortion
-      engine.setSpeechRate(preferences.speechRate.coerceIn(0.70f, 1.50f))
+      val matchedGenderVoice =
+        selectPreferredVoice(
+          engine = engine,
+          locale = locale,
+          gender = preferences.voiceGender,
+          preferredVoiceName = preferences.preferredVoiceName,
+        )
+      // Preserve natural Google Neural voice timbre (avoid robotic pitch warping when a gender-matched voice is active)
+      engine.setSpeechRate(preferences.speechRate.coerceIn(0.75f, 1.38f))
       val effectivePitch =
-        (preferences.pitch * preferences.voiceGender.preferredPitch).coerceIn(0.84f, 1.16f)
+        if (matchedGenderVoice) {
+          preferences.pitch.coerceIn(0.94f, 1.06f)
+        } else {
+          (preferences.pitch * if (preferences.voiceGender == VoiceGender.MALE) 0.94f else 1.04f)
+            .coerceIn(0.88f, 1.10f)
+        }
       engine.setPitch(effectivePitch)
       val speechParams =
         Bundle().apply {
@@ -838,9 +844,9 @@ class AndroidTextToSpeechEngine @Inject constructor(
     locale: Locale,
     gender: VoiceGender,
     preferredVoiceName: String = "",
-  ) {
-    runCatching {
-      val voices = engine.voices ?: return
+  ): Boolean {
+    return runCatching {
+      val voices = engine.voices ?: return false
       if (preferredVoiceName.isNotBlank()) {
         val exact =
           voices.firstOrNull { v ->
@@ -849,7 +855,7 @@ class AndroidTextToSpeechEngine @Inject constructor(
           }
         if (exact != null) {
           engine.voice = exact
-          return
+          return true
         }
       }
       val desiredMale = gender == VoiceGender.MALE
@@ -869,8 +875,13 @@ class AndroidTextToSpeechEngine @Inject constructor(
               targetCountry = locale.country,
             )
           }
-      bestVoice?.let { engine.voice = it }
-    }
+      if (bestVoice != null) {
+        engine.voice = bestVoice
+        true
+      } else {
+        false
+      }
+    }.getOrDefault(false)
   }
 
   override fun stop() {
@@ -920,17 +931,24 @@ class VoiceController @Inject constructor(
   private val audioOutputAnalyzer: AudioOutputAnalyzer? = null,
   private val liveVoiceSessionManager: LiveVoiceSessionManager? = null,
   private val geminiTtsService: GeminiTtsService? = null,
+  private val elevenLabsTtsService: ElevenLabsTtsService? = null,
 ) {
   constructor(
     sttGateway: SpeechToTextGateway,
     ttsGateway: TextToSpeechGateway,
-  ) : this(sttGateway, ttsGateway, null, null, null, null)
+  ) : this(sttGateway, ttsGateway, null, null, null, null, null)
 
   constructor(
     sttGateway: SpeechToTextGateway,
     ttsGateway: TextToSpeechGateway,
     audioSmokeAnalyzer: AudioSmokeAnalyzer?,
-  ) : this(sttGateway, ttsGateway, audioSmokeAnalyzer, null, null, null)
+  ) : this(sttGateway, ttsGateway, audioSmokeAnalyzer, null, null, null, null)
+
+  @Volatile private var cachedAppSettings: AppSettings? = null
+
+  fun updateActiveSettings(settings: AppSettings) {
+    cachedAppSettings = settings
+  }
 
   private val _voiceState = MutableStateFlow<VoiceState>(VoiceState.Idle)
   val voiceState: StateFlow<VoiceState> = _voiceState.asStateFlow()
@@ -1048,7 +1066,26 @@ class VoiceController @Inject constructor(
   }
 
   fun speakResponse(messageId: String, text: String, preferences: VoicePreferences) {
+    val activeSettings = cachedAppSettings
+    if (activeSettings != null && (activeSettings.isElevenLabsActive() || activeSettings.geminiApiKey.isNotBlank())) {
+      val useCloudGemini =
+        activeSettings.geminiApiKey.isNotBlank() &&
+          !activeSettings.selectedTtsModelId.equals("android_tts", ignoreCase = true)
+      speakWithSettings(
+        messageId = messageId,
+        text = text,
+        preferences = preferences,
+        settings = activeSettings,
+        useCloudGeminiTts = useCloudGemini,
+      )
+      return
+    }
+    speakWithAndroidTtsInternal(messageId, text, preferences)
+  }
+
+  private fun speakWithAndroidTtsInternal(messageId: String, text: String, preferences: VoicePreferences) {
     sttGateway.stopListening()
+    elevenLabsTtsService?.stop()
     geminiTtsService?.stop()
     audioSmokeAnalyzer?.stopCapture()
     _ttsSpeechEnergy.value = 0.35f
@@ -1085,12 +1122,65 @@ class VoiceController @Inject constructor(
     settings: AppSettings,
     useCloudGeminiTts: Boolean = false,
   ) {
+    cachedAppSettings = settings
+
+    // Priority 1: ElevenLabs Studio Neural Voice (when user configured API Key + Voice ID)
+    if (elevenLabsTtsService != null && settings.isElevenLabsActive()) {
+      sttGateway.stopListening()
+      ttsGateway.stop()
+      geminiTtsService?.stop()
+      audioSmokeAnalyzer?.stopCapture()
+      _ttsSpeechEnergy.value = 0.35f
+      _voiceState.value = VoiceState.Speaking(messageId)
+      audioOutputAnalyzer?.startMonitoring(0)
+      liveVoiceSessionManager?.onAiSpeakingStarted(0)
+      elevenLabsTtsService.speak(
+        messageId = messageId,
+        text = text,
+        preferences = preferences,
+        settings = settings,
+        onStart = { id -> _voiceState.value = VoiceState.Speaking(id) },
+        onProgress = { clamped ->
+          _ttsSpeechEnergy.value = clamped
+          audioOutputAnalyzer?.onPlaybackAmplitudeSample(clamped)
+          if (clamped > 0f) {
+            _audioRmsNormalized.value = clamped
+            liveVoiceSessionManager?.onAiSpeakingAmplitude(clamped)
+          }
+        },
+        onDone = {
+          _ttsSpeechEnergy.value = 0f
+          _audioRmsNormalized.value = 0f
+          audioOutputAnalyzer?.stopMonitoring()
+          liveVoiceSessionManager?.onAiSpeakingFinished()
+          _voiceState.value = VoiceState.Idle
+          _ttsCompletedTick.value = _ttsCompletedTick.value + 1L
+        },
+        onError = { _ ->
+          // Graceful fallback to Gemini Cloud Neural TTS, then Google Neural Android TTS
+          speakWithGeminiOrAndroidInternal(messageId, text, preferences, settings, useCloudGeminiTts)
+        },
+      )
+      return
+    }
+
+    speakWithGeminiOrAndroidInternal(messageId, text, preferences, settings, useCloudGeminiTts)
+  }
+
+  private fun speakWithGeminiOrAndroidInternal(
+    messageId: String,
+    text: String,
+    preferences: VoicePreferences,
+    settings: AppSettings,
+    useCloudGeminiTts: Boolean,
+  ) {
     if (!useCloudGeminiTts || geminiTtsService == null) {
-      speakResponse(messageId, text, preferences)
+      speakWithAndroidTtsInternal(messageId, text, preferences)
       return
     }
     sttGateway.stopListening()
     ttsGateway.stop()
+    elevenLabsTtsService?.stop()
     audioSmokeAnalyzer?.stopCapture()
     _ttsSpeechEnergy.value = 0.35f
     _voiceState.value = VoiceState.Speaking(messageId)
@@ -1118,17 +1208,104 @@ class VoiceController @Inject constructor(
         _voiceState.value = VoiceState.Idle
         _ttsCompletedTick.value = _ttsCompletedTick.value + 1L
       },
+      onError = { _ ->
+        // Seamless automatic fallback to high-quality Google Neural/Network Android TTS
+        speakWithAndroidTtsInternal(messageId, text, preferences)
+      },
+    )
+  }
+
+  fun previewVoiceWithSettings(preferences: VoicePreferences, settings: AppSettings) {
+    val sampleText =
+      when (preferences.preferredLanguage) {
+        ResponseLanguage.BENGALI,
+        ResponseLanguage.BENGALI_IN,
+        ResponseLanguage.BENGALI_BD ->
+          "নমস্কার, আমি মৌসুমী। আপনার পছন্দের প্রাকৃতিক কণ্ঠস্বরে কথা বলছি।"
+        ResponseLanguage.HINDI,
+        ResponseLanguage.HINDI_IN ->
+          "नमस्ते, मैं मौसमी हूँ। आपकी चुनी हुई आवाज़ का पूर्वावलोकन चल रहा है।"
+        else ->
+          "Hello, I am Mousomi. This is a natural voice preview using your active voice engine."
+      }
+    speakWithSettings(
+      messageId = "voice_preview",
+      text = sampleText,
+      preferences = preferences,
+      settings = settings,
+      useCloudGeminiTts = settings.geminiApiKey.isNotBlank(),
+    )
+  }
+
+  /**
+   * Plays custom sample text strictly through ElevenLabs (without silently falling back to Android TTS),
+   * reporting exact connection, playback, amplitude, and error states for the Settings Voice Preview dialog.
+   */
+  fun previewElevenLabsDirect(
+    sampleText: String,
+    preferences: VoicePreferences,
+    settings: AppSettings,
+    onStarted: () -> Unit,
+    onDone: () -> Unit,
+    onError: (String) -> Unit,
+  ) {
+    val service = elevenLabsTtsService
+    if (service == null) {
+      onError("ElevenLabs voice service is unavailable.")
+      return
+    }
+    if (!settings.isElevenLabsActive()) {
+      onError("Enter both an ElevenLabs API Key and a valid Voice ID to test.")
+      return
+    }
+    val cleanSample = sampleText.trim()
+    if (cleanSample.isBlank()) {
+      onError("Enter some sample text to preview.")
+      return
+    }
+    sttGateway.stopListening()
+    ttsGateway.stop()
+    geminiTtsService?.stop()
+    audioSmokeAnalyzer?.stopCapture()
+    _ttsSpeechEnergy.value = 0.25f
+    _voiceState.value = VoiceState.Speaking("elevenlabs_preview")
+    audioOutputAnalyzer?.startMonitoring(0)
+
+    service.speak(
+      messageId = "elevenlabs_preview",
+      text = cleanSample,
+      preferences = preferences,
+      settings = settings,
+      onStart = {
+        _voiceState.value = VoiceState.Speaking("elevenlabs_preview")
+        onStarted()
+      },
+      onProgress = { clamped ->
+        _ttsSpeechEnergy.value = clamped
+        audioOutputAnalyzer?.onPlaybackAmplitudeSample(clamped)
+        if (clamped > 0f) {
+          _audioRmsNormalized.value = clamped
+        }
+      },
+      onDone = {
+        _ttsSpeechEnergy.value = 0f
+        _audioRmsNormalized.value = 0f
+        audioOutputAnalyzer?.stopMonitoring()
+        _voiceState.value = VoiceState.Idle
+        onDone()
+      },
       onError = { err ->
         _ttsSpeechEnergy.value = 0f
         _audioRmsNormalized.value = 0f
         audioOutputAnalyzer?.stopMonitoring()
-        liveVoiceSessionManager?.onAiSpeakingFinished()
-        _voiceState.value = VoiceState.Error(err, isRecoverableSilence = false)
+        _voiceState.value = VoiceState.Idle
+        onError(err)
       },
     )
   }
 
   fun stopSpeaking() {
+    elevenLabsTtsService?.stop()
     geminiTtsService?.stop()
     ttsGateway.stop()
     audioOutputAnalyzer?.stopMonitoring()
@@ -1232,6 +1409,7 @@ class VoiceController @Inject constructor(
   fun release() {
     audioSmokeAnalyzer?.release()
     audioOutputAnalyzer?.stopMonitoring()
+    elevenLabsTtsService?.stop()
     geminiTtsService?.stop()
     sttGateway.release()
     ttsGateway.release()

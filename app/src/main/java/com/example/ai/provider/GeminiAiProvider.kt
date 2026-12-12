@@ -130,18 +130,21 @@ class GeminiAiProvider @Inject constructor(
           }
 
           candidate?.groundingMetadata?.groundingChunks.orEmpty().forEach { chunk ->
-            val web = chunk.web ?: return@forEach
-            val uri = web.uri?.trim().orEmpty()
+            val web = chunk.web
+            val maps = chunk.maps
+            val uri = (web?.uri ?: maps?.uri)?.trim().orEmpty()
             if (uri.isNotBlank() && emittedSourceUrls.add(uri.lowercase())) {
-              val title = web.title?.trim()?.takeIf { it.isNotBlank() }
+              val title = (web?.title ?: maps?.title)?.trim()?.takeIf { it.isNotBlank() }
               val titleHost =
                 title?.lowercase()?.removePrefix("www.")?.takeIf { '.' in it && ' ' !in it }
               val rawHost =
-                web.domain?.trim()?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+                web?.domain?.trim()?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+                  ?: (if (maps != null) "maps.google.com" else null)
                   ?: titleHost
                   ?: runCatching { URI(uri).host?.removePrefix("www.") }.getOrNull().orEmpty()
               val domain =
                 if (rawHost.isNotBlank() && rawHost != "vertexaisearch.cloud.google.com") rawHost
+                else if (maps != null) "maps.google.com"
                 else "google.com"
               val idx = groundedItems.size
               groundedItems +=

@@ -58,6 +58,9 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Navigation
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -73,6 +76,7 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -156,6 +160,7 @@ import com.example.domain.model.EdgeLightIntensity
 import com.example.domain.model.EdgeLightPreset
 import com.example.domain.model.ScreenShareStatus
 import com.example.domain.model.VoiceAudioMetrics
+import com.example.domain.model.NaturalVoicePreset
 import com.example.domain.model.VoiceGender
 import com.example.ui.components.AnimatedAIOrb
 import com.example.ui.components.DraggableLiveOrbStage
@@ -196,6 +201,16 @@ fun MousomiDrawerContent(
   onOpenLens: () -> Unit = {},
   onOpenAndroidBridge: () -> Unit = {},
   onOpenLive: () -> Unit = {},
+  isFloatingOverlayEnabled: Boolean = false,
+  onToggleFloatingOverlay: () -> Unit = {},
+  isWakeStandbyActive: Boolean = false,
+  wakePhrase: String = "Mousomi wake up",
+  onToggleWakeStandby: () -> Unit = {},
+  onStartPhoneFinder: () -> Unit = {},
+  onOpenYouTubeQueue: () -> Unit = {},
+  onOpenJourneyGuide: () -> Unit = {},
+  onOpenMiniAppStudio: () -> Unit = {},
+  onOpenEmergencySos: () -> Unit = {},
 ) {
   val colors = LocalMousomiColors.current
   val onSurface = MaterialTheme.colorScheme.onSurface
@@ -404,65 +419,158 @@ fun MousomiDrawerContent(
       }
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-      Spacer(modifier = Modifier.height(8.dp))
+      Spacer(modifier = Modifier.height(6.dp))
 
-      if (isEmergencyActive) {
+      Column(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        if (isEmergencyActive) {
+          NavigationDrawerItem(
+            label = { Text("Emergency Stop Active Sessions", color = Color(0xFFFCA5A5)) },
+            selected = false,
+            onClick = onTriggerEmergencyStop,
+            icon = { Icon(Icons.Rounded.Stop, contentDescription = null, tint = Color(0xFFEF4444)) },
+            modifier = Modifier.testTag("drawer_emergency_stop"),
+          )
+        }
+
+        Text(
+          text = "ASSISTANT SYSTEM TOOLS",
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.mutedText,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+
         NavigationDrawerItem(
-          label = { Text("Emergency Stop Active Sessions", color = Color(0xFFFCA5A5)) },
+          label = { Text("Floating Smoke Orb") },
+          selected = isFloatingOverlayEnabled,
+          onClick = onToggleFloatingOverlay,
+          icon = { Icon(Icons.Outlined.Layers, contentDescription = null, tint = NeonCyan) },
+          badge = {
+            Text(
+              text = if (isFloatingOverlayEnabled) "ON" else "OFF",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (isFloatingOverlayEnabled) NeonCyan else colors.mutedText,
+            )
+          },
+          modifier = Modifier.testTag("drawer_floating_overlay"),
+        )
+
+        NavigationDrawerItem(
+          label = {
+            Text(
+              text = "Wake Standby (\"$wakePhrase\")",
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          selected = isWakeStandbyActive,
+          onClick = onToggleWakeStandby,
+          icon = { Icon(Icons.Outlined.Mic, contentDescription = null, tint = if (isWakeStandbyActive) NeonCyan else onSurface) },
+          badge = {
+            Text(
+              text = if (isWakeStandbyActive) "ON" else "OFF",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (isWakeStandbyActive) NeonCyan else colors.mutedText,
+            )
+          },
+          modifier = Modifier.testTag("drawer_wake_standby"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Find My Phone (Siren + Flash)") },
           selected = false,
-          onClick = onTriggerEmergencyStop,
-          icon = { Icon(Icons.Rounded.Stop, contentDescription = null, tint = Color(0xFFEF4444)) },
-          modifier = Modifier.testTag("drawer_emergency_stop"),
+          onClick = onStartPhoneFinder,
+          icon = { Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = WarmAmber) },
+          modifier = Modifier.testTag("drawer_phone_finder"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("YouTube Music Queue") },
+          selected = false,
+          onClick = onOpenYouTubeQueue,
+          icon = { Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = Color(0xFFEF4444)) },
+          modifier = Modifier.testTag("drawer_youtube_queue"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Live Maps Journey Guide") },
+          selected = false,
+          onClick = onOpenJourneyGuide,
+          icon = { Icon(Icons.Outlined.Navigation, contentDescription = null, tint = NeonCyan) },
+          modifier = Modifier.testTag("drawer_journey_guide"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Mini-App Studio") },
+          selected = false,
+          onClick = onOpenMiniAppStudio,
+          icon = { Icon(Icons.Outlined.Apps, contentDescription = null, tint = ElectricBlue) },
+          modifier = Modifier.testTag("drawer_mini_apps"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Emergency SOS") },
+          selected = false,
+          onClick = onOpenEmergencySos,
+          icon = { Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = Color(0xFFEF4444)) },
+          modifier = Modifier.testTag("drawer_emergency_sos"),
+        )
+
+        HorizontalDivider(
+          color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+          modifier = Modifier.padding(vertical = 6.dp),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Mousomi Lens Visual AI") },
+          selected = false,
+          onClick = onOpenLens,
+          icon = { Icon(Icons.Outlined.CenterFocusWeak, contentDescription = null, tint = NeonCyan) },
+          modifier = Modifier.testTag("drawer_mousomi_lens"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Device, Tasks & Alarms") },
+          selected = false,
+          onClick = onOpenAssistantHub,
+          icon = { Icon(Icons.Outlined.Apps, contentDescription = null) },
+          modifier = Modifier.testTag("drawer_assistant_hub"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Permissions & Privacy") },
+          selected = false,
+          onClick = onOpenPermissions,
+          icon = { Icon(Icons.Outlined.Shield, contentDescription = null) },
+          modifier = Modifier.testTag("drawer_permissions"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Control Center & Edge Light") },
+          selected = false,
+          onClick = onOpenControlCenter,
+          icon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
+          modifier = Modifier.testTag("drawer_control_center"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("API Keys, Proxy & Voice") },
+          selected = false,
+          onClick = onOpenSettings,
+          icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+          modifier = Modifier.testTag("drawer_settings"),
+        )
+
+        NavigationDrawerItem(
+          label = { Text("Export Android APK Bridge") },
+          selected = false,
+          onClick = onOpenAndroidBridge,
+          icon = { Icon(Icons.Outlined.Code, contentDescription = null, tint = NeonCyan) },
+          modifier = Modifier.testTag("drawer_android_bridge"),
         )
       }
-
-      NavigationDrawerItem(
-        label = { Text("Mousomi Lens Visual AI") },
-        selected = false,
-        onClick = onOpenLens,
-        icon = { Icon(Icons.Outlined.CenterFocusWeak, contentDescription = null, tint = NeonCyan) },
-        modifier = Modifier.testTag("drawer_mousomi_lens"),
-      )
-
-      NavigationDrawerItem(
-        label = { Text("Device, Tasks & Alarms") },
-        selected = false,
-        onClick = onOpenAssistantHub,
-        icon = { Icon(Icons.Outlined.Apps, contentDescription = null) },
-        modifier = Modifier.testTag("drawer_assistant_hub"),
-      )
-
-      NavigationDrawerItem(
-        label = { Text("Permissions & Privacy") },
-        selected = false,
-        onClick = onOpenPermissions,
-        icon = { Icon(Icons.Outlined.Shield, contentDescription = null) },
-        modifier = Modifier.testTag("drawer_permissions"),
-      )
-
-      NavigationDrawerItem(
-        label = { Text("Control Center & Edge Light") },
-        selected = false,
-        onClick = onOpenControlCenter,
-        icon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
-        modifier = Modifier.testTag("drawer_control_center"),
-      )
-
-      NavigationDrawerItem(
-        label = { Text("API Keys, Proxy & Voice") },
-        selected = false,
-        onClick = onOpenSettings,
-        icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-        modifier = Modifier.testTag("drawer_settings"),
-      )
-
-      NavigationDrawerItem(
-        label = { Text("Export Android APK Bridge") },
-        selected = false,
-        onClick = onOpenAndroidBridge,
-        icon = { Icon(Icons.Outlined.Code, contentDescription = null, tint = NeonCyan) },
-        modifier = Modifier.testTag("drawer_android_bridge"),
-      )
     }
   }
 }
@@ -930,6 +1038,12 @@ fun MoreToolsBottomSheet(
   onOpenScreenAssistant: () -> Unit,
   onOpenLens: () -> Unit = {},
   onStartScreenSelection: () -> Unit = {},
+  onStartPhoneFinder: () -> Unit = {},
+  onOpenYouTubeQueue: () -> Unit = {},
+  onOpenJourneyGuide: () -> Unit = {},
+  onOpenMiniAppStudio: () -> Unit = {},
+  onToggleFloatingOverlay: () -> Unit = {},
+  onOpenEmergencySos: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1007,6 +1121,46 @@ fun MoreToolsBottomSheet(
           label = "Select Screen",
           onClick = onStartScreenSelection,
           modifier = Modifier.weight(1f).testTag("more_tool_screen_selection"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.Navigation,
+          label = "Maps Guide",
+          onClick = onOpenJourneyGuide,
+          modifier = Modifier.weight(1f).testTag("more_tool_journey_guide"),
+        )
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AttachmentTile(
+          icon = Icons.Outlined.NotificationsActive,
+          label = "Find Phone",
+          onClick = onStartPhoneFinder,
+          modifier = Modifier.weight(1f).testTag("more_tool_find_phone"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.MusicNote,
+          label = "YouTube Queue",
+          onClick = onOpenYouTubeQueue,
+          modifier = Modifier.weight(1f).testTag("more_tool_youtube_queue"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.Apps,
+          label = "Mini-Apps",
+          onClick = onOpenMiniAppStudio,
+          modifier = Modifier.weight(1f).testTag("more_tool_mini_apps"),
+        )
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AttachmentTile(
+          icon = Icons.Outlined.Layers,
+          label = "Floating Orb",
+          onClick = onToggleFloatingOverlay,
+          modifier = Modifier.weight(1f).testTag("more_tool_floating_orb"),
+        )
+        AttachmentTile(
+          icon = Icons.Outlined.WarningAmber,
+          label = "Emergency SOS",
+          onClick = onOpenEmergencySos,
+          modifier = Modifier.weight(1f).testTag("more_tool_emergency_sos"),
         )
         Spacer(modifier = Modifier.weight(1f))
       }
@@ -1335,6 +1489,11 @@ fun GeminiLiveOverlay(
   translationDirection: LiveTranslationDirection = LiveTranslationDirection.BENGALI_ENGLISH,
   onToggleTranslationMode: () -> Unit = {},
   onSelectTranslationDirection: (LiveTranslationDirection) -> Unit = {},
+  activeVoicePreset: NaturalVoicePreset = NaturalVoicePreset.AOEDE,
+  autoSwitchVoiceDaily: Boolean = false,
+  onSelectVoicePreset: (NaturalVoicePreset) -> Unit = {},
+  onToggleAutoSwitchVoiceDaily: (Boolean) -> Unit = {},
+  onSleepStandby: () -> Unit = {},
 ) {
   BackHandler(onBack = onClose)
 
@@ -1676,8 +1835,10 @@ fun GeminiLiveOverlay(
 
       val liveErrorMessage =
         when {
-          liveConnectionState is LiveConnectionState.Failed -> liveConnectionState.message
-          voiceState is VoiceState.Error -> voiceState.message
+          liveConnectionState is LiveConnectionState.Failed &&
+            voiceState !is VoiceState.Listening &&
+            voiceState !is VoiceState.Speaking -> liveConnectionState.message
+          voiceState is VoiceState.Error && !voiceState.isRecoverableSilence -> voiceState.message
           else -> null
         }
       if (liveWelcomeBanner.isNotBlank() && !welcomeAutoDismissed && !isActivelyTyping) {
@@ -1781,26 +1942,41 @@ fun GeminiLiveOverlay(
         ) {
           Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-              text = "${voiceGender.label} • $selectedModelLabel",
-              color = Color.White.copy(alpha = 0.80f),
+              text =
+                "${activeVoicePreset.displayLabel} (${activeVoicePreset.subtitle})" +
+                  (if (autoSwitchVoiceDaily) " • Auto Daily" else "") +
+                  " • $selectedModelLabel",
+              color = Color.White.copy(alpha = 0.85f),
               style = MaterialTheme.typography.labelSmall,
             )
             Row(
               modifier = Modifier.horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              VoiceGender.entries.forEach { gender ->
+              FilterChip(
+                selected = autoSwitchVoiceDaily,
+                onClick = { onToggleAutoSwitchVoiceDaily(!autoSwitchVoiceDaily) },
+                label = { Text(if (autoSwitchVoiceDaily) "Auto Daily: On" else "Auto Daily") },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF06B6D4).copy(alpha = 0.30f),
+                    selectedLabelColor = Color.White,
+                    labelColor = Color.White.copy(alpha = 0.80f),
+                  ),
+                modifier = Modifier.testTag("live_voice_auto_daily_chip"),
+              )
+              NaturalVoicePreset.entries.forEach { preset ->
                 FilterChip(
-                  selected = voiceGender == gender,
-                  onClick = { onSelectVoiceGender(gender) },
-                  label = { Text(gender.label) },
+                  selected = activeVoicePreset == preset,
+                  onClick = { onSelectVoicePreset(preset) },
+                  label = { Text(preset.apiVoiceName) },
                   colors =
                     FilterChipDefaults.filterChipColors(
                       selectedContainerColor = Color(0xFF287BFF).copy(alpha = 0.28f),
                       selectedLabelColor = Color.White,
                       labelColor = Color.White.copy(alpha = 0.78f),
                     ),
-                  modifier = Modifier.testTag("live_voice_gender_${gender.name}"),
+                  modifier = Modifier.testTag("live_voice_preset_${preset.name}"),
                 )
               }
             }
@@ -1829,6 +2005,16 @@ fun GeminiLiveOverlay(
                 Icon(Icons.Outlined.Public, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Deep Research", color = Color.White, style = MaterialTheme.typography.labelMedium)
+              }
+              OutlinedButton(
+                onClick = {
+                  showControlsDrawer = false
+                  onSleepStandby()
+                },
+                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f)),
+                modifier = Modifier.testTag("live_sleep_standby_button"),
+              ) {
+                Text("Standby", color = Color(0xFFBAE6FD), style = MaterialTheme.typography.labelMedium)
               }
             }
             Row(

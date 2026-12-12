@@ -117,9 +117,12 @@ import com.example.domain.model.ProviderTestReport
 import com.example.domain.model.ProviderType
 import com.example.domain.model.ResponseLanguage
 import com.example.domain.model.VerifiedModelCatalog
+import com.example.domain.model.NaturalVoicePreset
 import com.example.domain.model.VoiceGender
 import com.example.domain.model.VoicePreferences
 import com.example.ui.components.CentralizedModelManagerCard
+import com.example.ui.components.ElevenLabsVoicePreviewDialog
+import com.example.ui.components.GitHubExportBundleCard
 import com.example.ui.components.UsageAndCostMonitorCard
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DisplayFontFamily
@@ -137,6 +140,18 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
   geminiApiKey: String,
   groqApiKey: String,
+  elevenLabsApiKey: String = "",
+  elevenLabsVoiceId: String = "",
+  elevenLabsModelId: String = "eleven_multilingual_v2",
+  elevenLabsVoiceName: String = "",
+  isTestingElevenLabs: Boolean = false,
+  elevenLabsStatusMessage: String? = null,
+  isElevenLabsPreviewDialogOpen: Boolean = false,
+  elevenLabsPreviewText: String = "",
+  isElevenLabsPreviewPlaying: Boolean = false,
+  elevenLabsPreviewStatus: String? = null,
+  elevenLabsPreviewIsError: Boolean = false,
+  voiceRmsNormalized: Float = 0f,
   themeMode: AppThemeMode,
   connectionMode: ConnectionMode = ConnectionMode.DIRECT_DEV_KEYS,
   proxyBaseUrl: String = "",
@@ -151,6 +166,16 @@ fun SettingsScreen(
   settingsErrorMessage: String? = null,
   onGeminiApiKeyChange: (String) -> Unit,
   onGroqApiKeyChange: (String) -> Unit,
+  onElevenLabsApiKeyChange: (String) -> Unit = {},
+  onElevenLabsVoiceIdChange: (String) -> Unit = {},
+  onElevenLabsModelIdChange: (String) -> Unit = {},
+  onVerifyAndActivateElevenLabs: () -> Unit = {},
+  onClearElevenLabsConfig: () -> Unit = {},
+  onOpenElevenLabsPreviewDialog: () -> Unit = {},
+  onCloseElevenLabsPreviewDialog: () -> Unit = {},
+  onUpdateElevenLabsPreviewText: (String) -> Unit = {},
+  onPlayElevenLabsPreviewSample: () -> Unit = {},
+  onStopElevenLabsPreview: () -> Unit = {},
   onThemeModeChange: (AppThemeMode) -> Unit,
   onConnectionModeChange: (ConnectionMode) -> Unit = {},
   onProxyBaseUrlChange: (String) -> Unit = {},
@@ -164,6 +189,10 @@ fun SettingsScreen(
   onClearTempMediaCache: () -> Unit = {},
   onPreferredLanguageChange: (ResponseLanguage) -> Unit = {},
   onVoiceGenderChange: (VoiceGender) -> Unit = {},
+  onVoicePresetChange: (NaturalVoicePreset) -> Unit = {},
+  onAutoSwitchVoiceDailyChange: (Boolean) -> Unit = {},
+  onWakePhraseChange: (String) -> Unit = {},
+  onWakeStandbyChange: (Boolean) -> Unit = {},
   onActivationSoundChange: (Boolean) -> Unit = {},
   onAutoSpeakChange: (Boolean) -> Unit = {},
   onSpeechRateChange: (Float) -> Unit = {},
@@ -230,6 +259,7 @@ fun SettingsScreen(
   var showOneTapKey by remember { mutableStateOf(false) }
   var showGeminiKey by remember { mutableStateOf(false) }
   var showGroqKey by remember { mutableStateOf(false) }
+  var showElevenLabsKey by remember { mutableStateOf(false) }
   var advancedExpanded by remember { mutableStateOf(false) }
   val mergedBottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
 
@@ -324,8 +354,8 @@ fun SettingsScreen(
             Text(
               text =
                 "Gemini: ${if (geminiApiKey.isNotBlank()) "Configured" else "Not Set"} · " +
-                  "Groq: ${if (groqApiKey.isNotBlank()) "Configured" else "Not Set"} · " +
-                  "Image: ${modelManagerState.selectedImageModelId}",
+                  "ElevenLabs: ${if (elevenLabsApiKey.isNotBlank() && elevenLabsVoiceId.isNotBlank()) "ACTIVE (${elevenLabsVoiceName.ifBlank { "Studio Voice" }})" else "Not Set"} · " +
+                  "Groq: ${if (groqApiKey.isNotBlank()) "Configured" else "Not Set"}",
               style = MaterialTheme.typography.labelSmall,
               color = colors.mutedText,
             )
@@ -388,6 +418,24 @@ fun SettingsScreen(
           keyFieldTestTag = "gemini_api_key_input",
           testButtonTestTag = "test_gemini_connection_button",
           removeKeyButtonTestTag = "remove_gemini_key_button",
+        )
+
+        // ElevenLabs Studio Neural Voice Card (API Key + Voice ID -> Activates across entire app)
+        ElevenLabsVoiceConfigCard(
+          apiKey = elevenLabsApiKey,
+          voiceId = elevenLabsVoiceId,
+          modelId = elevenLabsModelId,
+          voiceName = elevenLabsVoiceName,
+          showKey = showElevenLabsKey,
+          isTesting = isTestingElevenLabs,
+          statusMessage = elevenLabsStatusMessage,
+          onToggleShowKey = { showElevenLabsKey = !showElevenLabsKey },
+          onApiKeyChange = onElevenLabsApiKeyChange,
+          onVoiceIdChange = onElevenLabsVoiceIdChange,
+          onModelIdChange = onElevenLabsModelIdChange,
+          onVerifyAndActivate = onVerifyAndActivateElevenLabs,
+          onOpenVoicePreviewDialog = onOpenElevenLabsPreviewDialog,
+          onClearConfig = onClearElevenLabsConfig,
         )
 
         // Separate Top-Level Groq API Card (Strict Two-API Architecture)
@@ -725,6 +773,89 @@ fun SettingsScreen(
                   modifier = Modifier.weight(1f).testTag("settings_voice_gender_${gender.name}"),
                 )
               }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Text("Natural Gemini Voice Preset", style = MaterialTheme.typography.labelLarge)
+            val resolvedPreset = voicePreferences.resolveActiveVoicePreset()
+            Text(
+              text = "Active: ${resolvedPreset.displayLabel} — ${resolvedPreset.subtitle}",
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.mutedText,
+            )
+            FlowRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              NaturalVoicePreset.entries.forEach { preset ->
+                FilterChip(
+                  selected = preset == voicePreferences.voicePreset,
+                  onClick = { onVoicePresetChange(preset) },
+                  label = { Text("${preset.apiVoiceName} • ${preset.gender.label.first()}") },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = colors.activeChipContainer,
+                      selectedLabelColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                  modifier = Modifier.testTag("settings_voice_preset_${preset.name}"),
+                )
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Daily Fresh Voice auto-switch",
+                  style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                  text = "Automatically rotate natural voices across days & Live sessions",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.mutedText,
+                )
+              }
+              Switch(
+                checked = voicePreferences.autoSwitchVoiceDaily,
+                onCheckedChange = onAutoSwitchVoiceDailyChange,
+                modifier = Modifier.testTag("settings_auto_switch_voice_switch"),
+              )
+            }
+
+            OutlinedTextField(
+              value = voicePreferences.wakePhrase,
+              onValueChange = onWakePhraseChange,
+              label = { Text("Custom wake phrase") },
+              supportingText = { Text("Used to wake from low-power Standby mode (e.g., Hey Mousomi)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("settings_wake_phrase_input"),
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Wake-word Standby mode",
+                  style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                  text = "Conserve quota & battery while waiting for your wake phrase",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.mutedText,
+                )
+              }
+              Switch(
+                checked = voicePreferences.wakeStandbyEnabled,
+                onCheckedChange = onWakeStandbyChange,
+                modifier = Modifier.testTag("settings_wake_standby_switch"),
+              )
             }
 
             Row(
@@ -1073,6 +1204,13 @@ fun SettingsScreen(
           }
         }
 
+        // Custom GitHub Export & APK Push Bundle Helper
+        GitHubExportBundleCard(
+          onNotifyCopied = { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+          },
+        )
+
         if (!settingsErrorMessage.isNullOrBlank()) {
           Surface(
             shape = RoundedCornerShape(14.dp),
@@ -1136,6 +1274,26 @@ fun SettingsScreen(
         }
       }
     }
+  }
+
+  if (isElevenLabsPreviewDialogOpen) {
+    ElevenLabsVoicePreviewDialog(
+      apiKey = elevenLabsApiKey,
+      voiceId = elevenLabsVoiceId,
+      modelId = elevenLabsModelId,
+      voiceName = elevenLabsVoiceName,
+      sampleText = elevenLabsPreviewText,
+      isPlaying = isElevenLabsPreviewPlaying,
+      isVerifying = isTestingElevenLabs,
+      voiceRmsNormalized = voiceRmsNormalized,
+      statusMessage = elevenLabsPreviewStatus,
+      isError = elevenLabsPreviewIsError,
+      onSampleTextChange = onUpdateElevenLabsPreviewText,
+      onPlaySample = onPlayElevenLabsPreviewSample,
+      onStopPlayback = onStopElevenLabsPreview,
+      onVerifyAndActivate = onVerifyAndActivateElevenLabs,
+      onDismiss = onCloseElevenLabsPreviewDialog,
+    )
   }
 }
 
@@ -1765,6 +1923,255 @@ private fun GoogleAccountCloudSyncCard(
             Text("Sign in with Google", color = Color.White, fontWeight = FontWeight.SemiBold)
           }
         }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ElevenLabsVoiceConfigCard(
+  apiKey: String,
+  voiceId: String,
+  modelId: String,
+  voiceName: String,
+  showKey: Boolean,
+  isTesting: Boolean,
+  statusMessage: String?,
+  onToggleShowKey: () -> Unit,
+  onApiKeyChange: (String) -> Unit,
+  onVoiceIdChange: (String) -> Unit,
+  onModelIdChange: (String) -> Unit,
+  onVerifyAndActivate: () -> Unit,
+  onOpenVoicePreviewDialog: () -> Unit,
+  onClearConfig: () -> Unit,
+) {
+  val colors = LocalMousomiColors.current
+  val uriHandler = LocalUriHandler.current
+  val isActive = apiKey.isNotBlank() && voiceId.isNotBlank()
+  val modelOptions =
+    listOf(
+      "eleven_multilingual_v2" to "Multilingual v2 (Best BN + EN)",
+      "eleven_flash_v2_5" to "Flash v2.5 (Ultra Low Latency)",
+      "eleven_turbo_v2_5" to "Turbo v2.5 (Fast & Expressive)",
+    )
+
+  Surface(
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surface,
+    tonalElevation = 2.dp,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color = if (isActive) NeonGreen.copy(alpha = 0.55f) else NeonCyan.copy(alpha = 0.28f),
+      ),
+    modifier = Modifier.fillMaxWidth().testTag("elevenlabs_voice_config_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = "ElevenLabs Studio Voice",
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 18.sp,
+          )
+          Text(
+            text = "Enter your ElevenLabs API Key + Voice ID to activate lifelike, zero-robotic voice across Live mode, Chat, Floating Orb, Phone Finder, and SOS.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.mutedText,
+          )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = if (isActive) NeonGreen.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+          border =
+            BorderStroke(
+              1.dp,
+              if (isActive) NeonGreen.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant,
+            ),
+        ) {
+          Text(
+            text = if (isActive) "ACTIVE" else "NOT SET",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (isActive) NeonGreen else colors.mutedText,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+          )
+        }
+      }
+
+      if (isActive && voiceName.isNotBlank()) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = NeonGreen.copy(alpha = 0.1f),
+          border = BorderStroke(1.dp, NeonGreen.copy(alpha = 0.35f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Check,
+              contentDescription = null,
+              tint = NeonGreen,
+              modifier = Modifier.size(16.dp),
+            )
+            Text(
+              text = "Active Voice: $voiceName (ID: ${voiceId.take(12)}${if (voiceId.length > 12) "…" else ""})",
+              style = MaterialTheme.typography.labelMedium,
+              color = NeonGreen,
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
+      }
+
+      OutlinedTextField(
+        value = apiKey,
+        onValueChange = onApiKeyChange,
+        label = { Text("ElevenLabs API Key") },
+        placeholder = { Text("sk_...") },
+        singleLine = true,
+        leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
+        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+          IconButton(onClick = onToggleShowKey) {
+            Icon(
+              imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+              contentDescription = if (showKey) "Hide ElevenLabs API key" else "Show ElevenLabs API key",
+            )
+          }
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().testTag("settings_elevenlabs_api_key_input"),
+      )
+
+      OutlinedTextField(
+        value = voiceId,
+        onValueChange = onVoiceIdChange,
+        label = { Text("ElevenLabs Voice ID") },
+        placeholder = { Text("e.g. EXAVITQu4vr4xnSDxMaL") },
+        singleLine = true,
+        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().testTag("settings_elevenlabs_voice_id_input"),
+      )
+
+      Text(
+        text = "Voice Synthesis Model",
+        style = MaterialTheme.typography.labelLarge,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        modelOptions.forEach { (id, label) ->
+          FilterChip(
+            selected = modelId.equals(id, ignoreCase = true),
+            onClick = { onModelIdChange(id) },
+            label = { Text(label) },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.activeChipContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onBackground,
+              ),
+            modifier = Modifier.testTag("settings_elevenlabs_model_$id"),
+          )
+        }
+      }
+
+      if (!statusMessage.isNullOrBlank()) {
+        val isSuccess =
+          statusMessage.startsWith("Activated", ignoreCase = true)
+        Text(
+          text = statusMessage,
+          style = MaterialTheme.typography.bodySmall,
+          color = if (isSuccess) NeonGreen else WarmAmber,
+          modifier = Modifier.testTag("settings_elevenlabs_status_text"),
+        )
+      }
+
+      Button(
+        onClick = onVerifyAndActivate,
+        enabled = !isTesting && apiKey.isNotBlank() && voiceId.isNotBlank(),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("settings_activate_elevenlabs_button"),
+      ) {
+        if (isTesting) {
+          CircularProgressIndicator(
+            color = Color.White,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Verifying & Activating…", color = Color.White, fontWeight = FontWeight.SemiBold)
+        } else {
+          Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Verify & Activate ElevenLabs Voice", color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedButton(
+          onClick = onOpenVoicePreviewDialog,
+          enabled = !isTesting,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("settings_preview_elevenlabs_button"),
+        ) {
+          Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Voice Preview", maxLines = 1)
+        }
+        if (isActive) {
+          OutlinedButton(
+            onClick = onClearConfig,
+            enabled = !isTesting,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_clear_elevenlabs_button"),
+          ) {
+            Icon(
+              Icons.Outlined.DeleteOutline,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.error,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Clear", color = MaterialTheme.colorScheme.error, maxLines = 1)
+          }
+        }
+      }
+
+      TextButton(
+        onClick = {
+          runCatching { uriHandler.openUri("https://elevenlabs.io/app/voice-library") }
+        },
+        modifier = Modifier.testTag("settings_open_elevenlabs_portal"),
+      ) {
+        Text("Get API Key & Voice ID on ElevenLabs", color = NeonCyan)
+        Spacer(modifier = Modifier.width(4.dp))
+        Icon(
+          Icons.AutoMirrored.Rounded.OpenInNew,
+          contentDescription = null,
+          tint = NeonCyan,
+          modifier = Modifier.size(15.dp),
+        )
       }
     }
   }

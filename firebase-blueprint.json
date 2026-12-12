@@ -16,6 +16,9 @@
         "imageModelId": { "type": "string" },
         "voiceLanguageTag": { "type": "string" },
         "voiceGenderName": { "type": "string" },
+        "voicePresetName": { "type": "string" },
+        "autoSwitchVoiceDaily": { "type": "boolean" },
+        "wakePhrase": { "type": "string" },
         "composerGlowIntensity": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -59,11 +62,7 @@
       "required": ["userId", "conversationId", "fromUser", "text", "clientTimestampMs", "createdAt", "updatedAt"]
     }
   },
-  "auth": {
-    "providers": ["google.com"]
-  },
   "firestore": {
-    "databaseId": "ai-studio-android-mousomig-68ae3c71-4d1d-4ff3-9d0f-5e99790023c5",
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profile and non-sensitive settings"

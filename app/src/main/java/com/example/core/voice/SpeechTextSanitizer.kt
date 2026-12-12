@@ -2,7 +2,7 @@ package com.example.core.voice
 
 /**
  * Sanitizes markdown, code blocks, URLs, tables, and punctuation artifacts before TTS playback
- * so Google Female/Male voices read responses naturally without robotic symbols or awkward pauses.
+ * so Google Neural Female/Male voices read Bengali & English responses naturally without robotic artifacts.
  */
 object SpeechTextSanitizer {
 
@@ -45,8 +45,11 @@ object SpeechTextSanitizer {
     return text.trimStart('.', ' ')
   }
 
+  fun isBengaliScript(text: String): Boolean =
+    text.count { it.code in 0x0980..0x09FF } >= 2
+
   /**
-   * Detects dominant script in sanitized speech text so Bengali/Hindi responses sound natural
+   * Detects dominant script in sanitized speech text so Bengali/Hindi/English responses sound natural
    * even when Auto-Language Detection is enabled.
    */
   fun detectDominantLanguageTag(
@@ -69,15 +72,14 @@ object SpeechTextSanitizer {
       }
       devanagariCount >= 3 -> "hi-IN"
       latinCount >= 3 && (fallbackTag.startsWith("bn", ignoreCase = true) || fallbackTag.startsWith("hi", ignoreCase = true)) ->
-        "en-IN"
+        "en-US"
       else -> fallbackTag
     }
   }
 
   /**
-   * Scores an Android TextToSpeech voice name/quality metadata for natural Google speech output
-   * in the requested gender and locale, prioritizing local high-quality voices and avoiding
-   * low-quality or robotic synthetic variants.
+   * Scores an Android TextToSpeech voice name/quality metadata for authentic Google Neural/Network
+   * speech output in the requested gender and locale (English & Bengali), avoiding robotic voices.
    */
   fun scoreVoiceCandidate(
     voiceName: String,
@@ -96,9 +98,9 @@ object SpeechTextSanitizer {
     val name = voiceName.lowercase()
     var score = 0
 
-    // Prefer exact regional match (e.g. bn-IN vs bn-BD, en-IN vs en-US)
+    // Prefer exact regional match (e.g. bn-IN vs bn-BD, en-US vs en-IN)
     if (targetCountry.isNotBlank() && localeCountry.equals(targetCountry, ignoreCase = true)) {
-      score += 90
+      score += 95
     }
 
     val isNeuralOrCloudTag =
@@ -110,21 +112,22 @@ object SpeechTextSanitizer {
         name.contains("network")
 
     if (preferNaturalCloudVoice) {
-      // Prioritize expressive Cloud Neural / WaveNet / Chirp / Studio Google voices
-      if (isNeuralOrCloudTag) score += 170
-      if (isNetworkRequired && qualityScore >= 300) score += 95
-      else if (!isNetworkRequired) score += 45
-      if (name.contains("local")) score += 35
+      // Strongly prioritize expressive Google Neural / Network / WaveNet voices over robotic local ones
+      if (isNeuralOrCloudTag) score += 210
+      if (isNetworkRequired && qualityScore >= 300) score += 120
+      else if (!isNetworkRequired && qualityScore >= 400) score += 75
+      else if (!isNetworkRequired) score += 35
+      if (name.contains("local") && qualityScore < 400) score -= 20
     } else {
       if (!isNetworkRequired) score += 140 else score -= 25
       if (name.contains("local")) score += 50
       if (isNeuralOrCloudTag) score += 40
     }
-    if (name.contains("google")) score += 30
+    if (name.contains("google") || name.contains("-x-")) score += 45
 
     // Prefer Android VOICE_QUALITY_HIGH (400) / VERY_HIGH (500)
-    score += (qualityScore / 4).coerceIn(0, 140)
-    if (latencyScore <= 200) score += 25
+    score += (qualityScore / 3).coerceIn(0, 170)
+    if (latencyScore <= 200) score += 20
 
     val looksMale =
       name.contains("male") ||
@@ -137,9 +140,13 @@ object SpeechTextSanitizer {
         name.contains("iol") ||
         name.contains("x-inm") ||
         name.contains("x-bdm") ||
+        name.contains("x-bnm") ||
+        name.contains("x-end") ||
+        name.contains("x-ene-m") ||
         name.contains("sfg-m") ||
         name.contains("puck") ||
-        name.contains("charon")
+        name.contains("charon") ||
+        name.contains("fenrir")
 
     val looksFemale =
       name.contains("female") ||
@@ -149,22 +156,37 @@ object SpeechTextSanitizer {
         name.contains("sfg") ||
         name.contains("iob") ||
         name.contains("tpf") ||
+        name.contains("tpc") ||
         name.contains("x-inf") ||
         name.contains("x-bdf") ||
+        name.contains("x-bnf") ||
+        name.contains("x-bnx") ||
+        name.contains("x-ban") ||
+        name.contains("x-enc") ||
+        name.contains("x-ene") ||
         name.contains("aoede") ||
         name.contains("kore") ||
-        name.contains("neural")
+        name.contains("leda") ||
+        name.contains("zephyr")
 
     if (desiredMale) {
-      if (looksMale) score += 180
-      if (looksFemale && !looksMale) score -= 140
+      if (looksMale) score += 210
+      if (looksFemale && !looksMale) score -= 160
     } else {
-      if (looksFemale) score += 180
-      if (looksMale && !looksFemale) score -= 140
+      if (looksFemale) score += 210
+      if (looksMale && !looksFemale) score -= 160
     }
 
-    // Penalize legacy robotic pico/espeak tags if Google TTS voices are available
-    if (name.contains("espeak") || name.contains("robot") || name.contains("pico")) score -= 280
+    // Strongly penalize robotic legacy synthesizers or low-bitrate compact voices
+    if (
+      name.contains("espeak") ||
+      name.contains("robot") ||
+      name.contains("pico") ||
+      name.contains("compact") ||
+      name.contains("legacy")
+    ) {
+      score -= 340
+    }
     return score
   }
 }

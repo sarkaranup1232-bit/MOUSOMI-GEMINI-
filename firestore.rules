@@ -15,6 +15,10 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
@@ -24,7 +28,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'displayName', 'email', 'photoUrl', 'themeModeName', 'selectedModelId',
           'hydrogenBackingModelId', 'groqReasoningModelId', 'imageModelId',
-          'voiceLanguageTag', 'voiceGenderName', 'composerGlowIntensity', 'createdAt', 'updatedAt'
+          'voiceLanguageTag', 'voiceGenderName', 'voicePresetName', 'autoSwitchVoiceDaily',
+          'wakePhrase', 'composerGlowIntensity', 'createdAt', 'updatedAt'
         ])
         && data.userId == userId
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120
@@ -39,7 +44,10 @@ service cloud.firestore {
         && (!('groqReasoningModelId' in data) || (data.groqReasoningModelId is string && data.groqReasoningModelId.size() <= 100))
         && (!('imageModelId' in data) || (data.imageModelId is string && data.imageModelId.size() <= 100))
         && (!('voiceLanguageTag' in data) || (data.voiceLanguageTag is string && data.voiceLanguageTag.size() <= 20))
-        && (!('voiceGenderName' in data) || (data.voiceGenderName is string && data.voiceGenderName.size() <= 20));
+        && (!('voiceGenderName' in data) || (data.voiceGenderName is string && data.voiceGenderName.size() <= 20))
+        && (!('voicePresetName' in data) || (data.voicePresetName is string && data.voicePresetName.size() <= 40))
+        && (!('autoSwitchVoiceDaily' in data) || data.autoSwitchVoiceDaily is bool)
+        && (!('wakePhrase' in data) || (data.wakePhrase is string && data.wakePhrase.size() <= 80));
     }
 
     function isValidConversation(data, userId) {
@@ -77,33 +85,48 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId);
+      allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
-      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data, userId);
-      allow update: if isOwner(userId)
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(request.resource.data, userId);
+      allow update: if isValidId(userId) && isOwner(userId)
         && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'email', 'photoUrl', 'themeModeName', 'selectedModelId',
+          'hydrogenBackingModelId', 'groqReasoningModelId', 'imageModelId',
+          'voiceLanguageTag', 'voiceGenderName', 'voicePresetName', 'autoSwitchVoiceDaily',
+          'wakePhrase', 'composerGlowIntensity', 'updatedAt'
+        ])
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if isOwner(userId);
+      allow delete: if isValidId(userId) && isOwner(userId);
 
       match /conversations/{conversationId} {
-        allow get, list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidConversation(request.resource.data, userId);
-        allow update: if isOwner(userId)
+        allow get: if isValidId(userId) && isValidId(conversationId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(conversationId) && isOwner(userId) && isValidConversation(request.resource.data, userId);
+        allow update: if isValidId(userId) && isValidId(conversationId) && isOwner(userId)
           && isValidConversation(request.resource.data, userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'clientUpdatedAtMs', 'modelId', 'messageCount', 'updatedAt'
+          ])
           && request.resource.data.userId == resource.data.userId
           && request.resource.data.createdAt == resource.data.createdAt;
-        allow delete: if isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(conversationId) && isOwner(userId);
 
         match /messages/{messageId} {
-          allow get, list: if isOwner(userId);
-          allow create: if isOwner(userId) && isValidMessage(request.resource.data, userId, conversationId);
-          allow update: if isOwner(userId)
+          allow get: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId);
+          allow list: if isValidId(userId) && isValidId(conversationId) && isOwner(userId);
+          allow create: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId) && isValidMessage(request.resource.data, userId, conversationId);
+          allow update: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId)
             && isValidMessage(request.resource.data, userId, conversationId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'fromUser', 'text', 'clientTimestampMs', 'modelUsed', 'categoryLabel',
+              'totalTokens', 'errorFlag', 'blocksJson', 'attachmentsCount', 'updatedAt'
+            ])
             && request.resource.data.userId == resource.data.userId
             && request.resource.data.conversationId == resource.data.conversationId
             && request.resource.data.createdAt == resource.data.createdAt;
-          allow delete: if isOwner(userId);
+          allow delete: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId);
         }
       }
     }

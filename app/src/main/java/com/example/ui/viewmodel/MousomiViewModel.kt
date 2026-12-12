@@ -29,6 +29,11 @@ import com.example.core.alarms.TimerManager
 import com.example.core.assistant.AssistantSessionStateManager
 import com.example.core.assistant.EdgeActivationEdge
 import com.example.core.automation.ControlledAutomationEngine
+import com.example.core.automation.MiniAppKind
+import com.example.core.automation.MiniAppRecord
+import com.example.core.automation.MiniAppTemplates
+import com.example.core.automation.PhoneFinderController
+import com.example.core.automation.YouTubeQueueManager
 import com.example.core.device.AgentCommandIntent
 import com.example.core.device.AssistantAgentCommandRouter
 import com.example.core.device.ContactResolver
@@ -44,6 +49,7 @@ import com.example.core.device.TorchController
 import com.example.core.device.TorchToggleResult
 import com.example.core.image.ImageProcessor
 import com.example.core.image.ImageStudioFacade
+import com.example.core.navigation.JourneyNavigationGuideEngine
 import com.example.core.notifications.NotificationIntelligenceEngine
 import com.example.core.performance.SmartPerformanceMonitor
 import com.example.core.permissions.EmergencyStopController
@@ -71,6 +77,7 @@ import com.example.core.screen.VisualQueryProcessor
 import com.example.core.security.SecurityValidator
 import com.example.core.storage.TempMediaCacheManager
 import com.example.core.voice.DictationTranscriptMerger
+import com.example.core.voice.ElevenLabsTtsService
 import com.example.core.voice.GeminiLiveVoiceEngine
 import com.example.core.voice.GeminiTtsService
 import com.example.core.voice.LiveConnectionState
@@ -79,6 +86,7 @@ import com.example.core.voice.LiveVoiceControlCommand
 import com.example.core.voice.LiveVoiceSessionManager
 import com.example.core.voice.LiveVoiceSessionStatus
 import com.example.core.voice.OrbReactiveFrame
+import com.example.core.voice.SpeechTextSanitizer
 import com.example.core.voice.VoiceController
 import com.example.core.voice.VoiceOptionInfo
 import com.example.core.voice.VoiceState
@@ -149,6 +157,7 @@ import com.example.domain.model.ScreenIntelligenceConfig
 import com.example.domain.model.ScreenShareStatus
 import com.example.domain.model.TokenUsage
 import com.example.domain.model.VerifiedModelCatalog
+import com.example.domain.model.NaturalVoicePreset
 import com.example.domain.model.VoiceGender
 import com.example.domain.model.VoicePreferences
 import com.example.domain.orchestrator.AiOrchestrator
@@ -186,6 +195,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 @HiltViewModel
 class MousomiViewModel @Inject constructor(
@@ -247,6 +258,10 @@ class MousomiViewModel @Inject constructor(
   private val modelManager: ModelManager? = null,
   private val usageTracker: UsageAndCostTracker? = null,
   private val geminiTtsService: GeminiTtsService? = null,
+  private val elevenLabsTtsService: ElevenLabsTtsService? = null,
+  private val phoneFinderController: PhoneFinderController? = null,
+  private val youTubeQueueManager: YouTubeQueueManager? = null,
+  private val journeyNavigationGuideEngine: JourneyNavigationGuideEngine? = null,
 ) : ViewModel() {
 
   constructor(
@@ -315,7 +330,13 @@ class MousomiViewModel @Inject constructor(
     modelManager = null,
     usageTracker = null,
     geminiTtsService = null,
+    elevenLabsTtsService = null,
+    phoneFinderController = null,
+    youTubeQueueManager = null,
+    journeyNavigationGuideEngine = null,
   )
+
+  private val miniAppJson = Json { ignoreUnknownKeys = true }
 
   val geometryEngineForUi: SelectionGeometryEngine by lazy {
     selectionGeometryEngine ?: SelectionGeometryEngine(
@@ -372,6 +393,8 @@ class MousomiViewModel @Inject constructor(
   private var continuousRestartJob: Job? = null
   private var continuousSilentRetryCount: Int = 0
   private var continuousBusyRetryCount: Int = 0
+  private var standbyWakeListenerJob: Job? = null
+  private var journeyAnalysisJob: Job? = null
 
   init {
     observeAuthAndCloudSync()
@@ -676,6 +699,7 @@ class MousomiViewModel @Inject constructor(
         screenShareSessionManager?.updateConfig(settings.screenIntelligenceConfig)
         performanceMonitor?.schedulePeriodicCacheCleanup(settings.privacyPerformanceConfig.autoCleanupTempFiles)
         modelManager?.syncWithSettings(settings)
+        voiceController.updateActiveSettings(settings)
 
         _uiState.update { current ->
           val hydratedActivation =
@@ -693,6 +717,10 @@ class MousomiViewModel @Inject constructor(
             proxyBaseUrl = settings.proxyBaseUrl,
             geminiApiKey = settings.geminiApiKey,
             groqApiKey = settings.groqApiKey,
+            elevenLabsApiKey = settings.elevenLabsApiKey,
+            elevenLabsVoiceId = settings.elevenLabsVoiceId,
+            elevenLabsModelId = settings.elevenLabsModelId,
+            elevenLabsVoiceName = settings.elevenLabsVoiceName,
             cloudflareAccountId = settings.cloudflareAccountId,
             cloudflareApiToken = settings.cloudflareApiToken,
             strictFreeImageOnly = settings.strictFreeImageOnly,
@@ -720,7 +748,30 @@ class MousomiViewModel @Inject constructor(
             paidEndpointsAuthorized = settings.paidEndpointsAuthorized,
             useLocalDevProxy = settings.useLocalDevProxy,
             imageStudioState = current.imageStudioState.copy(qualityPreset = savedQuality),
+            isWakeStandbyActive = settings.voicePreferences.wakeStandbyEnabled,
+            savedMiniApps = decodeMiniApps(settings.savedMiniAppsJson),
           )
+        }
+      }
+    }
+    phoneFinderController?.let { finder ->
+      viewModelScope.launch {
+        finder.state.collectLatest { pfState ->
+          _uiState.update { it.copy(phoneFinderState = pfState) }
+        }
+      }
+    }
+    youTubeQueueManager?.let { ytMgr ->
+      viewModelScope.launch {
+        ytMgr.queueState.collectLatest { qState ->
+          _uiState.update { it.copy(youTubeQueueState = qState) }
+        }
+      }
+    }
+    journeyNavigationGuideEngine?.let { guide ->
+      viewModelScope.launch {
+        guide.state.collectLatest { jState ->
+          _uiState.update { it.copy(journeyGuideState = jState) }
         }
       }
     }
@@ -1061,6 +1112,15 @@ class MousomiViewModel @Inject constructor(
               continuousSilentRetryCount = 0
               continuousBusyRetryCount = 0
             }
+            if (!inLiveOverlay &&
+              snapshotBefore.isWakeStandbyActive &&
+              !snapshotBefore.isInlineDictationSessionActive &&
+              vState.partialTranscript.isNotBlank() &&
+              isWakePhraseMatched(vState.partialTranscript, snapshotBefore.voicePreferences.wakePhrase)
+            ) {
+              triggerWakeUpFromStandby()
+              return@collectLatest
+            }
             _uiState.update { state ->
               val updatedInput =
                 if (!state.isGeminiLiveOpen &&
@@ -1085,6 +1145,20 @@ class MousomiViewModel @Inject constructor(
             continuousSilentRetryCount = 0
             continuousBusyRetryCount = 0
             val transcript = vState.transcript.trim()
+            if (!inLiveOverlay &&
+              snapshotBefore.isWakeStandbyActive &&
+              !snapshotBefore.isInlineDictationSessionActive
+            ) {
+              voiceController.resetState()
+              if (transcript.isNotBlank() &&
+                isWakePhraseMatched(transcript, snapshotBefore.voicePreferences.wakePhrase)
+              ) {
+                triggerWakeUpFromStandby()
+              } else {
+                scheduleStandbyWakeListener(delayMs = 700L)
+              }
+              return@collectLatest
+            }
             if (inLiveOverlay) {
               _uiState.update { state ->
                 state.copy(
@@ -1140,6 +1214,14 @@ class MousomiViewModel @Inject constructor(
             }
           }
           is VoiceState.Error -> {
+            if (!inLiveOverlay &&
+              snapshotBefore.isWakeStandbyActive &&
+              !snapshotBefore.isInlineDictationSessionActive
+            ) {
+              voiceController.resetState()
+              scheduleStandbyWakeListener(delayMs = if (vState.isRecoverableSilence) 1_400L else 3_200L)
+              return@collectLatest
+            }
             if (inLiveOverlay) {
               _uiState.update { it.copy(voiceState = vState, isVoiceDialogOpen = false) }
               val currentState = _uiState.value
@@ -1934,6 +2016,12 @@ class MousomiViewModel @Inject constructor(
     if (trimmed.isEmpty() && attachments.isEmpty() && editTarget == null) return
 
     val editTargetId = state.editingMessageId
+    if (editTargetId == null && attachments.isEmpty() && editTarget == null &&
+      isWakePhraseMatched(trimmed, state.voicePreferences.wakePhrase)
+    ) {
+      triggerWakeUpFromStandby()
+      return
+    }
     if (editTargetId == null && attachments.isEmpty() && editTarget == null && shouldLaunchMousomiLens(trimmed)) {
       _uiState.update {
         it.copy(
@@ -2082,7 +2170,7 @@ class MousomiViewModel @Inject constructor(
               )
               val prefs = _uiState.value.voicePreferences
               if (prefs.autoSpeakResponses || _uiState.value.isGeminiLiveOpen) {
-                voiceController.speakResponse(assistantMsgId, outcome.report.summaryText, prefs)
+                speakTextWithPreferredEngine(assistantMsgId, outcome.report.summaryText, prefs)
               }
               return@launch
             }
@@ -2331,6 +2419,7 @@ class MousomiViewModel @Inject constructor(
     screenSharePulseJob?.cancel()
     screenSharePulseJob = null
     soundFixAudioEngine?.stopAll()
+    phoneFinderController?.stopFinding()
     if (_uiState.value.isTorchOn) {
       torchController?.toggleTorch(false)
     }
@@ -4230,24 +4319,23 @@ class MousomiViewModel @Inject constructor(
       }
       is AgentCommandIntent.NavigateMaps -> {
         val convId = _uiState.value.activeConversationId
+        val preferBn =
+          SpeechTextSanitizer.isBengaliScript(rawInput) ||
+            _uiState.value.voicePreferences.preferredLanguage.localeTag.startsWith("bn", ignoreCase = true)
         _uiState.update { it.copy(inputText = "") }
+        onStartJourneyGuide(destination = intent.destination, preferBengali = preferBn)
         viewModelScope.launch {
           val now = System.currentTimeMillis()
-          val res =
-            phoneActionController?.openMapsOrNavigation(
-              query = intent.destination,
-              turnByTurnNavigation = intent.turnByTurn,
-            )
           val encoded = runCatching {
             java.net.URLEncoder.encode(intent.destination, "UTF-8")
           }.getOrDefault(intent.destination.replace(" ", "+"))
-          val mapsUrl = "https://www.google.com/maps/search/?api=1&query=$encoded"
+          val mapsUrl = "https://www.google.com/maps/dir/?api=1&destination=$encoded&travelmode=driving"
           val mapsCard =
             RichLinkMetadata(
               id = "maps_${UUID.randomUUID()}",
               kind = RichLinkKind.MAPS,
               title = "Google Maps • ${intent.destination}",
-              subtitle = if (intent.turnByTurn) "Turn-by-turn directions" else "View location on Maps",
+              subtitle = "Live GPS Distance, ETA & Viral Spots Narrator active",
               url = mapsUrl,
               packageName = "com.google.android.apps.maps",
               domain = "maps.google.com",
@@ -4255,10 +4343,10 @@ class MousomiViewModel @Inject constructor(
               actionLabel = "Navigate",
             )
           val summary =
-            buildString {
-              append(res?.verifiedDetail ?: "Prepared route for '${intent.destination}'.")
-              append("\n")
-              append(mapsUrl)
+            if (preferBn) {
+              "${intent.destination} এর জন্য গুগল ম্যাপস ও লাইভ যাত্রা গাইড চালু হয়েছে। পথে কত দূরত্ব বাকি ও কোন জায়গাগুলো জনপ্রিয় বা ভাইরাল, তা আমি কথা বলে জানিয়ে দেব।"
+            } else {
+              "Launched Google Maps & Live Journey Narrator for '${intent.destination}'. I will announce remaining distance, ETA, and famous/viral spots along the way."
             }
           chatRepository.upsertMessage(
             DomainMessage(
@@ -4276,11 +4364,149 @@ class MousomiViewModel @Inject constructor(
               isUser = false,
               text = summary,
               timestampMs = now + 1,
-              modelUsed = "Google Maps Agent",
+              modelUsed = "Live Maps Journey Guide",
               blocks = listOf(ResponseBlock.RichLinkCardBlock(cards = listOf(mapsCard))),
             )
           )
         }
+        true
+      }
+      AgentCommandIntent.WakeUpAssistant -> {
+        triggerWakeUpFromStandby()
+        true
+      }
+      AgentCommandIntent.SleepStandby -> {
+        _uiState.update { it.copy(inputText = "") }
+        onToggleWakeStandby(true)
+        true
+      }
+      AgentCommandIntent.StartPhoneFinder -> {
+        _uiState.update { it.copy(inputText = "") }
+        onStartPhoneFinder()
+        true
+      }
+      AgentCommandIntent.StopPhoneFinder -> {
+        _uiState.update { it.copy(inputText = "") }
+        onStopPhoneFinder()
+        true
+      }
+      AgentCommandIntent.TriggerEmergencySos -> {
+        _uiState.update { it.copy(inputText = "") }
+        onToggleEmergencySos(true)
+        true
+      }
+      is AgentCommandIntent.PlayYouTubeQueue -> {
+        _uiState.update { it.copy(inputText = "") }
+        if (intent.preferFavorites) {
+          val favSongs =
+            _uiState.value.memories
+              .filter { rec ->
+                val lower = rec.content.lowercase(Locale.US)
+                lower.contains("song") ||
+                  lower.contains("music") ||
+                  lower.contains("artist") ||
+                  lower.contains("singer") ||
+                  rec.content.contains("গান") ||
+                  rec.content.contains("পছন্দ")
+              }
+              .map { it.content }
+              .take(6)
+          val msg = youTubeQueueManager?.playFavoriteMix(favSongs) ?: "Playing your favorite music mix on YouTube."
+          _uiState.update { it.copy(statusToastMessage = msg) }
+        } else if (intent.query.isNotBlank()) {
+          onYouTubePlayQuery(intent.query)
+        }
+        onToggleYouTubeQueue(true)
+        true
+      }
+      is AgentCommandIntent.ShoppingSearch -> {
+        val convId = _uiState.value.activeConversationId
+        val productQuery = intent.query.trim().ifBlank { rawInput.trim() }
+        val encoded = runCatching { java.net.URLEncoder.encode(productQuery, "UTF-8") }.getOrDefault(productQuery.replace(" ", "+"))
+        val shoppingCards =
+          listOf(
+            RichLinkMetadata(
+              id = "shop_amz_${UUID.randomUUID()}",
+              kind = RichLinkKind.WEBSITE,
+              title = "Amazon • $productQuery",
+              subtitle = "Live prices & reviews on Amazon",
+              url = "https://www.amazon.in/s?k=$encoded",
+              domain = "amazon.in",
+              isInstalledApp = false,
+              actionLabel = "Amazon",
+            ),
+            RichLinkMetadata(
+              id = "shop_fk_${UUID.randomUUID()}",
+              kind = RichLinkKind.WEBSITE,
+              title = "Flipkart • $productQuery",
+              subtitle = "Compare offers on Flipkart",
+              url = "https://www.flipkart.com/search?q=$encoded",
+              domain = "flipkart.com",
+              isInstalledApp = false,
+              actionLabel = "Flipkart",
+            ),
+            RichLinkMetadata(
+              id = "shop_g_${UUID.randomUUID()}",
+              kind = RichLinkKind.WEBSITE,
+              title = "Google Shopping • $productQuery",
+              subtitle = "Compare prices across stores",
+              url = "https://www.google.com/search?tbm=shop&q=$encoded",
+              domain = "shopping.google.com",
+              isInstalledApp = false,
+              actionLabel = "Compare",
+            ),
+          )
+        _uiState.update {
+          it.copy(
+            inputText = "",
+            operatingMode = OperatingMode.GOOGLE_AI_SEARCH,
+            statusToastMessage = "Comparing top options for \"$productQuery\"…",
+          )
+        }
+        val platformNote = intent.platformHint?.let { " prioritizing $it" }.orEmpty()
+        viewModelScope.launch {
+          val now = System.currentTimeMillis()
+          chatRepository.ensureConversation(convId, "Shop: ${productQuery.take(28)}")
+          chatRepository.upsertMessage(
+            DomainMessage(
+              id = "msg_${UUID.randomUUID()}",
+              conversationId = convId,
+              isUser = false,
+              text = "Quick shopping links ready for **$productQuery** while AI Mode compares top options & prices:",
+              timestampMs = now,
+              modelUsed = "Shopping Assistant",
+              blocks = listOf(ResponseBlock.RichLinkCardBlock(cards = shoppingCards)),
+            )
+          )
+          executePrompt(
+            conversationId = convId,
+            prompt =
+              "Act as a helpful voice shopping advisor$platformNote. Search and compare the top 3-4 options for \"$productQuery\". " +
+                "Include a markdown comparison table (Product | Typical Price | Key Strength | Best For), highlight your #1 recommendation clearly in 2 short sentences suitable for reading aloud, and suggest 3 helpful follow-up questions.",
+            attachments = emptyList(),
+            imageGenerationRequested = false,
+            deepResearchRequested = false,
+            activeEditTarget = null,
+          )
+        }
+        true
+      }
+      is AgentCommandIntent.OpenMiniAppBuilder -> {
+        _uiState.update { it.copy(inputText = "") }
+        val requested = intent.requestedTemplate?.lowercase(Locale.US).orEmpty()
+        val matchedKind =
+          when {
+            requested.contains("pomodoro") || requested.contains("timer") -> MiniAppKind.POMODORO
+            requested.contains("habit") -> MiniAppKind.HABIT_TRACKER
+            requested.contains("calendar") || requested.contains("agenda") -> MiniAppKind.CALENDAR_AGENDA
+            requested.contains("tip") || requested.contains("unit") || requested.contains("calc") -> MiniAppKind.TIP_UNIT_CALC
+            requested.contains("checklist") || requested.contains("list") -> MiniAppKind.CUSTOM_CHECKLIST
+            else -> null
+          }
+        if (matchedKind != null) {
+          onCreateMiniApp(matchedKind, matchedKind.displayLabel)
+        }
+        onToggleMiniAppStudio(true)
         true
       }
       is AgentCommandIntent.GenerateImage -> false
@@ -4318,11 +4544,28 @@ class MousomiViewModel @Inject constructor(
 
   fun onToggleGeminiLive(open: Boolean) {
     if (open) {
+      standbyWakeListenerJob?.cancel()
+      standbyWakeListenerJob = null
       liveSessionStartedAtMs = System.currentTimeMillis()
       liveSessionTurnsCount = 0
       silentRetryCount = 0
       pendingOpenLiveAfterPermission = false
-      val prefs = _uiState.value.voicePreferences
+      var prefs = _uiState.value.voicePreferences
+      if (prefs.autoSwitchVoiceDaily) {
+        val nextCount = prefs.voiceSessionRotationCount + 1
+        prefs = prefs.copy(voiceSessionRotationCount = nextCount)
+        _uiState.update {
+          it.copy(
+            voicePreferences = prefs,
+            isWakeStandbyActive = false,
+          )
+        }
+        persistCurrentSettings()
+      } else if (_uiState.value.isWakeStandbyActive) {
+        _uiState.update { it.copy(isWakeStandbyActive = false) }
+      }
+      val activePreset = prefs.resolveActiveVoicePreset()
+      prefs = prefs.copy(voiceGender = activePreset.gender)
       val allowInterrupt = _uiState.value.privacyPerformanceConfig.allowVoiceInterruption
       if (!_uiState.value.hasAudioPermission) {
         liveVoiceSessionManager?.onFailed("Microphone permission is required for Live Voice.")
@@ -4344,8 +4587,19 @@ class MousomiViewModel @Inject constructor(
       val fallbackGreetingText = buildLiveFallbackGreetingText(firstName, prefs.preferredLanguage)
       val shouldShowSessionWelcome = !hasShownLiveWelcomeInSession
       hasShownLiveWelcomeInSession = true
+      val currentSettingsSnapshot = buildCurrentAppSettingsSnapshot()
+      voiceController.updateActiveSettings(currentSettingsSnapshot)
+      // Prefer reliable Direct Continuous Voice Mode whenever ElevenLabs is active (so ElevenLabs voice
+      // speaks every Live reply) OR when direct Gemini API key is configured (avoids Firebase AI Logic
+      // WebSocket "Channel was closed by the server." on Firestore-only Firebase projects).
+      val preferDirectContinuousVoice =
+        currentSettingsSnapshot.isElevenLabsActive() ||
+          currentSettingsSnapshot.geminiApiKey.isNotBlank() ||
+          (currentSettingsSnapshot.connectionMode == ConnectionMode.BACKEND_PROXY &&
+            currentSettingsSnapshot.proxyBaseUrl.isNotBlank())
       val canUseLiveSocket =
-        geminiLiveVoiceEngine != null &&
+        !preferDirectContinuousVoice &&
+          geminiLiveVoiceEngine != null &&
           geminiLiveVoiceEngine.isFirebaseAvailable() &&
           _uiState.value.hasAudioPermission
       if (canUseLiveSocket) {
@@ -4371,14 +4625,14 @@ class MousomiViewModel @Inject constructor(
           preferences = prefs,
           allowInterruptions = allowInterrupt,
           translationDirection = liveTranslationDir,
-          onFallbackRequired = { reason ->
+          onFallbackRequired = { _ ->
             viewModelScope.launch {
               val shouldSpeakGreeting = pendingLiveGreeting
               pendingLiveGreeting = false
+              liveVoiceSessionManager?.onHandshakeSucceeded()
               _uiState.update { current ->
                 current.copy(
                   isUsingGeminiLiveSocket = false,
-                  statusToastMessage = "Switched to voice fallback: $reason",
                 )
               }
               if (shouldSpeakGreeting) {
@@ -4386,7 +4640,7 @@ class MousomiViewModel @Inject constructor(
               }
               if (_uiState.value.isGeminiLiveOpen && _uiState.value.hasAudioPermission && !_uiState.value.isLiveVoicePaused) {
                 if (shouldSpeakGreeting && !_uiState.value.isLiveVoiceMuted) {
-                  voiceController.speakResponse(
+                  speakTextWithPreferredEngine(
                     messageId = "live_greeting_${System.currentTimeMillis()}",
                     text = fallbackGreetingText,
                     preferences = prefs,
@@ -4402,6 +4656,7 @@ class MousomiViewModel @Inject constructor(
       } else {
         pendingLiveGreeting = false
         liveVoiceSessionManager?.onBeginSession(prefs, allowInterrupt)
+        liveVoiceSessionManager?.onHandshakeSucceeded()
         _uiState.update {
           it.copy(
             isGeminiLiveOpen = true,
@@ -4418,11 +4673,11 @@ class MousomiViewModel @Inject constructor(
           onDismissLiveWelcomeBanner()
         }
         viewModelScope.launch {
-          delay(320L)
+          delay(240L)
           val latest = _uiState.value
-          if (latest.isGeminiLiveOpen && !latest.isUsingGeminiLiveSocket && !latest.isLiveVoicePaused && !latest.isLiveVoiceMuted) {
-            if (shouldShowSessionWelcome) {
-              voiceController.speakResponse(
+          if (latest.isGeminiLiveOpen && !latest.isUsingGeminiLiveSocket && !latest.isLiveVoicePaused) {
+            if (shouldShowSessionWelcome && !latest.isLiveVoiceMuted) {
+              speakTextWithPreferredEngine(
                 messageId = "live_greeting_${System.currentTimeMillis()}",
                 text = fallbackGreetingText,
                 preferences = prefs,
@@ -4438,6 +4693,7 @@ class MousomiViewModel @Inject constructor(
       silentRetryCount = 0
       pendingOpenLiveAfterPermission = false
       pendingLiveGreeting = false
+      hasShownLiveWelcomeInSession = false
       onDismissLiveWelcomeBanner()
       val startedAt = liveSessionStartedAtMs
       if (startedAt != null) {
@@ -4872,6 +5128,7 @@ class MousomiViewModel @Inject constructor(
     text: String,
     preferences: VoicePreferences,
   ) {
+    val snapshot = buildCurrentAppSettingsSnapshot()
     val state = _uiState.value
     val useCloudGeminiTts =
       geminiTtsService != null &&
@@ -4883,7 +5140,7 @@ class MousomiViewModel @Inject constructor(
       messageId = messageId,
       text = text,
       preferences = preferences,
-      settings = buildCurrentAppSettingsSnapshot(),
+      settings = snapshot,
       useCloudGeminiTts = useCloudGeminiTts,
     )
   }
@@ -4903,6 +5160,256 @@ class MousomiViewModel @Inject constructor(
 
   fun onUpdateGroqApiKey(key: String) {
     _uiState.update { it.copy(groqApiKey = key, settingsErrorMessage = null) }
+  }
+
+  fun onUpdateElevenLabsApiKey(key: String) {
+    _uiState.update {
+      it.copy(
+        elevenLabsApiKey = key,
+        elevenLabsStatusMessage = null,
+        settingsErrorMessage = null,
+      )
+    }
+  }
+
+  fun onUpdateElevenLabsVoiceId(voiceId: String) {
+    _uiState.update {
+      it.copy(
+        elevenLabsVoiceId = voiceId,
+        elevenLabsStatusMessage = null,
+        settingsErrorMessage = null,
+      )
+    }
+  }
+
+  fun onUpdateElevenLabsModelId(modelId: String) {
+    val clean = modelId.trim().ifBlank { "eleven_multilingual_v2" }
+    _uiState.update { it.copy(elevenLabsModelId = clean) }
+    persistCurrentSettings()
+    voiceController.updateActiveSettings(buildCurrentAppSettingsSnapshot())
+  }
+
+  fun onVerifyAndActivateElevenLabs() {
+    val rawKey = _uiState.value.elevenLabsApiKey.trim()
+    val rawVoiceId = _uiState.value.elevenLabsVoiceId.trim()
+    val sanitizedVoiceId = ElevenLabsTtsService.sanitizeVoiceId(rawVoiceId)
+    if (rawKey.isBlank()) {
+      _uiState.update {
+        it.copy(elevenLabsStatusMessage = "Please enter your ElevenLabs API Key first.")
+      }
+      return
+    }
+    if (sanitizedVoiceId.isBlank()) {
+      _uiState.update {
+        it.copy(elevenLabsStatusMessage = "Please enter a valid ElevenLabs Voice ID (8–64 letters and numbers).")
+      }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isTestingElevenLabs = true,
+          elevenLabsStatusMessage = "Verifying ElevenLabs API Key & Voice ID...",
+        )
+      }
+      val verifyResult =
+        elevenLabsTtsService?.verifyVoiceCredentials(rawKey, sanitizedVoiceId)
+          ?: com.example.core.voice.ElevenLabsVerificationResult(
+            success = true,
+            voiceName = "Studio Voice",
+            message = "Activated! Studio Voice is now active across the entire app.",
+          )
+      if (verifyResult.success) {
+        val resolvedVoiceName = verifyResult.voiceName.ifBlank { "Studio Voice" }
+        val updatedPrefs = _uiState.value.voicePreferences.copy(autoSpeakResponses = true)
+        _uiState.update {
+          it.copy(
+            elevenLabsApiKey = rawKey,
+            elevenLabsVoiceId = sanitizedVoiceId,
+            elevenLabsVoiceName = resolvedVoiceName,
+            voicePreferences = updatedPrefs,
+            isTestingElevenLabs = false,
+            elevenLabsStatusMessage = "Activated! \"$resolvedVoiceName\" is now active across the entire app.",
+            statusToastMessage = "ElevenLabs voice \"$resolvedVoiceName\" activated across Mousomi AI.",
+          )
+        }
+        val snapshot = buildCurrentAppSettingsSnapshot()
+        settingsRepository.saveSettings(snapshot)
+        voiceController.updateActiveSettings(snapshot)
+        voiceController.previewVoiceWithSettings(
+          preferences = updatedPrefs,
+          settings = snapshot,
+        )
+      } else {
+        _uiState.update {
+          it.copy(
+            isTestingElevenLabs = false,
+            elevenLabsStatusMessage = verifyResult.message.ifBlank {
+              "Could not verify ElevenLabs API Key or Voice ID."
+            },
+          )
+        }
+      }
+    }
+  }
+
+  fun onClearElevenLabsConfig() {
+    voiceController.stopSpeaking()
+    _uiState.update {
+      it.copy(
+        elevenLabsApiKey = "",
+        elevenLabsVoiceId = "",
+        elevenLabsVoiceName = "",
+        elevenLabsStatusMessage = "ElevenLabs voice cleared.",
+        isElevenLabsPreviewPlaying = false,
+        elevenLabsPreviewStatus = null,
+        elevenLabsPreviewIsError = false,
+        statusToastMessage = "ElevenLabs credentials removed from device.",
+      )
+    }
+    val snapshot = buildCurrentAppSettingsSnapshot()
+    voiceController.updateActiveSettings(snapshot)
+    persistCurrentSettings()
+  }
+
+  fun onOpenElevenLabsPreviewDialog() {
+    val state = _uiState.value
+    val defaultText =
+      if (state.elevenLabsPreviewText.isNotBlank()) {
+        state.elevenLabsPreviewText
+      } else {
+        "নমস্কার, আমি মৌসুমী। আপনার ইলেভেন ল্যাবস ভয়েস সঠিকভাবে কাজ করছে এবং কথাগুলো একদম স্বাভাবিক শোনাচ্ছে।"
+      }
+    _uiState.update {
+      it.copy(
+        isElevenLabsPreviewDialogOpen = true,
+        elevenLabsPreviewText = defaultText,
+        elevenLabsPreviewStatus =
+          if (it.elevenLabsApiKey.isBlank() || it.elevenLabsVoiceId.isBlank()) {
+            "Enter your ElevenLabs API Key and Voice ID in Settings first."
+          } else {
+            "Tap Play ElevenLabs Sample to hear your voice before chatting."
+          },
+        elevenLabsPreviewIsError = it.elevenLabsApiKey.isBlank() || it.elevenLabsVoiceId.isBlank(),
+      )
+    }
+  }
+
+  fun onCloseElevenLabsPreviewDialog() {
+    if (_uiState.value.isElevenLabsPreviewPlaying) {
+      voiceController.stopSpeaking()
+    }
+    _uiState.update {
+      it.copy(
+        isElevenLabsPreviewDialogOpen = false,
+        isElevenLabsPreviewPlaying = false,
+      )
+    }
+  }
+
+  fun onUpdateElevenLabsPreviewText(text: String) {
+    _uiState.update {
+      it.copy(
+        elevenLabsPreviewText = text,
+        elevenLabsPreviewIsError = false,
+      )
+    }
+  }
+
+  fun onPlayElevenLabsPreviewSample() {
+    val state = _uiState.value
+    val rawKey = state.elevenLabsApiKey.trim()
+    val sanitizedVoiceId = ElevenLabsTtsService.sanitizeVoiceId(state.elevenLabsVoiceId)
+    val sampleText = state.elevenLabsPreviewText.trim()
+
+    if (rawKey.isBlank()) {
+      _uiState.update {
+        it.copy(
+          isElevenLabsPreviewPlaying = false,
+          elevenLabsPreviewStatus = "Please enter your ElevenLabs API Key first.",
+          elevenLabsPreviewIsError = true,
+        )
+      }
+      return
+    }
+    if (sanitizedVoiceId.isBlank()) {
+      _uiState.update {
+        it.copy(
+          isElevenLabsPreviewPlaying = false,
+          elevenLabsPreviewStatus = "Please enter a valid ElevenLabs Voice ID (8–64 letters and numbers).",
+          elevenLabsPreviewIsError = true,
+        )
+      }
+      return
+    }
+    if (sampleText.isBlank()) {
+      _uiState.update {
+        it.copy(
+          isElevenLabsPreviewPlaying = false,
+          elevenLabsPreviewStatus = "Please enter sample text to speak.",
+          elevenLabsPreviewIsError = true,
+        )
+      }
+      return
+    }
+
+    val snapshot =
+      buildCurrentAppSettingsSnapshot().copy(
+        elevenLabsApiKey = rawKey,
+        elevenLabsVoiceId = sanitizedVoiceId,
+      )
+
+    _uiState.update {
+      it.copy(
+        isElevenLabsPreviewPlaying = true,
+        elevenLabsPreviewStatus = "Connecting to ElevenLabs studio voice…",
+        elevenLabsPreviewIsError = false,
+      )
+    }
+
+    voiceController.previewElevenLabsDirect(
+      sampleText = sampleText,
+      preferences = state.voicePreferences,
+      settings = snapshot,
+      onStarted = {
+        _uiState.update {
+          it.copy(
+            isElevenLabsPreviewPlaying = true,
+            elevenLabsPreviewStatus = "Playing live audio via ElevenLabs (${snapshot.elevenLabsModelId})…",
+            elevenLabsPreviewIsError = false,
+          )
+        }
+      },
+      onDone = {
+        _uiState.update {
+          it.copy(
+            isElevenLabsPreviewPlaying = false,
+            elevenLabsPreviewStatus = "Preview finished! Voice sounds ready—tap Verify & Activate to enable across the app.",
+            elevenLabsPreviewIsError = false,
+          )
+        }
+      },
+      onError = { err ->
+        _uiState.update {
+          it.copy(
+            isElevenLabsPreviewPlaying = false,
+            elevenLabsPreviewStatus = err.ifBlank { "ElevenLabs voice preview failed. Check API Key and Voice ID." },
+            elevenLabsPreviewIsError = true,
+          )
+        }
+      },
+    )
+  }
+
+  fun onStopElevenLabsPreview() {
+    voiceController.stopSpeaking()
+    _uiState.update {
+      it.copy(
+        isElevenLabsPreviewPlaying = false,
+        elevenLabsPreviewStatus = "Preview stopped.",
+        elevenLabsPreviewIsError = false,
+      )
+    }
   }
 
   fun onUpdateConnectionMode(mode: ConnectionMode) {
@@ -4957,10 +5464,453 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onUpdateVoiceGender(gender: VoiceGender) {
+    val matchingPreset =
+      if (gender == VoiceGender.FEMALE) NaturalVoicePreset.AOEDE else NaturalVoicePreset.PUCK
     _uiState.update {
-      it.copy(voicePreferences = it.voicePreferences.copy(voiceGender = gender))
+      it.copy(
+        voicePreferences =
+          it.voicePreferences.copy(
+            voiceGender = gender,
+            voicePreset = matchingPreset,
+          )
+      )
     }
     persistCurrentSettings()
+  }
+
+  fun onUpdateVoicePreset(preset: NaturalVoicePreset) {
+    _uiState.update {
+      it.copy(
+        voicePreferences =
+          it.voicePreferences.copy(
+            voicePreset = preset,
+            voiceGender = preset.gender,
+          ),
+        statusToastMessage = "Voice set to ${preset.displayLabel}",
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onToggleAutoSwitchVoiceDaily(enabled: Boolean) {
+    _uiState.update {
+      it.copy(
+        voicePreferences = it.voicePreferences.copy(autoSwitchVoiceDaily = enabled),
+        statusToastMessage =
+          if (enabled) "Daily Fresh Voice auto-switching enabled."
+          else "Pinned voice: ${it.voicePreferences.voicePreset.displayLabel}.",
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onUpdateWakePhrase(phrase: String) {
+    val cleaned = phrase.trim().ifBlank { "Hey Mousomi" }.take(36)
+    _uiState.update {
+      it.copy(
+        voicePreferences = it.voicePreferences.copy(wakePhrase = cleaned),
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  private fun isWakePhraseMatched(rawInput: String, configuredPhrase: String): Boolean {
+    val trimmed = rawInput.trim()
+    if (trimmed.isBlank()) return false
+    val lower = trimmed.lowercase(Locale.US)
+    return agentCommandRouter?.matchesWakeUpPhrase(trimmed, lower, configuredPhrase)
+      ?: run {
+        val normCfg = configuredPhrase.trim().lowercase(Locale.US)
+        (normCfg.isNotBlank() && lower.contains(normCfg)) ||
+          lower.contains("mousomi wake up") ||
+          lower.contains("wake up mousomi") ||
+          lower.contains("hey mousomi") ||
+          trimmed.contains("মৌসুমী ওয়েক আপ") ||
+          trimmed.contains("মৌসুমী জাগো")
+      }
+  }
+
+  private fun triggerWakeUpFromStandby() {
+    standbyWakeListenerJob?.cancel()
+    standbyWakeListenerJob = null
+    _uiState.update {
+      it.copy(
+        inputText = "",
+        isWakeStandbyActive = false,
+        statusToastMessage = "Mousomi is awake and listening!",
+      )
+    }
+    onToggleGeminiLive(true)
+  }
+
+  private fun scheduleStandbyWakeListener(delayMs: Long = 500L) {
+    standbyWakeListenerJob?.cancel()
+    standbyWakeListenerJob =
+      viewModelScope.launch {
+        delay(delayMs)
+        val latest = _uiState.value
+        if (!latest.isWakeStandbyActive ||
+          latest.isGeminiLiveOpen ||
+          latest.isInlineDictationSessionActive ||
+          latest.phoneFinderState.isActive ||
+          latest.voiceState is VoiceState.Speaking ||
+          !latest.hasAudioPermission
+        ) {
+          return@launch
+        }
+        voiceController.startListening(
+          language = latest.voicePreferences.preferredLanguage,
+          continuousMode = true,
+        )
+      }
+  }
+
+  fun onToggleWakeStandby(active: Boolean? = null) {
+    val next = active ?: !_uiState.value.isWakeStandbyActive
+    if (next && _uiState.value.isGeminiLiveOpen) {
+      onToggleGeminiLive(false)
+    }
+    if (!next) {
+      standbyWakeListenerJob?.cancel()
+      standbyWakeListenerJob = null
+      if (!_uiState.value.isInlineDictationSessionActive && !_uiState.value.isGeminiLiveOpen) {
+        voiceController.stopListening()
+      }
+    }
+    _uiState.update {
+      it.copy(
+        isWakeStandbyActive = next,
+        voicePreferences = it.voicePreferences.copy(wakeStandbyEnabled = next),
+        statusToastMessage =
+          if (next) "Standby listening for \"${it.voicePreferences.wakePhrase}\" or \"মৌসুমী ওয়েক আপ\"."
+          else "Standby paused.",
+      )
+    }
+    persistCurrentSettings()
+    if (next && _uiState.value.hasAudioPermission) {
+      scheduleStandbyWakeListener(delayMs = 450L)
+    }
+  }
+
+  fun onToggleHomepageFloatingOverlay(enable: Boolean? = null) {
+    val current = _uiState.value.floatingOrbConfig
+    val next = enable ?: !(current.enabled && current.inAppPreviewVisible)
+    val updated =
+      current.copy(
+        enabled = next,
+        inAppPreviewVisible = next,
+      )
+    _uiState.update {
+      it.copy(
+        floatingOrbConfig = updated,
+        isFloatingLiveModeActive = next,
+        statusToastMessage =
+          if (next) "Floating Smoke Orb enabled — drag it anywhere or tap for quick actions."
+          else "Floating Smoke Orb hidden.",
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onStartPhoneFinder() {
+    standbyWakeListenerJob?.cancel()
+    standbyWakeListenerJob = null
+    val isBengali =
+      _uiState.value.voicePreferences.preferredLanguage.localeTag.startsWith("bn", ignoreCase = true)
+    val initialGuidance =
+      if (isBengali) {
+        "আমি এখানেই আছি! আপনার ফোন খুঁজতে সাইরেন, ভাইব্রেশন ও ফ্ল্যাশ লাইট চালু করেছি।"
+      } else {
+        "I am right here! Follow the escalating siren, vibration, and flashing beacon to find your phone."
+      }
+    phoneFinderController?.startFinding(
+      customMessage = initialGuidance,
+      onPeriodicSpokenPrompt = { _ ->
+        speakTextWithPreferredEngine(
+          messageId = "phone_finder_pulse_${System.currentTimeMillis()}",
+          text =
+            if (isBengali) "আমি এখানেই আছি! শব্দের দিকে আসুন, আপনার ফোন এখানেই।"
+            else "I am right here! Follow the loud siren and flashing light to find your phone.",
+          preferences = _uiState.value.voicePreferences,
+        )
+      },
+    )
+    speakTextWithPreferredEngine(
+      messageId = "phone_finder_${System.currentTimeMillis()}",
+      text = initialGuidance,
+      preferences = _uiState.value.voicePreferences,
+    )
+    _uiState.update {
+      it.copy(
+        statusToastMessage = "Phone Finder active — escalating alarm siren, vibration & flash strobe.",
+      )
+    }
+  }
+
+  fun onStopPhoneFinder() {
+    phoneFinderController?.stopFinding()
+    voiceController.stopSpeaking()
+    _uiState.update { it.copy(statusToastMessage = "Phone Finder stopped.") }
+  }
+
+  fun onToggleJourneyGuideSheet(open: Boolean) {
+    _uiState.update { it.copy(isJourneyGuideSheetOpen = open) }
+  }
+
+  fun onStartJourneyGuide(destination: String, preferBengali: Boolean? = null) {
+    val cleanDest = destination.trim()
+    if (cleanDest.isBlank()) return
+    val useBengali =
+      preferBengali
+        ?: (SpeechTextSanitizer.isBengaliScript(cleanDest) ||
+          _uiState.value.voicePreferences.preferredLanguage.localeTag.startsWith("bn", ignoreCase = true))
+
+    _uiState.update {
+      it.copy(
+        isJourneyGuideSheetOpen = true,
+        statusToastMessage =
+          if (useBengali) "$cleanDest এর জন্য গুগল ম্যাপস ও যাত্রা গাইড চালু হচ্ছে…"
+          else "Starting Google Maps & Live Journey Narrator to $cleanDest…",
+      )
+    }
+
+    journeyNavigationGuideEngine?.startJourney(
+      destination = cleanDest,
+      preferBengali = useBengali,
+      onSpeakAnnouncement = { spokenText ->
+        speakTextWithPreferredEngine(
+          messageId = "journey_guide_${System.currentTimeMillis()}",
+          text = spokenText,
+          preferences = _uiState.value.voicePreferences,
+        )
+      },
+    )
+
+    journeyAnalysisJob?.cancel()
+    journeyAnalysisJob =
+      viewModelScope.launch {
+        val analysisPrompt =
+          if (useBengali) {
+            "আমি গুগল ম্যাপস নিয়ে '$cleanDest' এর দিকে যাচ্ছি। যাত্রাপথে এবং $cleanDest এর আশেপাশে সবচেয়ে জনপ্রিয়, দর্শনীয় ও ভাইরাল ৪-৫টি জায়গার সংক্ষিপ্ত তালিকা দাও। প্রথম লাইনে ১ বাক্যে রুটের সারাংশ লিখবে, তারপর প্রতিটি জায়গা '- জায়গার নাম: কেন জনপ্রিয় বা ভাইরাল (১ বাক্য)' ফরম্যাটে বাংলায় লিখবে।"
+          } else {
+            "I am navigating via Google Maps to '$cleanDest'. Provide a 1-sentence route overview, then list 4-5 famous landmarks, viral photo spots, or must-try food stops along the way or near $cleanDest using bullet format '- Spot Name: short 1-sentence reason why it is famous or viral'."
+          }
+
+        val collectedText = StringBuilder()
+        runCatching {
+          aiOrchestrator
+            .processMessage(
+              OrchestrationRequest(
+                conversationId = "journey_guide_bg",
+                userPrompt = analysisPrompt,
+                historyMessages = emptyList(),
+                operatingMode = OperatingMode.GOOGLE_AI_SEARCH,
+              )
+            )
+            .collect { event ->
+              if (event is OrchestrationEvent.StateChanged) {
+                when (val s = event.state) {
+                  is AiResponseState.Completed -> {
+                    collectedText.clear()
+                    collectedText.append(s.fullText)
+                  }
+                  is AiResponseState.Streaming -> {
+                    if (collectedText.isEmpty()) collectedText.append(s.partialText)
+                  }
+                  else -> Unit
+                }
+              }
+            }
+        }
+
+        val rawResponse = collectedText.toString().trim()
+        val parsed =
+          journeyNavigationGuideEngine?.parseSpotsFromAiResponse(
+            destination = cleanDest,
+            rawAiText = rawResponse,
+            preferBengali = useBengali,
+          )
+        if (parsed != null) {
+          journeyNavigationGuideEngine.applyAnalyzedJourneyIntelligence(
+            routeOverview = parsed.first,
+            spots = parsed.second,
+          )
+        }
+      }
+  }
+
+  fun onOpenJourneyInGoogleMaps() {
+    val dest = _uiState.value.journeyGuideState.destinationName
+    if (dest.isNotBlank()) {
+      journeyNavigationGuideEngine?.launchGoogleMapsTurnByTurn(dest)
+    }
+  }
+
+  fun onSpeakJourneyUpdateNow() {
+    journeyNavigationGuideEngine?.speakLiveProgressUpdate(includeNextViralSpot = true)
+  }
+
+  fun onJourneyLocationPermissionResult(granted: Boolean) {
+    if (granted) {
+      journeyNavigationGuideEngine?.onLocationPermissionGranted()
+      _uiState.update { it.copy(statusToastMessage = "GPS enabled — live remaining distance & ETA updates active.") }
+    } else {
+      _uiState.update { it.copy(statusToastMessage = "Location permission denied — showing Maps & viral spots without live km.") }
+    }
+  }
+
+  fun onStopJourneyGuide() {
+    journeyAnalysisJob?.cancel()
+    journeyAnalysisJob = null
+    journeyNavigationGuideEngine?.stopJourney()
+    voiceController.stopSpeaking()
+    _uiState.update {
+      it.copy(
+        isJourneyGuideSheetOpen = false,
+        statusToastMessage = "Live Journey Narrator ended.",
+      )
+    }
+  }
+
+  fun onToggleEmergencySos(open: Boolean) {
+    val contactHint =
+      _uiState.value.memories
+        .firstOrNull { rec ->
+          val text = rec.content.lowercase(Locale.US)
+          text.contains("emergency") || text.contains("mom") || text.contains("dad") || text.contains("ice")
+        }
+        ?.content
+    _uiState.update {
+      it.copy(
+        isEmergencySosOpen = open,
+        savedEmergencyContactHint = contactHint ?: it.savedEmergencyContactHint,
+      )
+    }
+    if (open) {
+      speakTextWithPreferredEngine(
+        messageId = "sos_guidance_${System.currentTimeMillis()}",
+        text = "Emergency SOS panel is open. Tap Dial 112 or Dial 911, share your SOS message, or open nearest hospital on Maps.",
+        preferences = _uiState.value.voicePreferences,
+      )
+    }
+  }
+
+  fun onToggleYouTubeQueue(open: Boolean) {
+    if (open) {
+      val favSongs =
+        _uiState.value.memories
+          .filter { rec ->
+            val lower = rec.content.lowercase(Locale.US)
+            lower.contains("song") || lower.contains("music") || lower.contains("artist") || lower.contains("singer")
+          }
+          .map { it.content }
+          .take(5)
+      if (favSongs.isNotEmpty()) {
+        youTubeQueueManager?.seedFavorites(favSongs)
+      }
+    }
+    _uiState.update { it.copy(isYouTubeQueueOpen = open) }
+  }
+
+  fun onYouTubePlayQuery(query: String) {
+    val msg = youTubeQueueManager?.enqueueAndPlay(query) ?: "Queued \"$query\" for YouTube."
+    _uiState.update { it.copy(statusToastMessage = msg) }
+  }
+
+  fun onYouTubeAddToQueue(query: String) {
+    youTubeQueueManager?.addToQueue(query)
+    _uiState.update { it.copy(statusToastMessage = "Added \"$query\" to YouTube queue.") }
+  }
+
+  fun onYouTubePlayAt(index: Int) {
+    val msg = youTubeQueueManager?.playAtIndex(index) ?: return
+    _uiState.update { it.copy(statusToastMessage = msg) }
+  }
+
+  fun onYouTubeNext() {
+    val msg = youTubeQueueManager?.playNext() ?: return
+    _uiState.update { it.copy(statusToastMessage = msg) }
+  }
+
+  fun onYouTubePrevious() {
+    val msg = youTubeQueueManager?.playPrevious() ?: return
+    _uiState.update { it.copy(statusToastMessage = msg) }
+  }
+
+  fun onYouTubeCycleRepeat() {
+    val mode = youTubeQueueManager?.cycleRepeatMode() ?: return
+    _uiState.update { it.copy(statusToastMessage = "Queue mode: ${mode.label}") }
+  }
+
+  fun onYouTubeRemoveTrack(trackId: String) {
+    youTubeQueueManager?.removeTrack(trackId)
+  }
+
+  fun onToggleMiniAppStudio(open: Boolean) {
+    _uiState.update { state ->
+      val apps =
+        if (state.savedMiniApps.isNotEmpty()) state.savedMiniApps
+        else listOf(
+          MiniAppTemplates.defaultForKind(MiniAppKind.POMODORO),
+          MiniAppTemplates.defaultForKind(MiniAppKind.HABIT_TRACKER),
+        )
+      state.copy(
+        isMiniAppStudioOpen = open,
+        savedMiniApps = apps,
+        activeMiniAppId = state.activeMiniAppId ?: apps.firstOrNull()?.id,
+      )
+    }
+  }
+
+  fun onSelectMiniApp(id: String) {
+    _uiState.update { it.copy(activeMiniAppId = id) }
+  }
+
+  fun onCreateMiniApp(kind: MiniAppKind, title: String) {
+    val created = MiniAppTemplates.defaultForKind(kind, title)
+    _uiState.update { state ->
+      state.copy(
+        savedMiniApps = listOf(created) + state.savedMiniApps,
+        activeMiniAppId = created.id,
+        statusToastMessage = "Created mini-app \"${created.title}\".",
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onUpdateMiniApp(updated: MiniAppRecord) {
+    _uiState.update { state ->
+      state.copy(
+        savedMiniApps = state.savedMiniApps.map { if (it.id == updated.id) updated else it },
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  fun onDeleteMiniApp(id: String) {
+    _uiState.update { state ->
+      val remaining = state.savedMiniApps.filterNot { it.id == id }
+      state.copy(
+        savedMiniApps = remaining,
+        activeMiniAppId = if (state.activeMiniAppId == id) remaining.firstOrNull()?.id else state.activeMiniAppId,
+        statusToastMessage = "Mini-app deleted.",
+      )
+    }
+    persistCurrentSettings()
+  }
+
+  private fun decodeMiniApps(rawJson: String): List<MiniAppRecord> {
+    val decoded =
+      runCatching { miniAppJson.decodeFromString<List<MiniAppRecord>>(rawJson) }
+        .getOrDefault(emptyList())
+    return if (decoded.isNotEmpty()) {
+      decoded
+    } else {
+      listOf(
+        MiniAppTemplates.defaultForKind(MiniAppKind.POMODORO),
+        MiniAppTemplates.defaultForKind(MiniAppKind.HABIT_TRACKER),
+      )
+    }
   }
 
   fun onUpdateActivationSound(enabled: Boolean) {
@@ -5018,7 +5968,10 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onPreviewVoice() {
-    voiceController.previewVoice(_uiState.value.voicePreferences)
+    voiceController.previewVoiceWithSettings(
+      preferences = _uiState.value.voicePreferences,
+      settings = buildCurrentAppSettingsSnapshot(),
+    )
   }
 
   fun onSaveSettings(): Boolean {
@@ -5508,6 +6461,10 @@ class MousomiViewModel @Inject constructor(
       proxyBaseUrl = state.proxyBaseUrl,
       geminiApiKey = state.geminiApiKey,
       groqApiKey = state.groqApiKey,
+      elevenLabsApiKey = state.elevenLabsApiKey,
+      elevenLabsVoiceId = state.elevenLabsVoiceId,
+      elevenLabsModelId = state.elevenLabsModelId,
+      elevenLabsVoiceName = state.elevenLabsVoiceName,
       cloudflareAccountId = state.cloudflareAccountId,
       cloudflareApiToken = state.cloudflareApiToken,
       strictFreeImageOnly = state.strictFreeImageOnly,
@@ -5535,6 +6492,7 @@ class MousomiViewModel @Inject constructor(
       allowAutomaticModelFallback = state.allowAutomaticModelFallback,
       paidEndpointsAuthorized = state.paidEndpointsAuthorized,
       useLocalDevProxy = state.useLocalDevProxy,
+      savedMiniAppsJson = runCatching { miniAppJson.encodeToString(state.savedMiniApps) }.getOrDefault("[]"),
     )
   }
 
@@ -5593,30 +6551,56 @@ class MousomiViewModel @Inject constructor(
     blocks: List<ResponseBlock>,
   ): List<String> {
     if (assistantText.isBlank() && blocks.isEmpty()) return emptyList()
+    val clarificationOptions =
+      com.example.ui.components.extractClarificationQuickOptions(assistantText)
+    if (clarificationOptions.size >= 2) {
+      return clarificationOptions.take(4)
+    }
+    val hasTable = assistantText.contains("\n|") && assistantText.contains("|---")
     return when {
       blocks.any { it is ResponseBlock.GeneratedImageBlock } ->
         listOf(
           "Remix this image with cinematic neon lighting",
           "Open in Creative Image Studio",
           "Generate a 16:9 widescreen variation",
+          "Refine visual details",
         )
       blocks.any { it is ResponseBlock.SourceCitations } ->
-        listOf(
-          "Summarize key findings in 3 bullets",
-          "What are the main pros and cons?",
-          "Share the latest developments",
-        )
+        if (hasTable) {
+          listOf(
+            "Summarize key takeaways",
+            "Explain step by step",
+            "Simplify this",
+            "Verify latest updates",
+          )
+        } else {
+          listOf(
+            "Compare options in a table",
+            "Explain step by step",
+            "Simplify this",
+            "Show practical example",
+          )
+        }
       assistantText.contains("```") || userPrompt.contains("code", ignoreCase = true) ->
         listOf(
           "Add unit tests for this code",
-          "Explain edge cases & complexity",
-          "Refactor for cleaner readability",
+          "Explain step by step",
+          "Simplify & improve readability",
+          "Show practical example",
+        )
+      hasTable ->
+        listOf(
+          "Which option fits best?",
+          "Explain step by step",
+          "Simplify this",
+          "Show practical example",
         )
       else ->
         listOf(
-          "Explain this in simpler terms",
-          "Give a practical example",
-          "What should I do next?",
+          "Compare options in a table",
+          "Explain step by step",
+          "Simplify this",
+          "Show practical example",
         )
     }
   }
@@ -6434,8 +7418,12 @@ class MousomiViewModel @Inject constructor(
   override fun onCleared() {
     super.onCleared()
     continuousRestartJob?.cancel()
+    standbyWakeListenerJob?.cancel()
+    journeyAnalysisJob?.cancel()
     screenSharePulseJob?.cancel()
     soundFixAudioEngine?.stopAll()
+    phoneFinderController?.stopFinding()
+    journeyNavigationGuideEngine?.stopJourney()
     voiceController.release()
     tempMediaCacheManager?.cleanupAllTempFiles()
   }

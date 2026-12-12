@@ -785,6 +785,14 @@ class DefaultAiOrchestrator @Inject constructor(
             "(3) Adapt concisely to what is shown: for videos/players, explain what is visible on screen and key context; for shopping/products, extract visible product title, specs, price/ratings, and practical comparison points without inventing unseen specs; for websites/apps/forms, explain the current screen state and clear next interactive steps. "
         )
       }
+      append(
+        "AI Mode structured response rules: " +
+          "(1) For informational, research, comparison, or multi-part queries, begin with a concise '### Quick Summary' block (2-3 sentences max). " +
+          "(2) Organize detailed explanations into clean '##' sections, concise bullet points, numbered step-by-step guides, and Markdown comparison tables ('| Option | ... |') whenever comparing options, features, specs, pros/cons, or prices. " +
+          "(3) Keep answers scannable without long walls of text. " +
+          "(4) Smart clarification: if the user's request is genuinely ambiguous or missing critical details needed before a heavy task, ask ONE brief clarifying question with 2-4 concise bulleted quick-option choices first. " +
+          "(5) Grounding honesty: never invent or guess URLs or citations—only reference verified URLs returned by search or maps grounding tools. "
+      )
       append("Routed pipeline: ${intent.label} ($categoryLabel). ")
       append("When the user asks to call someone or draft/send an SMS, use the prepare_phone_call or prepare_sms_message function so a safe confirmation prompt opens for the user; never claim a call or SMS was placed without the user's tap confirmation. ")
       if (toolNotes.isNotEmpty()) {

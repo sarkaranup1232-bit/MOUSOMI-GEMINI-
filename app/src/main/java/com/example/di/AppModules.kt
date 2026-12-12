@@ -9,6 +9,7 @@ import com.example.ai.provider.GroqAiProvider
 import com.example.ai.provider.ProxyAiProvider
 import com.example.ai.provider.api.CloudflareWorkersAiService
 import com.example.ai.provider.api.GeminiApiService
+import com.example.ai.provider.api.GeminiEmbeddingApiService
 import com.example.ai.provider.api.GroqApiService
 import com.example.ai.provider.api.ProxyApiService
 import com.example.data.local.db.ImageStudioDao
@@ -162,6 +163,11 @@ object NetworkAndStorageModule {
   @Singleton
   fun provideGeminiApiService(@GeminiRetrofit retrofit: Retrofit): GeminiApiService =
     retrofit.create(GeminiApiService::class.java)
+
+  @Provides
+  @Singleton
+  fun provideGeminiEmbeddingApiService(@GeminiRetrofit retrofit: Retrofit): GeminiEmbeddingApiService =
+    retrofit.create(GeminiEmbeddingApiService::class.java)
 
   @Provides
   @Singleton

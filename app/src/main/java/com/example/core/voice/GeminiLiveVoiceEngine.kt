@@ -273,13 +273,26 @@ class GeminiLiveVoiceEngine @Inject constructor(
           if (!isShuttingDown.get() && !isUserPaused.get()) {
             val errMsg =
               t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to connect to Gemini Live session."
-            if (reconnectAttempts == 0 && isTransientNetworkError(t)) {
+            val isServerClosed =
+              errMsg.contains("channel was closed", ignoreCase = true) ||
+                errMsg.contains("closed by the server", ignoreCase = true) ||
+                errMsg.contains("permission", ignoreCase = true) ||
+                errMsg.contains("not enabled", ignoreCase = true) ||
+                errMsg.contains("403") ||
+                errMsg.contains("404")
+            if (!isServerClosed && reconnectAttempts == 0 && isTransientNetworkError(t)) {
               scheduleBoundedReconnect(onFallbackRequired)
+            } else if (onFallbackRequired != null) {
+              // Seamlessly hand off to Direct Gemini + ElevenLabs / Cloud Neural Voice without showing red error banner
+              connectionManager.markFallbackContinuous("Direct Live Voice active")
+              _status.value = LiveVoiceSessionStatus.Active
+              liveVoiceSessionManager.onHandshakeSucceeded()
+              sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.LISTENING)
+              onFallbackRequired.invoke(errMsg)
             } else {
               _status.value = LiveVoiceSessionStatus.Failed(errMsg)
               liveVoiceSessionManager.onFailed(errMsg)
               sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.ERROR, errMsg)
-              onFallbackRequired?.invoke(errMsg)
             }
           }
         }

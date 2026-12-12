@@ -51,7 +51,8 @@ fun configureAppCheck(context: Context, intent: Intent? = null) {
     } else {
       val siteKey =
         try {
-          appContext.getString(R.string.recaptcha_site_key).trim()
+          val resId = appContext.resources.getIdentifier("recaptcha_site_key", "string", appContext.packageName)
+          if (resId != 0) appContext.getString(resId).trim() else ""
         } catch (_: Resources.NotFoundException) {
           ""
         }

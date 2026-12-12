@@ -244,7 +244,8 @@ fun InAppFloatingOrbOverlay(
         mode = orbMode,
         audioMetrics = audioMetrics,
         orbSize = config.sizeDp.dp,
-        showCenterSparkle = true,
+        showCenterSparkle = false,
+        pureSmokeGlassStyle = true,
       )
     }
 

@@ -50,3 +50,12 @@ interface GeminiApiService {
     @Header("x-goog-api-key") apiKey: String,
   ): Response<com.example.ai.provider.dto.GeminiOperationResponse>
 }
+
+interface GeminiEmbeddingApiService {
+  @POST("v1beta/models/{model}:embedContent")
+  suspend fun embedContent(
+    @Path("model") model: String,
+    @Header("x-goog-api-key") apiKey: String,
+    @Body request: com.example.ai.provider.dto.GeminiEmbedContentRequest,
+  ): Response<com.example.ai.provider.dto.GeminiEmbedContentResponse>
+}

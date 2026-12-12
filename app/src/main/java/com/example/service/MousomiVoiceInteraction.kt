@@ -1174,6 +1174,10 @@ class MousomiAssistantSession(
           }
           is PlannedAgentOutcome.LaunchCommand -> {
             when (val agentCmd = planned.intent) {
+              AgentCommandIntent.WakeUpAssistant -> {
+                assistantResponseState = "Mousomi is awake and listening!"
+                return@launch
+              }
               is AgentCommandIntent.StartScreenRecording -> {
                 ep.screenRecordingManager().requestConfirmation()
                 assistantResponseState = "Please confirm below to grant Android screen-recording permission."
@@ -1239,7 +1243,14 @@ class MousomiAssistantSession(
                 return@launch
               }
               is AgentCommandIntent.GenerateImage,
-              is AgentCommandIntent.ExecuteAgentTask -> Unit
+              is AgentCommandIntent.ExecuteAgentTask,
+              AgentCommandIntent.SleepStandby,
+              AgentCommandIntent.StartPhoneFinder,
+              AgentCommandIntent.StopPhoneFinder,
+              AgentCommandIntent.TriggerEmergencySos,
+              is AgentCommandIntent.PlayYouTubeQueue,
+              is AgentCommandIntent.ShoppingSearch,
+              is AgentCommandIntent.OpenMiniAppBuilder -> Unit
             }
           }
           PlannedAgentOutcome.ForwardToMultimodalAi -> Unit

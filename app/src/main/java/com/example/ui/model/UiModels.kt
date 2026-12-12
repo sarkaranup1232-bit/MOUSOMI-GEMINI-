@@ -364,6 +364,18 @@ data class MousomiUiState(
   val proxyBaseUrl: String = "",
   val geminiApiKey: String = "",
   val groqApiKey: String = "",
+  val elevenLabsApiKey: String = "",
+  val elevenLabsVoiceId: String = "",
+  val elevenLabsModelId: String = "eleven_multilingual_v2",
+  val elevenLabsVoiceName: String = "",
+  val isTestingElevenLabs: Boolean = false,
+  val elevenLabsStatusMessage: String? = null,
+  val isElevenLabsPreviewDialogOpen: Boolean = false,
+  val elevenLabsPreviewText: String =
+    "নমস্কার, আমি মৌসুমী। আপনার ইলেভেন ল্যাবস ভয়েস সঠিকভাবে কাজ করছে এবং কথাগুলো একদম স্বাভাবিক শোনাচ্ছে।",
+  val isElevenLabsPreviewPlaying: Boolean = false,
+  val elevenLabsPreviewStatus: String? = null,
+  val elevenLabsPreviewIsError: Boolean = false,
   val cloudflareAccountId: String = "",
   val cloudflareApiToken: String = "",
   val strictFreeImageOnly: Boolean = true,
@@ -495,6 +507,20 @@ data class MousomiUiState(
   val modelManagerState: ModelManagerState = ModelManagerState(),
   val usageDashboardSummary: UsageDashboardSummary = UsageDashboardSummary(),
   val pendingPaidImageConfirmation: PendingPaidImageConfirmation? = null,
+  val isWakeStandbyActive: Boolean = false,
+  val phoneFinderState: com.example.core.automation.PhoneFinderState =
+    com.example.core.automation.PhoneFinderState(),
+  val isEmergencySosOpen: Boolean = false,
+  val savedEmergencyContactHint: String? = null,
+  val isYouTubeQueueOpen: Boolean = false,
+  val youTubeQueueState: com.example.core.automation.YouTubeQueueState =
+    com.example.core.automation.YouTubeQueueState(),
+  val isMiniAppStudioOpen: Boolean = false,
+  val savedMiniApps: List<com.example.core.automation.MiniAppRecord> = emptyList(),
+  val activeMiniAppId: String? = null,
+  val isJourneyGuideSheetOpen: Boolean = false,
+  val journeyGuideState: com.example.core.navigation.LiveJourneyGuideState =
+    com.example.core.navigation.LiveJourneyGuideState(),
 ) {
   val pendingAttachment: AttachmentPreview?
     get() = pendingAttachments.firstOrNull()

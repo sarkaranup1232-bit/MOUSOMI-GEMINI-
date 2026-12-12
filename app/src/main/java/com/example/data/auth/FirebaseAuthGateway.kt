@@ -184,21 +184,7 @@ class FirebaseAuthGateway @Inject constructor(
       .build()
 
     return try {
-      val cred =
-        try {
-          credentialManager.getCredential(activity, request).credential
-        } catch (noCred: NoCredentialException) {
-          Log.w("Auth", "GetSignInWithGoogleOption returned NoCredentialException, retrying with GetGoogleIdOption", noCred)
-          val fallbackOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(clientId)
-            .setAutoSelectEnabled(false)
-            .build()
-          val fallbackRequest = GetCredentialRequest.Builder()
-            .addCredentialOption(fallbackOption)
-            .build()
-          credentialManager.getCredential(activity, fallbackRequest).credential
-        }
+      val cred = credentialManager.getCredential(activity, request).credential
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
         firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()

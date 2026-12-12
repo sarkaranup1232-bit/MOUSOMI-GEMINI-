@@ -80,19 +80,22 @@ class GeminiTtsService @Inject constructor(
         return@withContext Result.failure(IllegalArgumentException("No speakable text provided."))
       }
 
-      val modelId =
+      val rawModelId =
         (modelIdOverride ?: settings.selectedTtsModelId)
           .trim()
           .ifBlank { VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID }
-      val prebuiltVoice =
-        when (preferences.voiceGender) {
-          VoiceGender.MALE -> "Puck"
-          VoiceGender.FEMALE -> "Aoede"
+      val modelId = resolveLiveGeminiTtsModelId(rawModelId)
+      val prebuiltVoice = preferences.resolveActiveVoicePreset().apiVoiceName
+      val spokenPrompt =
+        if (SpeechTextSanitizer.isBengaliScript(cleanText)) {
+          "Speak naturally, warmly, and clearly in Bengali without robotic tone: $cleanText"
+        } else {
+          cleanText
         }
 
       val request =
         GeminiGenerateRequest(
-          contents = listOf(GeminiContent(role = "user", parts = listOf(GeminiPart(text = cleanText)))),
+          contents = listOf(GeminiContent(role = "user", parts = listOf(GeminiPart(text = spokenPrompt)))),
           generationConfig =
             GeminiGenerationConfig(
               temperature = 0.7,
@@ -285,8 +288,9 @@ class GeminiTtsService @Inject constructor(
         val len = minOf(chunkSize, payload.audioBytes.size - offset)
         val written = track.write(payload.audioBytes, offset, len)
         if (written <= 0) break
+        val rms = computePcm16Rms(payload.audioBytes, offset, written)
         offset += written
-        onProgress(0.55f)
+        onProgress(rms)
       }
       runCatching {
         track.stop()
@@ -322,6 +326,34 @@ class GeminiTtsService @Inject constructor(
       } finally {
         tmpFile.delete()
       }
+    }
+  }
+
+  private fun computePcm16Rms(bytes: ByteArray, offset: Int, length: Int): Float {
+    val sampleCount = length / 2
+    if (sampleCount <= 0) return 0.35f
+    var sumSq = 0.0
+    var idx = offset
+    val end = (offset + sampleCount * 2).coerceAtMost(bytes.size - 1)
+    while (idx + 1 < end) {
+      val lo = bytes[idx].toInt() and 0xFF
+      val hi = bytes[idx + 1].toInt()
+      val sample = ((hi shl 8) or lo).toShort().toDouble() / 32768.0
+      sumSq += sample * sample
+      idx += 2
+    }
+    val rms = kotlin.math.sqrt(sumSq / sampleCount).toFloat()
+    return (rms * 3.4f).coerceIn(0.12f, 1f)
+  }
+
+  private fun resolveLiveGeminiTtsModelId(configuredModelId: String): String {
+    val lower = configuredModelId.trim().lowercase()
+    return when {
+      lower.isBlank() ||
+        lower == VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID ||
+        lower == VerifiedModelCatalog.TTS_38_FLASH_LITE_MODEL_ID ||
+        lower == VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID -> "gemini-2.5-flash-preview-tts"
+      else -> configuredModelId.trim()
     }
   }
 

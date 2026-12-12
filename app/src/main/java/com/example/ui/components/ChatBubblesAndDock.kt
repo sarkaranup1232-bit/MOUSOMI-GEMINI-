@@ -54,6 +54,12 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.PhonelinkRing
+import androidx.compose.material.icons.outlined.Sos
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -497,6 +503,17 @@ fun GeminiWelcomeCanvas(
   onSelectConversation: (String) -> Unit = {},
   onQuickActionClick: (String) -> Unit = {},
   authSession: AuthUserSession? = null,
+  isFloatingOverlayEnabled: Boolean = false,
+  activeVoicePresetLabel: String = "Aoede",
+  isWakeStandbyActive: Boolean = false,
+  wakePhrase: String = "Hey Mousomi",
+  onStartLiveClick: () -> Unit = {},
+  onToggleFloatingOverlayClick: () -> Unit = {},
+  onToggleWakeStandbyClick: () -> Unit = {},
+  onOpenYouTubeQueueClick: () -> Unit = {},
+  onStartPhoneFinderClick: () -> Unit = {},
+  onOpenEmergencySosClick: () -> Unit = {},
+  onOpenMiniAppStudioClick: () -> Unit = {},
 ) {
   val colors = LocalMousomiColors.current
   val onBg = MaterialTheme.colorScheme.onBackground
@@ -514,11 +531,11 @@ fun GeminiWelcomeCanvas(
           .verticalScroll(rememberScrollState()),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Spacer(modifier = Modifier.weight(0.75f))
+      Spacer(modifier = Modifier.weight(0.65f))
 
-      GeminiFourPointSparkle(size = if (isCompactHeight) 48.dp else 74.dp)
+      GeminiFourPointSparkle(size = if (isCompactHeight) 46.dp else 70.dp)
 
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 22.dp))
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 18.dp))
 
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -547,10 +564,41 @@ fun GeminiWelcomeCanvas(
         }
       }
 
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 26.dp))
+      if (isWakeStandbyActive) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+          onClick = onStartLiveClick,
+          shape = RoundedCornerShape(999.dp),
+          color = if (colors.isDark) Color(0xFF0EA5E9).copy(alpha = 0.14f) else Color(0xFFE0F2FE),
+          border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.42f)),
+          modifier = Modifier.testTag("home_standby_banner"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Bedtime,
+              contentDescription = null,
+              tint = if (colors.isDark) NeonCyan else Color(0xFF0284C7),
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = "Standby • Say \"$wakePhrase\"",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (colors.isDark) Color(0xFFBAE6FD) else Color(0xFF0369A1),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 18.dp else 28.dp))
 
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -563,7 +611,7 @@ fun GeminiWelcomeCanvas(
         }
       }
 
-      Spacer(modifier = Modifier.weight(1.25f))
+      Spacer(modifier = Modifier.weight(1.15f))
     }
   }
 }
@@ -920,18 +968,41 @@ private fun AssistantChatBubble(
             faviconUrls = liveSearchFavicons,
           )
         } else if (message.text.isNotBlank()) {
-          MarkdownMessageContent(
-            markdown = message.text,
-            textColor =
-              if (message.isError) (if (colors.isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C))
-              else onBg,
-            sources = messageSources,
-            onCitationClick = { clickedSources ->
-              if (clickedSources.isNotEmpty()) {
-                activeSheetSources = clickedSources
-              }
-            },
-          )
+          if (message.isError) {
+            MarkdownMessageContent(
+              markdown = message.text,
+              textColor = if (colors.isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C),
+              sources = messageSources,
+              onCitationClick = { clickedSources ->
+                if (clickedSources.isNotEmpty()) {
+                  activeSheetSources = clickedSources
+                }
+              },
+            )
+          } else {
+            val searchAttempted =
+              !message.isStreaming &&
+                (message.categoryLabel?.contains("Search", ignoreCase = true) == true ||
+                  message.categoryLabel?.contains("News", ignoreCase = true) == true ||
+                  message.categoryLabel?.contains("Research", ignoreCase = true) == true ||
+                  message.blocks.any { it is ResponseBlock.SourceCitations })
+            AiModeResponseCard(
+              markdown = message.text,
+              textColor = onBg,
+              sources = messageSources,
+              searchAttempted = searchAttempted,
+              onCitationClick = { clickedSources ->
+                if (clickedSources.isNotEmpty()) {
+                  activeSheetSources = clickedSources
+                }
+              },
+              onOpenSourcesSheet = { clickedSources ->
+                if (clickedSources.isNotEmpty()) {
+                  activeSheetSources = clickedSources
+                }
+              },
+            )
+          }
         }
 
         if (message.blocks.isNotEmpty()) {
@@ -1077,29 +1148,10 @@ private fun AssistantChatBubble(
 
           if (!message.isError && message.followUpSuggestions.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              message.followUpSuggestions.take(3).forEachIndexed { idx, suggestion ->
-                Surface(
-                  onClick = { onFollowUpSuggestionClick(suggestion) },
-                  shape = CircleShape,
-                  color = colors.activeChipContainer.copy(alpha = 0.72f),
-                  border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.35f)),
-                  modifier = Modifier.testTag("follow_up_chip_$idx"),
-                ) {
-                  Text(
-                    text = suggestion,
-                    color = onBg,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                  )
-                }
-              }
-            }
+            FollowUpChipsRow(
+              suggestions = message.followUpSuggestions,
+              onSuggestionClick = onFollowUpSuggestionClick,
+            )
           }
         }
       }

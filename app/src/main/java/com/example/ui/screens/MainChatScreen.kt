@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
@@ -31,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ScreenShare
+import androidx.compose.material.icons.outlined.Navigation
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
@@ -79,13 +83,18 @@ import com.example.ui.components.AndroidBridgeExportSheet
 import com.example.ui.components.ChatMessagesList
 import com.example.ui.components.CompactImageEditorSheet
 import com.example.ui.components.DrawingAnnotationOverlay
+import com.example.ui.components.EmergencySosSheet
 import com.example.ui.components.GeminiTopBar
 import com.example.ui.components.GeminiWelcomeCanvas
 import com.example.ui.components.InAppFloatingOrbOverlay
+import com.example.ui.components.LiveJourneyGuideSheet
+import com.example.ui.components.MiniAppStudioSheet
 import com.example.ui.components.NeonChatComposer
+import com.example.ui.components.PhoneFinderBeaconOverlay
 import com.example.ui.components.ScreenSelectionOverlay
 import com.example.ui.components.ScreenTorchFallbackOverlay
 import com.example.ui.components.SoundFixWizardDialog
+import com.example.ui.components.YouTubeMusicQueueSheet
 import com.example.ui.components.geminiBackgroundGlow
 import com.example.ui.model.InputMode
 import com.example.ui.model.MousomiUiState
@@ -159,6 +168,16 @@ fun MainChatScreen(
       viewModel.onClearStatusToast()
     }
   }
+
+  val locationPermissionLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+      val granted =
+        grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+          grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+      viewModel.onJourneyLocationPermissionResult(granted)
+    }
 
   val photoPickerLauncher =
     rememberLauncherForActivityResult(
@@ -357,6 +376,59 @@ fun MainChatScreen(
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
           }
         },
+        isFloatingOverlayEnabled =
+          uiState.floatingOrbConfig.enabled && uiState.floatingOrbConfig.inAppPreviewVisible,
+        onToggleFloatingOverlay = {
+          coroutineScope.launch { drawerState.close() }
+          val currentlyActive =
+            uiState.floatingOrbConfig.enabled && uiState.floatingOrbConfig.inAppPreviewVisible
+          val nextEnable = !currentlyActive
+          viewModel.onToggleHomepageFloatingOverlay(nextEnable)
+          if (nextEnable && Settings.canDrawOverlays(context)) {
+            runCatching {
+              ContextCompat.startForegroundService(
+                context,
+                MousomiOverlayService.buildStartFloatingLiveIntent(context),
+              )
+            }
+          } else if (!nextEnable) {
+            runCatching {
+              context.stopService(Intent(context, MousomiOverlayService::class.java))
+            }
+          }
+        },
+        isWakeStandbyActive = uiState.isWakeStandbyActive,
+        wakePhrase = uiState.voicePreferences.wakePhrase,
+        onToggleWakeStandby = {
+          coroutineScope.launch { drawerState.close() }
+          val hasMic =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+              PackageManager.PERMISSION_GRANTED
+          if (!uiState.isWakeStandbyActive && !hasMic) {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+          }
+          viewModel.onToggleWakeStandby()
+        },
+        onStartPhoneFinder = {
+          coroutineScope.launch { drawerState.close() }
+          viewModel.onStartPhoneFinder()
+        },
+        onOpenYouTubeQueue = {
+          coroutineScope.launch { drawerState.close() }
+          viewModel.onToggleYouTubeQueue(true)
+        },
+        onOpenJourneyGuide = {
+          coroutineScope.launch { drawerState.close() }
+          viewModel.onToggleJourneyGuideSheet(true)
+        },
+        onOpenMiniAppStudio = {
+          coroutineScope.launch { drawerState.close() }
+          viewModel.onToggleMiniAppStudio(true)
+        },
+        onOpenEmergencySos = {
+          coroutineScope.launch { drawerState.close() }
+          viewModel.onToggleEmergencySos(true)
+        },
       )
     },
   ) {
@@ -407,11 +479,56 @@ fun MainChatScreen(
               label = "welcome_or_chat_list",
             ) { isWelcome ->
               if (isWelcome) {
+                val activeVoicePreset = uiState.voicePreferences.resolveActiveVoicePreset()
+                val voiceBadgeLabel =
+                  if (uiState.voicePreferences.autoSwitchVoiceDaily) {
+                    "${activeVoicePreset.apiVoiceName} • Auto"
+                  } else {
+                    activeVoicePreset.apiVoiceName
+                  }
+                val isHomeOverlayActive =
+                  uiState.floatingOrbConfig.enabled && uiState.floatingOrbConfig.inAppPreviewVisible
                 GeminiWelcomeCanvas(
                   suggestions = suggestions,
                   recentConversations = uiState.conversations,
                   onSelectConversation = viewModel::onSelectConversation,
                   authSession = uiState.authSession,
+                  isFloatingOverlayEnabled = isHomeOverlayActive,
+                  activeVoicePresetLabel = voiceBadgeLabel,
+                  isWakeStandbyActive = uiState.isWakeStandbyActive,
+                  wakePhrase = uiState.voicePreferences.wakePhrase,
+                  onStartLiveClick = {
+                    val hasMic =
+                      ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                      viewModel.onToggleGeminiLive(true)
+                    } else {
+                      viewModel.onRequestPendingLiveAfterPermission()
+                      audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                  },
+                  onToggleFloatingOverlayClick = {
+                    val nextEnable = !isHomeOverlayActive
+                    viewModel.onToggleHomepageFloatingOverlay(nextEnable)
+                    if (nextEnable && Settings.canDrawOverlays(context)) {
+                      runCatching {
+                        ContextCompat.startForegroundService(
+                          context,
+                          MousomiOverlayService.buildStartFloatingLiveIntent(context),
+                        )
+                      }
+                    } else if (!nextEnable) {
+                      runCatching {
+                        context.stopService(Intent(context, MousomiOverlayService::class.java))
+                      }
+                    }
+                  },
+                  onToggleWakeStandbyClick = { viewModel.onToggleWakeStandby() },
+                  onOpenYouTubeQueueClick = { viewModel.onToggleYouTubeQueue(true) },
+                  onStartPhoneFinderClick = { viewModel.onStartPhoneFinder() },
+                  onOpenEmergencySosClick = { viewModel.onToggleEmergencySos(true) },
+                  onOpenMiniAppStudioClick = { viewModel.onToggleMiniAppStudio(true) },
                   onQuickActionClick = { action ->
                     when (action) {
                       "analyze_image" ->
@@ -514,7 +631,7 @@ fun MainChatScreen(
                     LiveVoiceSessionService.buildStartIntent(context),
                   )
                   viewModel.onSetFloatingLiveModeActive(true)
-                  (context as? Activity)?.moveTaskToBack(true)
+                  context.findActivity()?.moveTaskToBack(true)
                 } else {
                   viewModel.onToggleGeminiLive(true)
                 }
@@ -786,6 +903,45 @@ fun MainChatScreen(
             viewModel.onToggleMoreToolsSheet(false)
             onRequestStartScreenSelection()
           },
+          onStartPhoneFinder = {
+            viewModel.onToggleMoreToolsSheet(false)
+            viewModel.onStartPhoneFinder()
+          },
+          onOpenYouTubeQueue = {
+            viewModel.onToggleMoreToolsSheet(false)
+            viewModel.onToggleYouTubeQueue(true)
+          },
+          onOpenJourneyGuide = {
+            viewModel.onToggleMoreToolsSheet(false)
+            viewModel.onToggleJourneyGuideSheet(true)
+          },
+          onOpenMiniAppStudio = {
+            viewModel.onToggleMoreToolsSheet(false)
+            viewModel.onToggleMiniAppStudio(true)
+          },
+          onToggleFloatingOverlay = {
+            viewModel.onToggleMoreToolsSheet(false)
+            val currentlyActive =
+              uiState.floatingOrbConfig.enabled && uiState.floatingOrbConfig.inAppPreviewVisible
+            val nextEnable = !currentlyActive
+            viewModel.onToggleHomepageFloatingOverlay(nextEnable)
+            if (nextEnable && Settings.canDrawOverlays(context)) {
+              runCatching {
+                ContextCompat.startForegroundService(
+                  context,
+                  MousomiOverlayService.buildStartFloatingLiveIntent(context),
+                )
+              }
+            } else if (!nextEnable) {
+              runCatching {
+                context.stopService(Intent(context, MousomiOverlayService::class.java))
+              }
+            }
+          },
+          onOpenEmergencySos = {
+            viewModel.onToggleMoreToolsSheet(false)
+            viewModel.onToggleEmergencySos(true)
+          },
           onDismiss = { viewModel.onToggleMoreToolsSheet(false) },
         )
       }
@@ -796,7 +952,7 @@ fun MainChatScreen(
           onOpenSettings = onNavigateToSettings,
           onOpenPermissions = onNavigateToPermissions,
           onSignInWithGoogle = {
-            val hostActivity = context as? Activity
+            val hostActivity = context.findActivity()
             if (hostActivity != null) {
               viewModel.onSignInWithGoogle(hostActivity)
             } else {
@@ -876,6 +1032,11 @@ fun MainChatScreen(
           translationDirection = uiState.liveTranslationDirection,
           onToggleTranslationMode = { viewModel.onToggleLiveTranslation() },
           onSelectTranslationDirection = viewModel::onSelectLiveTranslationDirection,
+          activeVoicePreset = uiState.voicePreferences.resolveActiveVoicePreset(),
+          autoSwitchVoiceDaily = uiState.voicePreferences.autoSwitchVoiceDaily,
+          onSelectVoicePreset = viewModel::onUpdateVoicePreset,
+          onToggleAutoSwitchVoiceDaily = viewModel::onToggleAutoSwitchVoiceDaily,
+          onSleepStandby = { viewModel.onToggleWakeStandby(true) },
         )
       }
 
@@ -976,6 +1137,126 @@ fun MainChatScreen(
       if (uiState.isScreenTorchFallbackOpen) {
         ScreenTorchFallbackOverlay(
           onTurnOff = viewModel::onDismissScreenTorchFallback,
+        )
+      }
+
+      if (uiState.phoneFinderState.isActive) {
+        PhoneFinderBeaconOverlay(
+          state = uiState.phoneFinderState,
+          onStopFinding = viewModel::onStopPhoneFinder,
+        )
+      }
+
+      if (uiState.isEmergencySosOpen) {
+        EmergencySosSheet(
+          savedEmergencyContactHint = uiState.savedEmergencyContactHint,
+          isBeaconActive = uiState.phoneFinderState.isActive,
+          onToggleSosBeacon = {
+            if (uiState.phoneFinderState.isActive) {
+              viewModel.onStopPhoneFinder()
+            } else {
+              viewModel.onStartPhoneFinder()
+            }
+          },
+          onDismiss = { viewModel.onToggleEmergencySos(false) },
+        )
+      }
+
+      if (uiState.isYouTubeQueueOpen) {
+        YouTubeMusicQueueSheet(
+          queueState = uiState.youTubeQueueState,
+          onPlayQuery = viewModel::onYouTubePlayQuery,
+          onAddToQueue = viewModel::onYouTubeAddToQueue,
+          onPlayTrackAt = viewModel::onYouTubePlayAt,
+          onPlayNext = viewModel::onYouTubeNext,
+          onPlayPrevious = viewModel::onYouTubePrevious,
+          onCycleRepeatMode = viewModel::onYouTubeCycleRepeat,
+          onRemoveTrack = viewModel::onYouTubeRemoveTrack,
+          onDismiss = { viewModel.onToggleYouTubeQueue(false) },
+        )
+      }
+
+      if (uiState.isMiniAppStudioOpen) {
+        MiniAppStudioSheet(
+          savedApps = uiState.savedMiniApps,
+          activeAppId = uiState.activeMiniAppId,
+          onSelectApp = viewModel::onSelectMiniApp,
+          onCreateApp = viewModel::onCreateMiniApp,
+          onUpdateApp = viewModel::onUpdateMiniApp,
+          onDeleteApp = viewModel::onDeleteMiniApp,
+          onDismiss = { viewModel.onToggleMiniAppStudio(false) },
+        )
+      }
+
+      if (uiState.journeyGuideState.isActive && !uiState.isJourneyGuideSheetOpen && !uiState.isGeminiLiveOpen) {
+        val jState = uiState.journeyGuideState
+        val distLabel =
+          com.example.core.navigation.JourneyNavigationGuideEngine.formatDistanceLabel(
+            jState.remainingDistanceMeters,
+            jState.preferBengaliNarration,
+          )
+        Surface(
+          onClick = { viewModel.onToggleJourneyGuideSheet(true) },
+          shape = CircleShape,
+          color = Color(0xFF0A192F).copy(alpha = 0.94f),
+          border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f)),
+          modifier =
+            Modifier
+              .align(Alignment.TopCenter)
+              .statusBarsPadding()
+              .padding(top = 62.dp)
+              .testTag("active_journey_pill"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Navigation,
+              contentDescription = "Live Journey Guide active",
+              tint = Color(0xFF38BDF8),
+            )
+            Text(
+              text = "${jState.destinationName} • $distLabel",
+              color = Color.White,
+              style = MaterialTheme.typography.labelMedium,
+            )
+          }
+        }
+      }
+
+      if (uiState.isJourneyGuideSheetOpen) {
+        LiveJourneyGuideSheet(
+          state = uiState.journeyGuideState,
+          onStartJourney = { dest ->
+            val hasLoc =
+              ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!hasLoc) {
+              locationPermissionLauncher.launch(
+                arrayOf(
+                  Manifest.permission.ACCESS_FINE_LOCATION,
+                  Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+              )
+            }
+            viewModel.onStartJourneyGuide(dest)
+          },
+          onOpenGoogleMaps = viewModel::onOpenJourneyInGoogleMaps,
+          onSpeakUpdateNow = viewModel::onSpeakJourneyUpdateNow,
+          onRequestLocationPermission = {
+            locationPermissionLauncher.launch(
+              arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+              )
+            )
+          },
+          onStopJourney = viewModel::onStopJourneyGuide,
+          onDismiss = { viewModel.onToggleJourneyGuideSheet(false) },
         )
       }
 
@@ -1262,3 +1543,11 @@ fun MainChatScreen(
     }
   }
 }
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }
+

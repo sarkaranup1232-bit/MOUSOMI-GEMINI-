@@ -88,6 +88,16 @@ class SettingsDataStore @Inject constructor(
     val ALLOW_AUTO_MODEL_FALLBACK = booleanPreferencesKey("allow_auto_model_fallback")
     val PAID_ENDPOINTS_AUTHORIZED = booleanPreferencesKey("paid_endpoints_authorized")
     val USE_LOCAL_DEV_PROXY = booleanPreferencesKey("use_local_dev_proxy")
+    val VOICE_PRESET = stringPreferencesKey("voice_preset")
+    val AUTO_SWITCH_VOICE_DAILY = booleanPreferencesKey("auto_switch_voice_daily")
+    val VOICE_ROTATION_COUNT = androidx.datastore.preferences.core.intPreferencesKey("voice_rotation_count")
+    val WAKE_PHRASE = stringPreferencesKey("wake_phrase")
+    val WAKE_STANDBY_ENABLED = booleanPreferencesKey("wake_standby_enabled")
+    val SAVED_MINI_APPS_JSON = stringPreferencesKey("saved_mini_apps_json")
+    val ELEVENLABS_API_KEY = stringPreferencesKey("elevenlabs_api_key")
+    val ELEVENLABS_VOICE_ID = stringPreferencesKey("elevenlabs_voice_id")
+    val ELEVENLABS_MODEL_ID = stringPreferencesKey("elevenlabs_model_id")
+    val ELEVENLABS_VOICE_NAME = stringPreferencesKey("elevenlabs_voice_name")
   }
 
   val settingsFlow: Flow<AppSettings> =
@@ -137,6 +147,17 @@ class SettingsDataStore @Inject constructor(
       prefs[Keys.ALLOW_AUTO_MODEL_FALLBACK] = settings.allowAutomaticModelFallback
       prefs[Keys.PAID_ENDPOINTS_AUTHORIZED] = settings.paidEndpointsAuthorized
       prefs[Keys.USE_LOCAL_DEV_PROXY] = settings.useLocalDevProxy
+      prefs[Keys.VOICE_PRESET] = settings.voicePreferences.voicePreset.name
+      prefs[Keys.AUTO_SWITCH_VOICE_DAILY] = settings.voicePreferences.autoSwitchVoiceDaily
+      prefs[Keys.VOICE_ROTATION_COUNT] = settings.voicePreferences.voiceSessionRotationCount
+      prefs[Keys.WAKE_PHRASE] = settings.voicePreferences.wakePhrase.trim().ifBlank { "Mousomi wake up" }
+      prefs[Keys.WAKE_STANDBY_ENABLED] = settings.voicePreferences.wakeStandbyEnabled
+      prefs[Keys.SAVED_MINI_APPS_JSON] = settings.savedMiniAppsJson
+      prefs[Keys.ELEVENLABS_API_KEY] = cryptoManager.encryptIfSupported(settings.elevenLabsApiKey.trim())
+      prefs[Keys.ELEVENLABS_VOICE_ID] = settings.elevenLabsVoiceId.trim()
+      prefs[Keys.ELEVENLABS_MODEL_ID] =
+        settings.elevenLabsModelId.trim().ifBlank { "eleven_multilingual_v2" }
+      prefs[Keys.ELEVENLABS_VOICE_NAME] = settings.elevenLabsVoiceName.trim()
     }
   }
 
@@ -165,6 +186,24 @@ class SettingsDataStore @Inject constructor(
       }.orEmpty()
     val effectiveGemini = savedGemini.ifBlank { buildConfigGemini }
 
+    val savedElevenKey = cryptoManager.decryptIfEncrypted(prefs[Keys.ELEVENLABS_API_KEY].orEmpty()).trim()
+    val buildConfigElevenKey =
+      BuildConfig.ELEVENLABS_API_KEY.trim().takeIf { key ->
+        key.isNotBlank() &&
+          !key.equals("your_elevenlabs_api_key_here", ignoreCase = true) &&
+          !key.contains("placeholder", ignoreCase = true)
+      }.orEmpty()
+    val effectiveElevenKey = savedElevenKey.ifBlank { buildConfigElevenKey }
+
+    val savedElevenVoice = prefs[Keys.ELEVENLABS_VOICE_ID].orEmpty().trim()
+    val buildConfigElevenVoice =
+      BuildConfig.ELEVENLABS_VOICE_ID.trim().takeIf { id ->
+        id.isNotBlank() &&
+          !id.equals("your_elevenlabs_voice_id_here", ignoreCase = true) &&
+          !id.contains("placeholder", ignoreCase = true)
+      }.orEmpty()
+    val effectiveElevenVoice = savedElevenVoice.ifBlank { buildConfigElevenVoice }
+
     return AppSettings(
       connectionMode = mode,
       proxyBaseUrl = prefs[Keys.PROXY_BASE_URL].orEmpty(),
@@ -187,6 +226,11 @@ class SettingsDataStore @Inject constructor(
           preferredVoiceName = prefs[Keys.PREFERRED_VOICE_NAME].orEmpty(),
           volume = (prefs[Keys.VOICE_VOLUME] ?: 1.0f).coerceIn(0.1f, 1.0f),
           autoLanguageDetection = prefs[Keys.AUTO_LANGUAGE_DETECTION] ?: true,
+          voicePreset = com.example.domain.model.NaturalVoicePreset.fromNameOrDefault(prefs[Keys.VOICE_PRESET]),
+          autoSwitchVoiceDaily = prefs[Keys.AUTO_SWITCH_VOICE_DAILY] ?: false,
+          voiceSessionRotationCount = prefs[Keys.VOICE_ROTATION_COUNT] ?: 0,
+          wakePhrase = prefs[Keys.WAKE_PHRASE]?.takeIf { it.isNotBlank() } ?: "Mousomi wake up",
+          wakeStandbyEnabled = prefs[Keys.WAKE_STANDBY_ENABLED] ?: false,
         ),
       selectedModelOptionName = prefs[Keys.SELECTED_MODEL_OPTION] ?: "GEMINI_4_HYDROGEN",
       hydrogenBackingModelId =
@@ -226,6 +270,12 @@ class SettingsDataStore @Inject constructor(
       allowAutomaticModelFallback = prefs[Keys.ALLOW_AUTO_MODEL_FALLBACK] ?: false,
       paidEndpointsAuthorized = prefs[Keys.PAID_ENDPOINTS_AUTHORIZED] ?: false,
       useLocalDevProxy = prefs[Keys.USE_LOCAL_DEV_PROXY] ?: false,
+      savedMiniAppsJson = prefs[Keys.SAVED_MINI_APPS_JSON]?.takeIf { it.isNotBlank() } ?: "[]",
+      elevenLabsApiKey = effectiveElevenKey,
+      elevenLabsVoiceId = effectiveElevenVoice,
+      elevenLabsModelId =
+        prefs[Keys.ELEVENLABS_MODEL_ID]?.ifBlank { "eleven_multilingual_v2" } ?: "eleven_multilingual_v2",
+      elevenLabsVoiceName = prefs[Keys.ELEVENLABS_VOICE_NAME].orEmpty(),
     )
   }
 

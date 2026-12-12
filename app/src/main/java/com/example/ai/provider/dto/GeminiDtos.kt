@@ -211,3 +211,19 @@ data class GeminiOperationErrorDto(
   val code: Int? = null,
   val message: String? = null,
 )
+
+@Serializable
+data class GeminiEmbedContentRequest(
+  val model: String,
+  val content: GeminiContent,
+)
+
+@Serializable
+data class GeminiContentEmbedding(
+  val values: List<Float> = emptyList(),
+)
+
+@Serializable
+data class GeminiEmbedContentResponse(
+  val embedding: GeminiContentEmbedding? = null,
+)

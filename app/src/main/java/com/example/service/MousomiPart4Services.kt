@@ -1932,7 +1932,8 @@ open class MousomiOverlayService : Service() {
               audioMetrics = audioMetrics,
               reducedMotion = paused || settings?.edgeLightConfig?.reducedMotion == true,
               orbSize = (orbCfg?.sizeDp ?: 56f).coerceIn(48f, 64f).dp,
-              showCenterSparkle = true,
+              showCenterSparkle = false,
+              pureSmokeGlassStyle = true,
               reactiveFrame = if (orbFrame.sessionPhase != LiveSessionPhase.IDLE) orbFrame else null,
             )
           }
@@ -3383,6 +3384,11 @@ open class MousomiOverlayService : Service() {
         }
       }
       when (cmd) {
+        AgentCommandIntent.WakeUpAssistant -> {
+          floatingSessionStore.updatePromptText("")
+          floatingSessionStore.setStatusBanner("Mousomi is awake and listening!")
+          return
+        }
         is AgentCommandIntent.StartScreenRecording -> {
           floatingSessionStore.updatePromptText("")
           screenRecordingManager.requestConfirmation()
@@ -3489,6 +3495,18 @@ open class MousomiOverlayService : Service() {
         }
         is AgentCommandIntent.GenerateImage -> {
           floatingSessionStore.setStatusBanner("Generating or routing image request…")
+        }
+        AgentCommandIntent.SleepStandby -> {
+          floatingSessionStore.setStatusBanner("Assistant entering low-power standby.")
+          return
+        }
+        AgentCommandIntent.StartPhoneFinder,
+        AgentCommandIntent.StopPhoneFinder,
+        AgentCommandIntent.TriggerEmergencySos,
+        is AgentCommandIntent.PlayYouTubeQueue,
+        is AgentCommandIntent.ShoppingSearch,
+        is AgentCommandIntent.OpenMiniAppBuilder -> {
+          floatingSessionStore.setStatusBanner("Opening full assistant action in Mousomi AI…")
         }
         null -> Unit
       }

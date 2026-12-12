@@ -22,6 +22,14 @@ sealed interface AgentCommandIntent {
   data class NavigateMaps(val destination: String, val turnByTurn: Boolean) : AgentCommandIntent
   data class GenerateImage(val imagePrompt: String) : AgentCommandIntent
   data class ExecuteAgentTask(val rawCommand: String) : AgentCommandIntent
+  data object WakeUpAssistant : AgentCommandIntent
+  data object SleepStandby : AgentCommandIntent
+  data object StartPhoneFinder : AgentCommandIntent
+  data object StopPhoneFinder : AgentCommandIntent
+  data object TriggerEmergencySos : AgentCommandIntent
+  data class PlayYouTubeQueue(val query: String, val preferFavorites: Boolean = false) : AgentCommandIntent
+  data class ShoppingSearch(val query: String, val platformHint: String? = null) : AgentCommandIntent
+  data class OpenMiniAppBuilder(val requestedTemplate: String? = null) : AgentCommandIntent
 }
 
 /**
@@ -151,6 +159,87 @@ class AssistantAgentCommandRouter @Inject constructor() {
       return AgentCommandIntent.AnalyzeCurrentScreen(clean)
     }
 
+    // 4.4. Wake-Word Activation commands (English + Bengali)
+    if (matchesWakeUpPhrase(clean, lower)) {
+      return AgentCommandIntent.WakeUpAssistant
+    }
+
+    // 4.5. Sleep / Low-Power Standby commands
+    if (matchesAny(
+        lower,
+        "go to sleep",
+        "sleep mode",
+        "standby mode",
+        "stop listening",
+        "enter standby",
+        "goodnight mousomi",
+        "pause wake listening",
+      ) ||
+      "ঘুমিয়ে পড়ো" in clean ||
+      "স্ট্যান্ডবাই" in clean
+    ) {
+      return AgentCommandIntent.SleepStandby
+    }
+
+    // 4.6. Emergency SOS commands
+    if (matchesAny(
+        lower,
+        "emergency sos",
+        "sos",
+        "sos alert",
+        "trigger sos",
+        "emergency help",
+        "call emergency",
+        "i need emergency help",
+        "help me emergency",
+      ) || lower.contains("emergency sos") || "জরুরি সাহায্য" in clean
+    ) {
+      return AgentCommandIntent.TriggerEmergencySos
+    }
+
+    // 4.7. Phone Finder commands (English + Bengali)
+    if (matchesAny(
+        lower,
+        "stop finding phone",
+        "stop finding my phone",
+        "found my phone",
+        "i found my phone",
+        "stop phone finder",
+      ) ||
+      "ফোন পেয়ে গেছি" in clean ||
+      "ফোন খুঁজে পেয়েছি" in clean
+    ) {
+      return AgentCommandIntent.StopPhoneFinder
+    }
+    if (matchesAny(
+        lower,
+        "find my phone",
+        "where is my phone",
+        "ring my phone",
+        "locate my phone",
+        "phone finder",
+        "where are you phone",
+      ) ||
+      lower.contains("find my phone") ||
+      "আমার ফোন খুঁজে দাও" in clean ||
+      "ফোন খুঁজে দাও" in clean ||
+      "আমার ফোন কোথায়" in clean ||
+      "ফোন কোথায়" in clean
+    ) {
+      return AgentCommandIntent.StartPhoneFinder
+    }
+
+    // 4.8. Mini-App / Tool Builder commands (strictly excluding Termux/CLI)
+    if (detectMiniAppBuilderCommand(lower) != null) {
+      return detectMiniAppBuilderCommand(lower)
+    }
+
+    // 4.9. Shopping Search & Product Comparison commands
+    detectShoppingSearchCommand(clean, lower)?.let { return it }
+
+    // 4.10. Extended YouTube Music Queue commands
+    detectYouTubeQueueCommand(clean, lower)?.let { return it }
+
     // 5. Real Hardware Flashlight / Torch commands (English + Bengali)
     detectTorchCommand(clean, lower)?.let { return it }
 
@@ -182,6 +271,125 @@ class AssistantAgentCommandRouter @Inject constructor() {
     return null
   }
 
+  private fun detectMiniAppBuilderCommand(lower: String): AgentCommandIntent.OpenMiniAppBuilder? {
+    val triggers =
+      listOf(
+        "build a mini app",
+        "create a mini app",
+        "open mini app",
+        "mini app studio",
+        "mini app builder",
+        "create a pomodoro",
+        "build a pomodoro",
+        "create a habit tracker",
+        "build a habit tracker",
+        "create a calendar app",
+        "build a calendar app",
+        "create a calculator app",
+        "build a calculator app",
+        "create a checklist app",
+        "build a custom app",
+      )
+    val isNaturalBuildRequest =
+      ("build" in lower || "create" in lower || "make" in lower || "open" in lower) &&
+        ("mini app" in lower ||
+          "mini-app" in lower ||
+          "pomodoro" in lower ||
+          "habit tracker" in lower ||
+          "calendar app" in lower ||
+          "calculator app" in lower ||
+          "checklist app" in lower ||
+          "custom app" in lower)
+    if (!isNaturalBuildRequest && triggers.none { it in lower }) return null
+    val template =
+      when {
+        "pomodoro" in lower || "timer" in lower -> "POMODORO"
+        "habit" in lower || "tracker" in lower -> "HABIT_TRACKER"
+        "calendar" in lower || "agenda" in lower -> "CALENDAR_AGENDA"
+        "calc" in lower || "tip" in lower || "unit" in lower -> "TIP_UNIT_CALC"
+        "checklist" in lower || "todo" in lower -> "CUSTOM_CHECKLIST"
+        else -> null
+      }
+    return AgentCommandIntent.OpenMiniAppBuilder(requestedTemplate = template)
+  }
+
+  private fun detectShoppingSearchCommand(clean: String, lower: String): AgentCommandIntent.ShoppingSearch? {
+    val platform =
+      when {
+        "amazon" in lower -> "Amazon"
+        "flipkart" in lower -> "Flipkart"
+        "myntra" in lower -> "Myntra"
+        "google shopping" in lower -> "Google Shopping"
+        else -> null
+      }
+    val isShoppingVerb =
+      lower.startsWith("shop for ") ||
+        lower.startsWith("buy ") ||
+        lower.startsWith("search product ") ||
+        lower.startsWith("find price of ") ||
+        lower.startsWith("compare prices for ") ||
+        (platform != null && ("search" in lower || "find" in lower || "price" in lower || "best" in lower || "buy" in lower))
+    if (!isShoppingVerb) return null
+    val cleanedQuery =
+      clean
+        .replace(Regex("^(?:shop for|buy|search product|find price of|compare prices for|search|find)\\s+", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s+on\\s+(?:amazon|flipkart|myntra|google shopping)$", RegexOption.IGNORE_CASE), "")
+        .trim()
+    if (cleanedQuery.isBlank()) return null
+    return AgentCommandIntent.ShoppingSearch(query = cleanedQuery, platformHint = platform)
+  }
+
+  fun matchesWakeUpPhrase(rawText: String, lowerText: String = rawText.lowercase(Locale.US), customWakePhrase: String = "Mousomi wake up"): Boolean {
+    val normCustom = customWakePhrase.trim().lowercase(Locale.US)
+    if (normCustom.isNotBlank() && lowerText.contains(normCustom)) return true
+    return lowerText.contains("mousomi wake up") ||
+      lowerText.contains("wake up mousomi") ||
+      lowerText.contains("mousumi wake up") ||
+      lowerText.contains("wake up mousumi") ||
+      lowerText.contains("moushumi wake up") ||
+      lowerText.contains("hey mousomi") ||
+      rawText.contains("মৌসুমী ওয়েক আপ") ||
+      rawText.contains("মৌসুমি ওয়েক আপ") ||
+      rawText.contains("মৌসুমী জাগো") ||
+      rawText.contains("মৌসুমী জেগে ওঠো")
+  }
+
+  private fun detectYouTubeQueueCommand(clean: String, lower: String): AgentCommandIntent.PlayYouTubeQueue? {
+    if (matchesAny(lower, "open youtube queue", "youtube queue", "youtube music queue", "continuous music", "play continuous music")) {
+      return AgentCommandIntent.PlayYouTubeQueue(query = "", preferFavorites = false)
+    }
+    if (
+      "আমার পছন্দের গান" in clean ||
+      "পছন্দের গান" in clean ||
+      lower.contains("play my favorite song") ||
+      lower.contains("play my favourite song") ||
+      lower.contains("favorite songs on youtube")
+    ) {
+      return AgentCommandIntent.PlayYouTubeQueue(query = "", preferFavorites = true)
+    }
+    if ("ইউটিউবে" in clean && ("গান" in clean || "খুঁজে দাও" in clean || "চালাও" in clean)) {
+      val q =
+        clean
+          .replace("ইউটিউবে", "")
+          .replace("খুঁজে দাও", "")
+          .replace("চালাও", "")
+          .replace("আমার", "")
+          .trim()
+      return AgentCommandIntent.PlayYouTubeQueue(query = q.ifBlank { "Bengali popular songs" }, preferFavorites = q.isBlank())
+    }
+    if ((lower.startsWith("play ") || lower.startsWith("find ")) && ("playlist on youtube" in lower || "continuous" in lower || "on youtube music" in lower || "on youtube" in lower)) {
+      val q =
+        clean
+          .replace(Regex("^(?:play|find)\\s+", RegexOption.IGNORE_CASE), "")
+          .replace(Regex("\\s+on\\s+youtube(?:\\s+music)?$", RegexOption.IGNORE_CASE), "")
+          .trim()
+      if (q.isNotBlank()) {
+        return AgentCommandIntent.PlayYouTubeQueue(query = q)
+      }
+    }
+    return null
+  }
+
   private fun detectTorchCommand(clean: String, lower: String): AgentCommandIntent.ToggleTorch? {
     val isTorchMention =
       "flashlight" in lower ||
@@ -209,15 +417,21 @@ class AssistantAgentCommandRouter @Inject constructor() {
   private fun detectMapsCommand(clean: String, lower: String): AgentCommandIntent.NavigateMaps? {
     val turnByTurn =
       lower.startsWith("navigate to ") ||
+        lower.startsWith("take me to ") ||
+        lower.startsWith("guide me to ") ||
         lower.startsWith("directions to ") ||
         lower.startsWith("route to ") ||
         "যাওয়ার রাস্তা" in clean ||
         "রাস্তা দেখাও" in clean ||
         "কিভাবে যাব" in clean ||
         "কীভাবে যাব" in clean ||
-        "দিকনির্দেশ" in clean
+        "দিকনির্দেশ" in clean ||
+        "ম্যাপস অন" in clean ||
+        "ম্যাপ অন" in clean ||
+        "google maps" in lower
 
-    val englishPrefixes = listOf("navigate to ", "directions to ", "find on maps ", "route to ", "open maps for ")
+    val englishPrefixes =
+      listOf("navigate to ", "take me to ", "guide me to ", "directions to ", "find on maps ", "route to ", "open maps for ", "open google maps to ")
     englishPrefixes.firstOrNull { lower.startsWith(it) }?.let { prefix ->
       val dest = clean.drop(prefix.length).trim()
       if (dest.isNotBlank() && dest.lowercase(Locale.US) != "settings") {
@@ -225,7 +439,19 @@ class AssistantAgentCommandRouter @Inject constructor() {
       }
     }
 
-    val bengaliMarkers = listOf("যাওয়ার রাস্তা দেখাও", "যাবার রাস্তা দেখাও", "যাওয়ার রাস্তা", "রাস্তা দেখাও", "কিভাবে যাব", "কীভাবে যাব", "ম্যাপে দেখাও")
+    val bengaliMarkers =
+      listOf(
+        "যাওয়ার রাস্তা দেখাও",
+        "যাবার রাস্তা দেখাও",
+        "যাওয়ার রাস্তা",
+        "রাস্তা দেখাও",
+        "কিভাবে যাব",
+        "কীভাবে যাব",
+        "ম্যাপে দেখাও",
+        "গুগল ম্যাপস অন করে দাও",
+        "ম্যাপস অন করে দাও",
+        "ম্যাপ অন করে দাও",
+      )
     val matchedMarker = bengaliMarkers.firstOrNull { it in clean }
     if (matchedMarker != null) {
       val dest =
@@ -233,6 +459,8 @@ class AssistantAgentCommandRouter @Inject constructor() {
           .replace(matchedMarker, "")
           .replace("এ ", " ")
           .replace("তে ", " ")
+          .replace("আমি", "")
+          .replace("যাব", "")
           .trim()
           .ifBlank { clean }
       return AgentCommandIntent.NavigateMaps(destination = dest, turnByTurn = true)

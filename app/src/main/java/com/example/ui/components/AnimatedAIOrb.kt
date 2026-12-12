@@ -71,7 +71,8 @@ fun AnimatedAIOrb(
       reducedMotion = reducedMotion,
       lowPowerMode = lowPowerMode,
       orbSize = orbSize,
-      showCenterSparkle = true,
+      showCenterSparkle = false,
+      pureSmokeGlassStyle = true,
       reactiveFrame = reactiveFrame,
     )
   }

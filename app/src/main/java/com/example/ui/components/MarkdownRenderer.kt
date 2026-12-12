@@ -216,70 +216,11 @@ private fun MarkdownComparisonTable(
   rows: List<List<String>>,
   textColor: Color,
 ) {
-  val colors = LocalMousomiColors.current
-  val surfaceBg = if (colors.isDark) GoogleAiModeSurfaceDark else MaterialTheme.colorScheme.surface
-  val headerBg = if (colors.isDark) GoogleAiModeCardDark else Color(0xFFE8F0FE)
-  val borderCol =
-    if (colors.isDark) Color.White.copy(alpha = 0.12f)
-    else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-  val colCount = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
-
-  Surface(
-    shape = RoundedCornerShape(14.dp),
-    color = surfaceBg,
-    border = BorderStroke(1.dp, borderCol),
-    modifier = Modifier.fillMaxWidth().testTag("markdown_comparison_table"),
-  ) {
-    Column(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-      Row(
-        modifier =
-          Modifier
-            .width(IntrinsicSize.Max)
-            .background(headerBg)
-            .padding(vertical = 8.dp, horizontal = 6.dp),
-      ) {
-        for (c in 0 until colCount) {
-          val cellText = headers.getOrElse(c) { "" }
-          Text(
-            text = remember(cellText, textColor) { renderInlineMarkdown(cellText, textColor) },
-            color = textColor,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.widthIn(min = 96.dp, max = 210.dp).padding(horizontal = 8.dp),
-          )
-        }
-      }
-      HorizontalDivider(color = borderCol)
-      rows.forEachIndexed { rIdx, row ->
-        val rowBg =
-          if (rIdx % 2 == 1) {
-            if (colors.isDark) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.025f)
-          } else {
-            Color.Transparent
-          }
-        Row(
-          modifier =
-            Modifier
-              .width(IntrinsicSize.Max)
-              .background(rowBg)
-              .padding(vertical = 8.dp, horizontal = 6.dp),
-        ) {
-          for (c in 0 until colCount) {
-            val cellText = row.getOrElse(c) { "" }
-            Text(
-              text = remember(cellText, textColor) { renderInlineMarkdown(cellText, textColor) },
-              color = textColor.copy(alpha = 0.92f),
-              style = MaterialTheme.typography.bodySmall,
-              modifier = Modifier.widthIn(min = 96.dp, max = 210.dp).padding(horizontal = 8.dp),
-            )
-          }
-        }
-        if (rIdx < rows.lastIndex) {
-          HorizontalDivider(color = borderCol.copy(alpha = 0.6f))
-        }
-      }
-    }
-  }
+  ComparisonTableBlock(
+    headers = headers,
+    rows = rows,
+    textColor = textColor,
+  )
 }
 
 @Composable
@@ -527,7 +468,7 @@ private fun splitMarkdownSegments(raw: String): List<MarkdownSegment> {
   return result
 }
 
-private fun renderInlineMarkdown(text: String, baseColor: Color): AnnotatedString {
+internal fun renderInlineMarkdown(text: String, baseColor: Color): AnnotatedString {
   return buildAnnotatedString {
     val lines = text.lines()
     lines.forEachIndexed { lineIdx, rawLine ->
