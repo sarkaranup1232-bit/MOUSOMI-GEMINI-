@@ -181,8 +181,6 @@ object MousomiDesignTokens {
         listOf(GoogleBlue, NeonViolet, GoogleRed, GoogleYellow, GoogleGreen, GoogleBlue)
       NeonComposerState.AI_SPEAKING ->
         listOf(GoogleGreen, NeonCyan, GoogleBlue, GoogleYellow, GoogleGreen)
-      NeonComposerState.IMAGE_GENERATING ->
-        listOf(NeonMagenta, NeonPink, NeonPurple, WarmAmber, SubtleGold, NeonCyan, NeonMagenta)
       NeonComposerState.COMPLETED ->
         listOf(GoogleGreen, NeonCyan, SubtleGold, GoogleGreen)
       NeonComposerState.ERROR ->
@@ -450,7 +448,6 @@ fun NeonChatComposer(
   showDragHandle: Boolean = false,
   operatingMode: OperatingMode = OperatingMode.NORMAL_CHAT,
   onSelectOperatingMode: (OperatingMode) -> Unit = {},
-  onOpenImageStudio: () -> Unit = {},
   onSelectMode: (InputMode) -> Unit,
   onInputChanged: (String) -> Unit,
   onOpenAttachments: () -> Unit,
@@ -501,7 +498,6 @@ fun NeonChatComposer(
     effectiveState in
       setOf(
         NeonComposerState.AI_THINKING,
-        NeonComposerState.IMAGE_GENERATING,
         NeonComposerState.VOICE_ACTIVE,
         NeonComposerState.AI_SPEAKING,
         NeonComposerState.ERROR,
@@ -529,7 +525,6 @@ fun NeonChatComposer(
                   durationMillis =
                     when (effectiveState) {
                       NeonComposerState.AI_THINKING,
-                      NeonComposerState.IMAGE_GENERATING,
                       NeonComposerState.VOICE_ACTIVE,
                       NeonComposerState.ERROR -> 1750
                       NeonComposerState.AI_SPEAKING -> 2200
@@ -723,68 +718,7 @@ fun NeonChatComposer(
         },
         testTag = "mode_task_button",
       )
-
-      // Restored Create Image chip & Image Studio entry point right on composer strip
-      Surface(
-        onClick = { onContextualAction("create_image") },
-        shape = CircleShape,
-        color = colors.activeChipContainer,
-        border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.45f)),
-        modifier = Modifier.testTag("context_chip_create_image"),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.AutoAwesome,
-            contentDescription = null,
-            tint = NeonMagenta,
-            modifier = Modifier.size(14.dp),
-          )
-          Text(
-            text = stringResource(R.string.create_image_chip),
-            color = onBg,
-            style = MaterialTheme.typography.labelLarge,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-          )
-        }
-      }
-
-      Surface(
-        onClick = onOpenImageStudio,
-        shape = CircleShape,
-        color = colors.activeChipContainer,
-        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
-        modifier = Modifier.testTag("context_chip_image_studio"),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.AutoFixHigh,
-            contentDescription = null,
-            tint = NeonCyan,
-            modifier = Modifier.size(14.dp),
-          )
-          Text(
-            text = stringResource(R.string.image_studio_title),
-            color = onBg,
-            style = MaterialTheme.typography.labelLarge,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-          )
-        }
-      }
-        Spacer(modifier = Modifier.width(6.dp))
+      Spacer(modifier = Modifier.width(6.dp))
       }
     }
 
@@ -1075,9 +1009,7 @@ fun NeonChatComposer(
                 } else {
                   GeminiFourPointSparkle(
                     size = 21.dp,
-                    animated =
-                      effectiveState == NeonComposerState.AI_THINKING ||
-                        effectiveState == NeonComposerState.IMAGE_GENERATING,
+                    animated = effectiveState == NeonComposerState.AI_THINKING,
                   )
                 }
               }

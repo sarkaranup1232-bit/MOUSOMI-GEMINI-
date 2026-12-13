@@ -231,7 +231,6 @@ fun orbActionVisuals(action: OrbPopupAction): Pair<ImageVector, Color> =
     OrbPopupAction.QUICK_ASK -> Icons.Outlined.Bolt to WarmAmber
     OrbPopupAction.OPEN_CAMERA -> Icons.Outlined.CameraAlt to NeonGreen
     OrbPopupAction.ANALYZE_IMAGE -> Icons.Outlined.ImageSearch to NeonCyan
-    OrbPopupAction.GENERATE_IMAGE -> Icons.Outlined.AutoAwesome to NeonMagenta
     OrbPopupAction.SCREEN_ASSISTANT -> Icons.AutoMirrored.Outlined.ScreenShare to ElectricBlue
     OrbPopupAction.DEEP_RESEARCH -> Icons.Outlined.Science to NeonGreen
     OrbPopupAction.DEVICE_ACTIONS -> Icons.Outlined.Apps to NeonPurple

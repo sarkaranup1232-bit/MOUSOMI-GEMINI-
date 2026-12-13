@@ -69,7 +69,8 @@ data class GeminiInlineData(
 
 @Serializable
 data class GeminiThinkingConfig(
-  val thinkingLevel: String,
+  val thinkingBudget: Int? = null,
+  val includeThoughts: Boolean? = null,
 )
 
 @Serializable

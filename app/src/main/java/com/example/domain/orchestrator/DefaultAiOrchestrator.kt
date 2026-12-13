@@ -27,6 +27,7 @@ import com.example.domain.model.RoutingDecision
 import com.example.domain.model.TokenUsage
 import com.example.domain.model.VerifiedModelCatalog
 import com.example.domain.repository.SettingsRepository
+import com.example.core.device.AndroidSystemService
 import java.io.IOException
 import com.example.domain.router.DefaultModelRouter
 import com.example.domain.router.ModelRouter
@@ -55,6 +56,7 @@ class DefaultAiOrchestrator @Inject constructor(
   private val richLinkResolver: RichLinkResolver? = null,
   private val taskExecutionEngine: TaskExecutionEngine? = null,
   private val usageTracker: UsageAndCostTracker? = null,
+  private val androidSystemService: AndroidSystemService? = null,
 ) : AiOrchestrator {
 
   // Backward-compatible constructor for isolated Phase 2 unit tests
@@ -104,8 +106,8 @@ class DefaultAiOrchestrator @Inject constructor(
     }
 
     val isImageStudioSelected =
-      request.requestedModelId == com.example.domain.model.VerifiedModelCatalog.IMAGE_STUDIO_SLOT_ID ||
-        request.requestedModelId == com.example.domain.model.VerifiedModelCatalog.POLLINATIONS_FLUX_ID ||
+      request.requestedModelId == "image_studio" ||
+        request.requestedModelId == "pollinations_flux" ||
         request.requestedModelId == "GEMINI_IMAGE_STUDIO"
 
     val isExplicitSketchWithPhoto =
@@ -409,6 +411,8 @@ class DefaultAiOrchestrator @Inject constructor(
         intent == IntelligenceIntent.LIVE_SEARCH &&
           activeModel.capabilities.supportsGoogleSearchGrounding &&
           preBlocksWithTasks.none { it is ResponseBlock.SourceCitations }
+      val needsMapsGrounding = intent == IntelligenceIntent.MAPS_SEARCH
+      val userGpsLatLng = if (needsMapsGrounding) androidSystemService?.getForegroundLatLngOrNull() else null
       withTimeout(90_000L) {
         streamProvider
           .streamChat(
@@ -423,6 +427,8 @@ class DefaultAiOrchestrator @Inject constructor(
                   intent == IntelligenceIntent.DIRECT_CHAT ||
                   effectiveTaskMode,
               enableGoogleSearchGrounding = needsStreamSearchGrounding,
+              enableGoogleMapsGrounding = needsMapsGrounding,
+              userLatLng = userGpsLatLng,
               highReasoning = decision.operatingMode == OperatingMode.ANALYSIS_THINK,
             )
           )

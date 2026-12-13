@@ -406,7 +406,7 @@ class GeminiGroundingSearchProvider @Inject constructor(
           )
         }
       val modelId =
-        settings.hydrogenBackingModelId.ifBlank { VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID }
+        VerifiedModelCatalog.normalizeGeminiModelId(settings.hydrogenBackingModelId)
       val resp =
         RetryPolicy.withExponentialBackoff {
           geminiApiService.generateContent(

@@ -159,13 +159,8 @@ class DefaultModelRouter @Inject constructor(
     val hasFirebaseAi = firebaseAiLogicService?.isAvailable() == true
     val hasGemini = useProxy || settings.geminiApiKey.isNotBlank() || hasFirebaseAi
     val hasGroq = useProxy || settings.groqApiKey.isNotBlank()
-    val reqPre = requestedModelId?.trim().orEmpty()
-    val isPollinationsStudio =
-      reqPre == VerifiedModelCatalog.POLLINATIONS_FLUX_ID ||
-        reqPre == VerifiedModelCatalog.IMAGE_STUDIO_SLOT_ID ||
-        reqPre == "GEMINI_IMAGE_STUDIO"
 
-    if (!hasGemini && !hasGroq && !isPollinationsStudio) {
+    if (!hasGemini && !hasGroq) {
       return Result.failure(
         IllegalStateException(
           "No API key or backend proxy configured. Open Settings to add a Gemini or Groq key."
@@ -174,7 +169,6 @@ class DefaultModelRouter @Inject constructor(
     }
 
     val hydrogenSpec = VerifiedModelCatalog.createHydrogenSpec(settings.hydrogenBackingModelId)
-    val imageSpec = VerifiedModelCatalog.createImageStudioSpec(settings.imageModelId)
     val flashLiteSpec = VerifiedModelCatalog.geminiFlashLite
     val liveAudioSpec = VerifiedModelCatalog.geminiLiveAudio
     val groqReasoningSpec = VerifiedModelCatalog.createGroqReasoningSpec(settings.groqReasoningModelId)
@@ -193,7 +187,7 @@ class DefaultModelRouter @Inject constructor(
         if (hasImages && !explicitSpec.capabilities.supportsVision) {
           return Result.failure(
             IllegalStateException(
-              "${explicitSpec.displayName} (${explicitSpec.id}) does not support image/vision input. Please switch to a vision-capable model such as Gemini 4 Hydrogen or a Groq vision model."
+              "${explicitSpec.displayName} (${explicitSpec.id}) does not support image/vision input. Please switch to a vision-capable model such as ${hydrogenSpec.displayName} or a Groq vision model."
             )
           )
         }
@@ -208,8 +202,6 @@ class DefaultModelRouter @Inject constructor(
 
         val providerReady =
           useProxy ||
-            explicitSpec.id == VerifiedModelCatalog.POLLINATIONS_FLUX_ID ||
-            explicitSpec.selectorSlotId == VerifiedModelCatalog.IMAGE_STUDIO_SLOT_ID ||
             (explicitSpec.provider == ProviderType.GEMINI && hasGemini) ||
             (explicitSpec.provider == ProviderType.GROQ && hasGroq)
 
@@ -241,7 +233,7 @@ class DefaultModelRouter @Inject constructor(
 
     val preferredOrder: List<AiModelSpec> =
       when {
-        hasImages -> listOf(hydrogenSpec, flashLiteSpec, groqReasoningSpec, imageSpec)
+        hasImages -> listOf(hydrogenSpec, flashLiteSpec, groqReasoningSpec)
         operatingMode == OperatingMode.DEEP_RESEARCH ||
           operatingMode == OperatingMode.GOOGLE_AI_SEARCH ||
           operatingMode == OperatingMode.LATEST_NEWS ->
@@ -300,7 +292,6 @@ class DefaultModelRouter @Inject constructor(
 
   private fun resolveExplicitSpec(req: String, settings: AppSettings): AiModelSpec? {
     val hydrogenSpec = VerifiedModelCatalog.createHydrogenSpec(settings.hydrogenBackingModelId)
-    val imageSpec = VerifiedModelCatalog.createImageStudioSpec(settings.imageModelId)
     val groqReasoningSpec = VerifiedModelCatalog.createGroqReasoningSpec(settings.groqReasoningModelId)
     val groqHelperSpec = VerifiedModelCatalog.createGroqHelperGuardSpec(settings.groqHelperGuardModelId)
     return when (req) {
@@ -313,15 +304,7 @@ class DefaultModelRouter @Inject constructor(
       VerifiedModelCatalog.BALANCED_CODING_36_ID -> VerifiedModelCatalog.createFlash36Spec()
       VerifiedModelCatalog.FAST_FLASH_LITE_31_ID -> VerifiedModelCatalog.createFlashLite31Spec()
       VerifiedModelCatalog.REALTIME_VOICE_38_MODEL_ID -> VerifiedModelCatalog.createLiveVoice38Spec()
-      VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
-      VerifiedModelCatalog.TTS_38_FLASH_LITE_MODEL_ID,
-      VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID -> VerifiedModelCatalog.createTtsSpec(req)
-      VerifiedModelCatalog.POLLINATIONS_FLUX_ID -> VerifiedModelCatalog.createPollinationsFluxSpec()
-      VerifiedModelCatalog.IMAGE_STUDIO_SLOT_ID, "GEMINI_IMAGE_STUDIO", imageSpec.id,
-      VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
-      VerifiedModelCatalog.DEPRECATED_IMAGE_MODEL_ID,
-      VerifiedModelCatalog.FLASH_LITE_31_IMAGE_MODEL_ID,
-      VerifiedModelCatalog.PRO_3_IMAGE_MODEL_ID -> imageSpec
+      VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID -> VerifiedModelCatalog.createTtsSpec(req)
       VerifiedModelCatalog.FLASH_LITE_SLOT_ID, "GEMINI_FLASH_LITE", "GEMINI_FLASH",
       VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID ->
         VerifiedModelCatalog.geminiFlashLite
@@ -355,7 +338,7 @@ class DefaultModelRouter @Inject constructor(
     if (clean.isEmpty()) return null
     val lower = clean.lowercase()
     return when {
-      lower.startsWith("gemini") || lower.contains("imagen") || lower.contains("nano-banana") ->
+      lower.startsWith("gemini") ->
         VerifiedModelCatalog.createHydrogenSpec(clean)
       lower.contains("llama") ||
         lower.contains("qwen") ||

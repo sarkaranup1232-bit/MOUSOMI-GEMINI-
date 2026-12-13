@@ -96,8 +96,6 @@ object OrbRenderingEngine {
         listOf(Color(0xFFE0F2FE), Color(0xFF93C5FD), Color(0xFFC4B5FD), Color(0xFFFFFFFF), Color(0xFFE0F2FE))
       mode == OrbVisualMode.SPEAKING ->
         listOf(Color(0xFFFFFFFF), Color(0xFFCCFBF1), Color(0xFFBAE6FD), Color(0xFFE0F7FA), Color(0xFFFFFFFF))
-      mode == OrbVisualMode.IMAGE_GENERATION ->
-        listOf(NeonMagenta, NeonPink, WarmAmber, SubtleGold, NeonCyan, NeonMagenta)
       mode == OrbVisualMode.SUCCESS ->
         listOf(Color(0xFFD1FAE5), NeonGreen, NeonCyan, Color(0xFFFFFFFF))
       mode == OrbVisualMode.ERROR ->

@@ -12,8 +12,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.ai.firebase.FirebaseAiLogicService
-import com.example.ai.image.ImageStorageManager
-import com.example.ai.media.VideoAndMusicGenerationService
 import com.example.ai.provider.OneTapApiActivationService
 import com.example.core.accessibility.AccessibilityActionResult
 import com.example.core.accessibility.AccessibilityAgentController
@@ -48,7 +46,7 @@ import com.example.core.device.SoundFixAudioEngine
 import com.example.core.device.TorchController
 import com.example.core.device.TorchToggleResult
 import com.example.core.image.ImageProcessor
-import com.example.core.image.ImageStudioFacade
+import com.example.core.image.LocalPhotoEditorEngine
 import com.example.core.navigation.JourneyNavigationGuideEngine
 import com.example.core.notifications.NotificationIntelligenceEngine
 import com.example.core.performance.SmartPerformanceMonitor
@@ -111,7 +109,6 @@ import com.example.domain.model.AppSettings
 import com.example.domain.model.AutomationTaskRecord
 import com.example.domain.model.AutomationWorkflowType
 import com.example.domain.model.CapabilityActivationBadge
-import com.example.domain.model.BackgroundReplaceStyle
 import com.example.domain.model.ConnectionMode
 import com.example.domain.model.DetectedProviderKind
 import com.example.domain.model.DomainMessage
@@ -119,13 +116,8 @@ import com.example.domain.model.DrawingTool
 import com.example.domain.model.EdgeLightConfig
 import com.example.domain.model.FloatingOrbConfig
 import com.example.domain.model.GeneratedImageResult
-import com.example.domain.model.GeneratedMusicResult
-import com.example.domain.model.GeneratedVideoResult
-import com.example.domain.model.ImageAdjustmentParams
-import com.example.domain.model.ImageEditFeatureType
 import com.example.domain.model.ImageGenerationStatus
 import com.example.domain.model.ImageProcessingSource
-import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.LensAnalysisResult
 import com.example.domain.model.LensFollowUpTurn
 import com.example.domain.model.LiveDiscoveredModel
@@ -143,7 +135,6 @@ import com.example.domain.model.OperatingMode
 import com.example.domain.model.OrbPopupAction
 import com.example.domain.model.OrbQuickAction
 import com.example.domain.model.PendingMediaItem
-import com.example.domain.model.PosterDesignSpec
 import com.example.domain.model.PrivacyAndPerformanceConfig
 import com.example.domain.model.ProcessedImagePayload
 import com.example.domain.model.ProviderTestReport
@@ -172,7 +163,6 @@ import com.example.ui.model.AttachmentPreview
 import com.example.ui.model.ChatMessage
 import com.example.ui.model.InputMode
 import com.example.ui.model.MousomiUiState
-import com.example.ui.model.PendingPaidImageConfirmation
 import com.example.ui.model.SuggestionIconType
 import com.example.ui.model.SuggestionItem
 import com.example.ui.theme.AppThemeMode
@@ -215,7 +205,6 @@ class MousomiViewModel @Inject constructor(
   private val operationsRepository: Part4OperationsRepository? = null,
   private val performanceMonitor: SmartPerformanceMonitor? = null,
   private val part5Repository: Part5Repository? = null,
-  private val imageStorageManager: ImageStorageManager? = null,
   private val permissionManager: PermissionManager? = null,
   private val emergencyStopController: EmergencyStopController? = null,
   private val deviceActionExecutor: DeviceActionExecutor? = null,
@@ -228,7 +217,7 @@ class MousomiViewModel @Inject constructor(
   private val oneTapApiActivationService: OneTapApiActivationService? = null,
   private val authGateway: OptionalAuthGateway? = null,
   private val firestoreSync: FirestoreCloudSyncRepository? = null,
-  private val videoAndMusicService: VideoAndMusicGenerationService? = null,
+  private val localPhotoEditorEngine: LocalPhotoEditorEngine? = null,
   private val firebaseAiLogicService: FirebaseAiLogicService? = null,
   private val screenSelectionManager: ScreenSelectionManager? = null,
   private val selectionGeometryEngine: SelectionGeometryEngine? = null,
@@ -252,7 +241,6 @@ class MousomiViewModel @Inject constructor(
   private val preferenceDiscoveryEngine: PreferenceDiscoveryEngine? = null,
   private val hotwordCapabilityManager: HotwordCapabilityManager? = null,
   private val calendarReminderService: CalendarReminderService? = null,
-  private val imageStudioFacade: ImageStudioFacade? = null,
   private val torchController: TorchController? = null,
   private val soundFixAudioEngine: SoundFixAudioEngine? = null,
   private val modelManager: ModelManager? = null,
@@ -287,7 +275,6 @@ class MousomiViewModel @Inject constructor(
     operationsRepository = null,
     performanceMonitor = null,
     part5Repository = null,
-    imageStorageManager = null,
     permissionManager = null,
     emergencyStopController = null,
     deviceActionExecutor = null,
@@ -300,7 +287,7 @@ class MousomiViewModel @Inject constructor(
     oneTapApiActivationService = null,
     authGateway = null,
     firestoreSync = null,
-    videoAndMusicService = null,
+    localPhotoEditorEngine = null,
     firebaseAiLogicService = null,
     screenSelectionManager = null,
     selectionGeometryEngine = null,
@@ -324,7 +311,6 @@ class MousomiViewModel @Inject constructor(
     preferenceDiscoveryEngine = null,
     hotwordCapabilityManager = null,
     calendarReminderService = null,
-    imageStudioFacade = null,
     torchController = null,
     soundFixAudioEngine = null,
     modelManager = null,
@@ -383,7 +369,6 @@ class MousomiViewModel @Inject constructor(
   private var liveSessionStartedAtMs: Long? = null
   private var liveSessionTurnsCount: Int = 0
   private var silentRetryCount: Int = 0
-  private var nextRequestImageGenFlag: Boolean = false
   private var nextRequestDeepResearchFlag: Boolean = false
   private var pendingOpenLiveAfterPermission: Boolean = false
   private var pendingLiveGreeting: Boolean = false
@@ -692,9 +677,6 @@ class MousomiViewModel @Inject constructor(
         val savedOpMode =
           runCatching { OperatingMode.valueOf(settings.operatingModeName) }
             .getOrDefault(OperatingMode.NORMAL_CHAT)
-        val savedQuality =
-          runCatching { ImageQualityPreset.valueOf(settings.imageQualityPresetName) }
-            .getOrDefault(ImageQualityPreset.STANDARD)
         notificationEngine?.updateConfig(settings.notificationConfig)
         screenShareSessionManager?.updateConfig(settings.screenIntelligenceConfig)
         performanceMonitor?.schedulePeriodicCacheCleanup(settings.privacyPerformanceConfig.autoCleanupTempFiles)
@@ -721,14 +703,9 @@ class MousomiViewModel @Inject constructor(
             elevenLabsVoiceId = settings.elevenLabsVoiceId,
             elevenLabsModelId = settings.elevenLabsModelId,
             elevenLabsVoiceName = settings.elevenLabsVoiceName,
-            cloudflareAccountId = settings.cloudflareAccountId,
-            cloudflareApiToken = settings.cloudflareApiToken,
-            strictFreeImageOnly = settings.strictFreeImageOnly,
-            allowPaidImageFallbackApproved = settings.allowPaidImageFallbackApproved,
             hydrogenBackingModelId = settings.hydrogenBackingModelId,
             groqReasoningModelId = settings.groqReasoningModelId,
             groqHelperGuardModelId = settings.groqHelperGuardModelId,
-            imageModelId = settings.imageModelId,
             externalSearchUrl = settings.externalSearchUrl,
             externalSearchApiKey = settings.externalSearchApiKey,
             analyticsSandboxEnabled = settings.analyticsSandboxEnabled,
@@ -743,11 +720,8 @@ class MousomiViewModel @Inject constructor(
             activationResult = hydratedActivation,
             availableTtsVoices = voiceController.getAvailableVoices(settings.voicePreferences.preferredLanguage),
             selectedTtsModelId = settings.selectedTtsModelId,
-            imageQualityPreset = savedQuality,
             allowAutomaticModelFallback = settings.allowAutomaticModelFallback,
-            paidEndpointsAuthorized = settings.paidEndpointsAuthorized,
             useLocalDevProxy = settings.useLocalDevProxy,
-            imageStudioState = current.imageStudioState.copy(qualityPreset = savedQuality),
             isWakeStandbyActive = settings.voicePreferences.wakeStandbyEnabled,
             savedMiniApps = decodeMiniApps(settings.savedMiniAppsJson),
           )
@@ -1033,18 +1007,6 @@ class MousomiViewModel @Inject constructor(
       viewModelScope.launch {
         acc.state.collectLatest { accState ->
           _uiState.update { it.copy(accessibilityState = accState) }
-        }
-      }
-    }
-    imageStudioFacade?.batchProcessor?.let { batch ->
-      viewModelScope.launch {
-        batch.items.collectLatest { items ->
-          _uiState.update { it.copy(batchImageItems = items) }
-        }
-      }
-      viewModelScope.launch {
-        batch.isRunning.collectLatest { running ->
-          _uiState.update { it.copy(isBatchRunning = running) }
         }
       }
     }
@@ -1484,30 +1446,15 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onSelectFlagshipModelMode(modelId: String, option: AiModelOption) {
+    val normalized = VerifiedModelCatalog.normalizeGeminiModelId(modelId)
+    val flagshipName = VerifiedModelCatalog.createHydrogenSpec(normalized).displayName
     _uiState.update { state ->
-      when (modelId) {
-        VerifiedModelCatalog.POLLINATIONS_FLUX_ID ->
-          state.copy(
-            selectedModel = AiModelOption.GEMINI_IMAGE_STUDIO,
-            imageModelId = VerifiedModelCatalog.POLLINATIONS_FLUX_ID,
-            resolvedAutoModelName = "Pollinations.ai • Flux Studio",
-            isModelMenuOpen = false,
-          )
-        else -> {
-          val flagshipName =
-            when (modelId) {
-              VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID -> VerifiedModelCatalog.createFlash38Spec().displayName
-              VerifiedModelCatalog.BALANCED_CODING_36_ID -> VerifiedModelCatalog.createFlash36Spec().displayName
-              else -> VerifiedModelCatalog.createHydrogenSpec(modelId).displayName
-            }
-          state.copy(
-            selectedModel = option,
-            hydrogenBackingModelId = modelId,
-            resolvedAutoModelName = flagshipName,
-            isModelMenuOpen = false,
-          )
-        }
-      }
+      state.copy(
+        selectedModel = option,
+        hydrogenBackingModelId = normalized,
+        resolvedAutoModelName = flagshipName,
+        isModelMenuOpen = false,
+      )
     }
     persistCurrentSettings()
   }
@@ -1660,9 +1607,6 @@ class MousomiViewModel @Inject constructor(
       "open_image_tools" -> {
         _uiState.update { it.copy(isImageToolsSheetOpen = true) }
       }
-      "open_image_studio" -> {
-        openImageStudio(ImageEditFeatureType.TEXT_TO_IMAGE)
-      }
       "open_more_tools" -> {
         _uiState.update { it.copy(isMoreToolsSheetOpen = true) }
       }
@@ -1676,15 +1620,6 @@ class MousomiViewModel @Inject constructor(
             isMoreToolsSheetOpen = false,
             isImageToolsSheetOpen = false,
             pendingStartScreenSelection = true,
-          )
-        }
-      }
-      "generate_image", "create_image" -> {
-        nextRequestImageGenFlag = true
-        _uiState.update {
-          it.copy(
-            isImageToolsSheetOpen = false,
-            inputText = it.inputText.ifBlank { "Generate a high-detail illustration of " },
           )
         }
       }
@@ -1763,11 +1698,6 @@ class MousomiViewModel @Inject constructor(
       "add_text" -> {
         ensureEditTargetFromLatestContext()
         _uiState.update { it.copy(isImageToolsSheetOpen = false, inputText = "Add clean typographic text saying \"\"") }
-      }
-      "create_variations" -> {
-        ensureEditTargetFromLatestContext()
-        nextRequestImageGenFlag = true
-        _uiState.update { it.copy(isImageToolsSheetOpen = false, inputText = "Create 3 creative visual variations based on ") }
       }
       "remove_obj" -> {
         ensureEditTargetFromLatestContext()
@@ -1877,7 +1807,7 @@ class MousomiViewModel @Inject constructor(
   fun onSaveGeneratedImage(image: GeneratedImageResult) {
     if (image.filePath.isBlank()) return
     viewModelScope.launch {
-      val res = imageStorageManager?.saveToGallery(image.filePath, image.prompt)
+      val res = localPhotoEditorEngine?.saveToGallery(image.filePath, image.prompt)
       val toast =
         res?.fold(
           onSuccess = { "Saved image v${image.versionNumber} to Pictures/Mousomi AI" },
@@ -1891,8 +1821,7 @@ class MousomiViewModel @Inject constructor(
     if (image.filePath.isBlank()) return
     runCatching {
       val uri =
-        imageStorageManager?.getShareableContentUri(image.filePath)
-          ?: FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(image.filePath))
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(image.filePath))
       val intent =
         Intent(Intent.ACTION_SEND).apply {
           type = image.mimeType.ifBlank { "image/png" }
@@ -1903,83 +1832,6 @@ class MousomiViewModel @Inject constructor(
       context.startActivity(Intent.createChooser(intent, "Share Mousomi Image"))
     }.onFailure { err ->
       _uiState.update { it.copy(statusToastMessage = "Unable to share image: ${err.localizedMessage}") }
-    }
-  }
-
-  fun onRegenerateGeneratedImage(image: GeneratedImageResult) {
-    if (_uiState.value.isGenerating) return
-    val prompt = image.editInstruction ?: image.prompt
-    viewModelScope.launch {
-      executePrompt(
-        conversationId = _uiState.value.activeConversationId,
-        prompt = prompt,
-        attachments = emptyList(),
-        imageGenerationRequested = true,
-      )
-    }
-  }
-
-  fun onSaveGeneratedVideo(video: GeneratedVideoResult) {
-    if (video.filePath.isBlank()) return
-    viewModelScope.launch {
-      val res = videoAndMusicService?.saveVideoToGallery(video.filePath, video.prompt)
-      val toast =
-        res?.fold(
-          onSuccess = { "Saved video to Movies/Mousomi AI" },
-          onFailure = { err -> err.message ?: "Unable to save video." },
-        ) ?: "Video stored at: ${video.filePath}"
-      _uiState.update { it.copy(statusToastMessage = toast) }
-    }
-  }
-
-  fun onShareGeneratedVideo(context: Context, video: GeneratedVideoResult) {
-    if (video.filePath.isBlank()) return
-    runCatching {
-      val uri =
-        videoAndMusicService?.getShareableMediaUri(video.filePath)
-          ?: FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(video.filePath))
-      val intent =
-        Intent(Intent.ACTION_SEND).apply {
-          type = video.mimeType.ifBlank { "video/mp4" }
-          putExtra(Intent.EXTRA_STREAM, uri)
-          putExtra(Intent.EXTRA_TEXT, video.prompt)
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-      context.startActivity(Intent.createChooser(intent, "Share Mousomi Video"))
-    }.onFailure { err ->
-      _uiState.update { it.copy(statusToastMessage = "Unable to share video: ${err.localizedMessage}") }
-    }
-  }
-
-  fun onSaveGeneratedMusic(music: GeneratedMusicResult) {
-    if (music.filePath.isBlank()) return
-    viewModelScope.launch {
-      val res = videoAndMusicService?.saveAudioToMusicFolder(music.filePath, music.prompt, music.mimeType)
-      val toast =
-        res?.fold(
-          onSuccess = { "Saved audio track to Music/Mousomi AI" },
-          onFailure = { err -> err.message ?: "Unable to save audio track." },
-        ) ?: "Audio stored at: ${music.filePath}"
-      _uiState.update { it.copy(statusToastMessage = toast) }
-    }
-  }
-
-  fun onShareGeneratedMusic(context: Context, music: GeneratedMusicResult) {
-    if (music.filePath.isBlank()) return
-    runCatching {
-      val uri =
-        videoAndMusicService?.getShareableMediaUri(music.filePath)
-          ?: FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(music.filePath))
-      val intent =
-        Intent(Intent.ACTION_SEND).apply {
-          type = music.mimeType.ifBlank { "audio/*" }
-          putExtra(Intent.EXTRA_STREAM, uri)
-          putExtra(Intent.EXTRA_TEXT, music.prompt)
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-      context.startActivity(Intent.createChooser(intent, "Share Mousomi Music"))
-    }.onFailure { err ->
-      _uiState.update { it.copy(statusToastMessage = "Unable to share music: ${err.localizedMessage}") }
     }
   }
 
@@ -2008,9 +1860,7 @@ class MousomiViewModel @Inject constructor(
     val trimmed = state.inputText.trim()
     val attachments = state.pendingAttachments
     val editTarget = state.activeEditTarget
-    val requestImgGen = nextRequestImageGenFlag
     val requestDeepResearch = nextRequestDeepResearchFlag
-    nextRequestImageGenFlag = false
     nextRequestDeepResearchFlag = false
 
     if (trimmed.isEmpty() && attachments.isEmpty() && editTarget == null) return
@@ -2175,46 +2025,6 @@ class MousomiViewModel @Inject constructor(
               return@launch
             }
           }
-          is PlannedAgentOutcome.ImageGenerationRequested -> {
-            val snapshot = _uiState.value
-            val isPureT2I = attachments.isEmpty() && editTarget == null
-            if (needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = isPureT2I)) {
-              val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-              _uiState.update {
-                it.copy(
-                  pendingPaidImageConfirmation =
-                    PendingPaidImageConfirmation(
-                      prompt = trimmed,
-                      modelId = modelId,
-                      qualityPreset = snapshot.imageQualityPreset,
-                      estimatedCostLabel = snapshot.imageQualityPreset.estimatedCostLabel,
-                      fromImageStudio = false,
-                      editTarget = editTarget,
-                      attachments = attachments,
-                      conversationId = state.activeConversationId,
-                    )
-                )
-              }
-              return@launch
-            }
-            imageAttachmentManager?.clearStagingKeepFiles()
-            _uiState.update {
-              it.copy(
-                inputText = "",
-                pendingAttachments = emptyList(),
-                activeEditTarget = null,
-              )
-            }
-            executePrompt(
-              conversationId = state.activeConversationId,
-              prompt = trimmed,
-              attachments = attachments,
-              imageGenerationRequested = true,
-              deepResearchRequested = false,
-              activeEditTarget = editTarget,
-            )
-            return@launch
-          }
           is PlannedAgentOutcome.LaunchCommand -> {
             if (attachments.isEmpty() && handleRoutedAgentCommand(trimmed, outcome.intent)) {
               return@launch
@@ -2223,27 +2033,6 @@ class MousomiViewModel @Inject constructor(
           PlannedAgentOutcome.ForwardToMultimodalAi -> Unit
         }
 
-        val snapshot = _uiState.value
-        val isImageFlow = requestImgGen || editTarget != null || snapshot.selectedModel == AiModelOption.GEMINI_IMAGE_STUDIO
-        if (isImageFlow && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = attachments.isEmpty() && editTarget == null)) {
-          val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-          _uiState.update {
-            it.copy(
-              pendingPaidImageConfirmation =
-                PendingPaidImageConfirmation(
-                  prompt = trimmed,
-                  modelId = modelId,
-                  qualityPreset = snapshot.imageQualityPreset,
-                  estimatedCostLabel = snapshot.imageQualityPreset.estimatedCostLabel,
-                  fromImageStudio = false,
-                  editTarget = editTarget,
-                  attachments = attachments,
-                  conversationId = state.activeConversationId,
-                )
-            )
-          }
-          return@launch
-        }
         imageAttachmentManager?.clearStagingKeepFiles()
         _uiState.update {
           it.copy(
@@ -2256,7 +2045,6 @@ class MousomiViewModel @Inject constructor(
           conversationId = state.activeConversationId,
           prompt = trimmed,
           attachments = attachments,
-          imageGenerationRequested = requestImgGen,
           deepResearchRequested = requestDeepResearch,
           activeEditTarget = editTarget,
         )
@@ -2302,7 +2090,6 @@ class MousomiViewModel @Inject constructor(
             conversationId = state.activeConversationId,
             prompt = trimmed,
             attachments = attachments,
-            imageGenerationRequested = requestImgGen,
             deepResearchRequested = requestDeepResearch,
             activeEditTarget = editTarget,
           )
@@ -2320,27 +2107,6 @@ class MousomiViewModel @Inject constructor(
       }
     }
 
-    val isImageFlow = requestImgGen || editTarget != null || state.selectedModel == AiModelOption.GEMINI_IMAGE_STUDIO
-    if (isImageFlow && needsPaidImageConfirmationDialog(state, isPureTextToImage = attachments.isEmpty() && editTarget == null)) {
-      val modelId = state.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-      _uiState.update {
-        it.copy(
-          pendingPaidImageConfirmation =
-            PendingPaidImageConfirmation(
-              prompt = trimmed,
-              modelId = modelId,
-              qualityPreset = state.imageQualityPreset,
-              estimatedCostLabel = state.imageQualityPreset.estimatedCostLabel,
-              fromImageStudio = false,
-              editTarget = editTarget,
-              attachments = attachments,
-              conversationId = state.activeConversationId,
-            )
-        )
-      }
-      return
-    }
-
     imageAttachmentManager?.clearStagingKeepFiles()
     _uiState.update {
       it.copy(
@@ -2354,7 +2120,6 @@ class MousomiViewModel @Inject constructor(
         conversationId = state.activeConversationId,
         prompt = trimmed,
         attachments = attachments,
-        imageGenerationRequested = requestImgGen,
         deepResearchRequested = requestDeepResearch,
         activeEditTarget = editTarget,
       )
@@ -2472,11 +2237,9 @@ class MousomiViewModel @Inject constructor(
     prompt: String,
     attachments: List<AttachmentPreview>,
     skipSavingUserTurn: Boolean = false,
-    imageGenerationRequested: Boolean = false,
     deepResearchRequested: Boolean = false,
     activeEditTarget: ActiveEditImageTarget? = null,
     regionOverlayImage: ProcessedImagePayload? = null,
-    paidImageConfirmedByUser: Boolean = false,
   ) {
     activeGenerationJob?.cancel()
     completedPulseJob?.cancel()
@@ -2604,11 +2367,8 @@ class MousomiViewModel @Inject constructor(
                 operatingMode = _uiState.value.operatingMode,
                 pendingMediaItems = pendingMedia,
                 deepResearchRequested = deepResearchRequested,
-                imageGenerationRequested = imageGenerationRequested,
                 activeEditTarget = activeEditTarget,
                 regionOverlayImage = regionOverlayImage,
-                imageQualityPreset = _uiState.value.imageQualityPreset,
-                paidImageConfirmedByUser = paidImageConfirmedByUser,
               )
             )
             .collect { event ->
@@ -2897,7 +2657,6 @@ class MousomiViewModel @Inject constructor(
         onNavigateToLens()
       }
       OrbPopupAction.ANALYZE_IMAGE -> onSelectContextualAction("analyze_image")
-      OrbPopupAction.GENERATE_IMAGE -> onSelectContextualAction("generate_image")
       OrbPopupAction.SCREEN_ASSISTANT -> analyzeLatestScreenFrameOrPrompt(onRequestScreenShare)
       OrbPopupAction.DEEP_RESEARCH -> onSelectContextualAction("deep_research")
       OrbPopupAction.DEVICE_ACTIONS -> {
@@ -2968,15 +2727,6 @@ class MousomiViewModel @Inject constructor(
         }
         is PlannedAgentOutcome.AgentTaskExecuted -> {
           _uiState.update { it.copy(statusToastMessage = planned.report.summaryText) }
-          return@launch
-        }
-        is PlannedAgentOutcome.ImageGenerationRequested -> {
-          executePrompt(
-            conversationId = _uiState.value.activeConversationId,
-            prompt = planned.prompt,
-            attachments = emptyList(),
-            imageGenerationRequested = true,
-          )
           return@launch
         }
         is PlannedAgentOutcome.LaunchCommand -> {
@@ -4484,7 +4234,6 @@ class MousomiViewModel @Inject constructor(
               "Act as a helpful voice shopping advisor$platformNote. Search and compare the top 3-4 options for \"$productQuery\". " +
                 "Include a markdown comparison table (Product | Typical Price | Key Strength | Best For), highlight your #1 recommendation clearly in 2 short sentences suitable for reading aloud, and suggest 3 helpful follow-up questions.",
             attachments = emptyList(),
-            imageGenerationRequested = false,
             deepResearchRequested = false,
             activeEditTarget = null,
           )
@@ -4509,7 +4258,6 @@ class MousomiViewModel @Inject constructor(
         onToggleMiniAppStudio(true)
         true
       }
-      is AgentCommandIntent.GenerateImage -> false
     }
   }
 
@@ -5229,9 +4977,9 @@ class MousomiViewModel @Inject constructor(
       val verifyResult =
         elevenLabsTtsService?.verifyVoiceCredentials(rawKey, sanitizedVoiceId)
           ?: com.example.core.voice.ElevenLabsVerificationResult(
-            success = true,
-            voiceName = "Studio Voice",
-            message = "Activated! Studio Voice is now active across the entire app.",
+            success = false,
+            voiceName = "",
+            message = "ElevenLabs verification service unavailable.",
           )
       if (verifyResult.success) {
         val resolvedVoiceName = verifyResult.voiceName.ifBlank { "Studio Voice" }
@@ -5453,10 +5201,6 @@ class MousomiViewModel @Inject constructor(
 
   fun onUpdateGroqReasoningModelId(id: String) {
     _uiState.update { it.copy(groqReasoningModelId = id, settingsErrorMessage = null) }
-  }
-
-  fun onUpdateImageModelId(id: String) {
-    _uiState.update { it.copy(imageModelId = id, settingsErrorMessage = null) }
   }
 
   fun onUpdateExternalSearchUrl(url: String) {
@@ -6027,6 +5771,38 @@ class MousomiViewModel @Inject constructor(
         return false
       }
     }
+    val normalizedGemini = VerifiedModelCatalog.normalizeGeminiModelId(state.hydrogenBackingModelId)
+    val normalizedGroq = VerifiedModelCatalog.normalizeGroqModelId(state.groqReasoningModelId)
+    val normalizedGroqHelper = VerifiedModelCatalog.normalizeGroqModelId(state.groqHelperGuardModelId, helper = true)
+    val normalizedTts = VerifiedModelCatalog.normalizeTtsModelId(state.selectedTtsModelId)
+    _uiState.update { current ->
+      val updatedState =
+        current.copy(
+          hydrogenBackingModelId = normalizedGemini,
+          groqReasoningModelId = normalizedGroq,
+          groqHelperGuardModelId = normalizedGroqHelper,
+          selectedTtsModelId = normalizedTts,
+          settingsErrorMessage = null,
+        )
+      val snapshot =
+        buildCurrentAppSettingsSnapshot().copy(
+          hydrogenBackingModelId = normalizedGemini,
+          groqReasoningModelId = normalizedGroq,
+          groqHelperGuardModelId = normalizedGroqHelper,
+          selectedTtsModelId = normalizedTts,
+        )
+      updatedState.copy(
+        activationResult =
+          if (current.activationResult.verifiedAtMs != null &&
+            current.geminiApiKey == snapshot.geminiApiKey &&
+            current.groqApiKey == snapshot.groqApiKey
+          ) {
+            current.activationResult
+          } else {
+            deriveActivationResultFromStoredSettings(snapshot, current.hasAudioPermission)
+          }
+      )
+    }
     persistCurrentSettings()
     return true
   }
@@ -6191,22 +5967,18 @@ class MousomiViewModel @Inject constructor(
     val clean = modelId.trim()
     if (clean.isBlank()) return
     _uiState.update {
-      if (VerifiedModelCatalog.isPaidImageModel(clean)) {
+      if (clean.contains("-tts", ignoreCase = true)) {
+        val normalizedTts = VerifiedModelCatalog.normalizeTtsModelId(clean)
         it.copy(
-          imageModelId = clean,
-          strictFreeImageOnly = false,
-          statusToastMessage = "Selected Gemini image model: $clean (Paid Tier)",
-        )
-      } else if (clean.contains("-tts", ignoreCase = true)) {
-        it.copy(
-          selectedTtsModelId = clean,
-          statusToastMessage = "Selected Gemini TTS model: $clean",
+          selectedTtsModelId = normalizedTts,
+          statusToastMessage = "Selected Gemini TTS model: $normalizedTts",
         )
       } else {
+        val normalizedGemini = VerifiedModelCatalog.normalizeGeminiModelId(clean)
         it.copy(
           selectedModel = AiModelOption.GEMINI_4_HYDROGEN,
-          hydrogenBackingModelId = clean,
-          statusToastMessage = "Selected Gemini model: $clean",
+          hydrogenBackingModelId = normalizedGemini,
+          statusToastMessage = "Selected Gemini model: $normalizedGemini",
         )
       }
     }
@@ -6214,7 +5986,7 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onSelectDiscoveredGroqModel(modelId: String) {
-    val clean = modelId.trim()
+    val clean = VerifiedModelCatalog.normalizeGroqModelId(modelId)
     if (clean.isBlank()) return
     _uiState.update {
       it.copy(
@@ -6304,28 +6076,8 @@ class MousomiViewModel @Inject constructor(
     persistCurrentSettings()
   }
 
-  fun onUpdateImageQualityPreset(preset: ImageQualityPreset) {
-    _uiState.update {
-      it.copy(
-        imageQualityPreset = preset,
-        imageStudioState = it.imageStudioState.copy(qualityPreset = preset),
-      )
-    }
-    persistCurrentSettings()
-  }
-
   fun onUpdateAllowAutomaticModelFallback(enabled: Boolean) {
     _uiState.update { it.copy(allowAutomaticModelFallback = enabled) }
-    persistCurrentSettings()
-  }
-
-  fun onUpdatePaidEndpointsAuthorized(authorized: Boolean) {
-    _uiState.update {
-      it.copy(
-        paidEndpointsAuthorized = authorized,
-        allowPaidImageFallbackApproved = authorized || it.allowPaidImageFallbackApproved,
-      )
-    }
     persistCurrentSettings()
   }
 
@@ -6347,63 +6099,6 @@ class MousomiViewModel @Inject constructor(
     viewModelScope.launch {
       usageTracker?.resetAll()
       _uiState.update { it.copy(statusToastMessage = "API usage counters reset.") }
-    }
-  }
-
-  fun onCancelPaidImageExecution() {
-    _uiState.update {
-      it.copy(
-        pendingPaidImageConfirmation = null,
-        statusToastMessage = "Paid image request cancelled.",
-      )
-    }
-  }
-
-  fun onConfirmPaidImageExecution() {
-    val pending = _uiState.value.pendingPaidImageConfirmation ?: return
-    _uiState.update { it.copy(pendingPaidImageConfirmation = null) }
-    if (pending.fromImageStudio) {
-      when (pending.pendingFeature) {
-        ImageEditFeatureType.OBJECT_REMOVE_REPLACE -> onApplyStudioObjectRemove(bypassPaidConfirm = true)
-        ImageEditFeatureType.CREATIVE_AI_EDIT -> onApplyStudioCreativeEdit(bypassPaidConfirm = true)
-        else -> onStudioGenerateFluxImage(remix = pending.remix, bypassPaidConfirm = true)
-      }
-    } else {
-      imageAttachmentManager?.clearStagingKeepFiles()
-      _uiState.update {
-        it.copy(
-          inputText = "",
-          pendingAttachments = emptyList(),
-          activeEditTarget = null,
-        )
-      }
-      viewModelScope.launch {
-        executePrompt(
-          conversationId = pending.conversationId,
-          prompt = pending.prompt,
-          attachments = pending.attachments,
-          imageGenerationRequested = true,
-          activeEditTarget = pending.editTarget,
-          paidImageConfirmedByUser = true,
-        )
-      }
-    }
-  }
-
-  private fun needsPaidImageConfirmationDialog(
-    state: MousomiUiState,
-    isPureTextToImage: Boolean,
-  ): Boolean {
-    val modelId = state.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-    if (!VerifiedModelCatalog.isPaidImageModel(modelId)) return false
-    if (state.paidEndpointsAuthorized) return false
-    if (state.connectionMode == ConnectionMode.BACKEND_PROXY) return false
-    val hasCloudflare = state.cloudflareAccountId.isNotBlank() && state.cloudflareApiToken.isNotBlank()
-    if (hasCloudflare) return false
-    return if (isPureTextToImage) {
-      !state.strictFreeImageOnly && (state.geminiApiKey.isNotBlank() || state.allowPaidImageFallbackApproved)
-    } else {
-      state.geminiApiKey.isNotBlank() || state.allowPaidImageFallbackApproved
     }
   }
 
@@ -6440,7 +6135,6 @@ class MousomiViewModel @Inject constructor(
             listOf(
               CapabilityActivationBadge("chat", "AI Chat", true, "Saved key ready"),
               CapabilityActivationBadge("vision", "Vision & Photos", true, "Saved key ready"),
-              CapabilityActivationBadge("image_gen", "Image Gen & Edit", true, "Saved key ready"),
               CapabilityActivationBadge("research", "Deep Research", true, "Saved key ready"),
               CapabilityActivationBadge("voice", "Voice & Live", hasMic, if (hasMic) "Mic ready" else "Grant mic when needed"),
             ),
@@ -6450,13 +6144,12 @@ class MousomiViewModel @Inject constructor(
           status = ActivationHealthStatus.PARTIALLY_ACTIVE,
           detectedProvider = DetectedProviderKind.GROQ,
           maskedKeyHint = mask(settings.groqApiKey),
-          statusMessage = "Groq key saved (${mask(settings.groqApiKey)}). Add a Gemini key for vision & image tools.",
+          statusMessage = "Groq key saved (${mask(settings.groqApiKey)}). Add a Gemini key for vision & Search grounding.",
           capabilities =
             listOf(
               CapabilityActivationBadge("chat", "AI Chat", true, "Saved key ready"),
               CapabilityActivationBadge("reasoning", "Reasoning & Code", true, "Saved key ready"),
               CapabilityActivationBadge("vision", "Vision & Photos", false, "Requires Gemini key"),
-              CapabilityActivationBadge("image_gen", "Image Gen & Edit", false, "Requires Gemini key"),
               CapabilityActivationBadge("voice", "Voice & Live", hasMic, if (hasMic) "Mic ready" else "Grant mic when needed"),
             ),
         )
@@ -6465,15 +6158,13 @@ class MousomiViewModel @Inject constructor(
           status = ActivationHealthStatus.PARTIALLY_ACTIVE,
           detectedProvider = DetectedProviderKind.FIREBASE_AI_LOGIC,
           statusMessage =
-            "Firebase AI Logic + App Check active (no user API key needed for Gemini 3.8 Flash chat, vision, audio & Search). Note: Nano Banana image gen, Veo video, and Lyria music require Firebase Blaze billing or a paid Gemini API key.",
+            "Firebase AI Logic + App Check active (no user API key needed for Gemini 2.5 Flash chat, vision, audio & Search).",
           capabilities =
             listOf(
               CapabilityActivationBadge("chat", "AI Chat", true, "Firebase AI Logic"),
               CapabilityActivationBadge("reasoning", "Reasoning & Code", true, "Firebase AI Logic"),
               CapabilityActivationBadge("vision", "Vision & Photos", true, "Firebase AI Logic"),
               CapabilityActivationBadge("research", "Search & Maps", true, "Search grounding ready"),
-              CapabilityActivationBadge("image_gen", "Image Gen & Edit", true, "Blaze or paid key"),
-              CapabilityActivationBadge("video_music", "Veo Video & Music", false, "Requires paid Gemini API billing"),
               CapabilityActivationBadge("voice", "Voice & Live", hasMic, if (hasMic) "Mic ready" else "Grant mic when needed"),
             ),
         )
@@ -6492,10 +6183,6 @@ class MousomiViewModel @Inject constructor(
       elevenLabsVoiceId = state.elevenLabsVoiceId,
       elevenLabsModelId = state.elevenLabsModelId,
       elevenLabsVoiceName = state.elevenLabsVoiceName,
-      cloudflareAccountId = state.cloudflareAccountId,
-      cloudflareApiToken = state.cloudflareApiToken,
-      strictFreeImageOnly = state.strictFreeImageOnly,
-      allowPaidImageFallbackApproved = state.allowPaidImageFallbackApproved,
       themeModeName = state.themeMode.name,
       voicePreferences = state.voicePreferences,
       selectedModelOptionName = state.selectedModel.name,
@@ -6503,7 +6190,6 @@ class MousomiViewModel @Inject constructor(
       hydrogenBackingModelId = state.hydrogenBackingModelId,
       groqReasoningModelId = state.groqReasoningModelId,
       groqHelperGuardModelId = state.groqHelperGuardModelId,
-      imageModelId = state.imageModelId,
       externalSearchUrl = state.externalSearchUrl,
       externalSearchApiKey = state.externalSearchApiKey,
       analyticsSandboxEnabled = state.analyticsSandboxEnabled,
@@ -6515,9 +6201,7 @@ class MousomiViewModel @Inject constructor(
       notificationConfig = state.notificationConfig,
       privacyPerformanceConfig = state.privacyPerformanceConfig,
       selectedTtsModelId = state.selectedTtsModelId,
-      imageQualityPresetName = state.imageQualityPreset.name,
       allowAutomaticModelFallback = state.allowAutomaticModelFallback,
-      paidEndpointsAuthorized = state.paidEndpointsAuthorized,
       useLocalDevProxy = state.useLocalDevProxy,
       savedMiniAppsJson = runCatching { miniAppJson.encodeToString(state.savedMiniApps) }.getOrDefault("[]"),
     )
@@ -6553,21 +6237,6 @@ class MousomiViewModel @Inject constructor(
   }
 
   fun onFollowUpSuggestionClick(suggestion: String) {
-    if (suggestion == "Open in Creative Image Studio") {
-      val latestPath =
-        _uiState.value.messages
-          .asReversed()
-          .flatMap { it.blocks }
-          .filterIsInstance<ResponseBlock.GeneratedImageBlock>()
-          .firstOrNull { it.image.filePath.isNotBlank() }
-          ?.image
-          ?.filePath
-      openImageStudio(
-        featureType = if (latestPath != null) ImageEditFeatureType.CREATIVE_AI_EDIT else ImageEditFeatureType.TEXT_TO_IMAGE,
-        initialImagePath = latestPath,
-      )
-      return
-    }
     _uiState.update { it.copy(inputText = suggestion) }
     onSendMessage()
   }
@@ -6587,10 +6256,9 @@ class MousomiViewModel @Inject constructor(
     return when {
       blocks.any { it is ResponseBlock.GeneratedImageBlock } ->
         listOf(
-          "Remix this image with cinematic neon lighting",
-          "Open in Creative Image Studio",
-          "Generate a 16:9 widescreen variation",
-          "Refine visual details",
+          "Explain key details in this image",
+          "Summarize visible text or objects",
+          "Suggest improvements for this photo",
         )
       blocks.any { it is ResponseBlock.SourceCitations } ->
         if (hasTable) {
@@ -6632,350 +6300,19 @@ class MousomiViewModel @Inject constructor(
     }
   }
 
-  fun openImageStudio(
-    featureType: ImageEditFeatureType = ImageEditFeatureType.TEXT_TO_IMAGE,
-    initialImagePath: String? = null,
-    initialPrompt: String? = null,
-  ) {
-    _uiState.update { state ->
-      val source =
-        initialImagePath
-          ?: state.imageStudioState.sourceUriOrPath
-          ?: state.pendingAttachments.filterIsInstance<AttachmentPreview.PickedPhotoUri>().lastOrNull()?.uri
-      state.copy(
-        isImageToolsSheetOpen = false,
-        isMoreToolsSheetOpen = false,
-        pendingNavigateToImageStudio = true,
-        imageStudioState =
-          state.imageStudioState.copy(
-            activeFeature = featureType,
-            sourceUriOrPath = source,
-            promptInput = initialPrompt ?: state.imageStudioState.promptInput,
-            errorMessage = null,
-          ),
-      )
-    }
-  }
-
-  fun onConsumeNavigateToImageStudio() {
-    _uiState.update { it.copy(pendingNavigateToImageStudio = false) }
-  }
-
-  fun onSelectStudioFeature(feature: ImageEditFeatureType) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(activeFeature = feature, errorMessage = null))
-    }
-  }
-
-  fun onUpdateStudioPrompt(prompt: String) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(promptInput = prompt, errorMessage = null))
-    }
-  }
-
-  fun onUpdateStudioAspectRatio(label: String) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(aspectRatioLabel = label))
-    }
-  }
-
-  fun onUpdateStudioSeed(seed: String) {
-    val clean = seed.filter { ch -> ch.isDigit() }.take(12)
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(seedText = clean))
-    }
-  }
-
-  fun onToggleStudioEnhancePrompt(enabled: Boolean) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(enhancePromptEnabled = enabled))
-    }
-  }
-
-  fun onEnhanceStudioPrompt() {
-    val facade = imageStudioFacade ?: return
-    val raw = _uiState.value.imageStudioState.promptInput.trim()
-    if (raw.isBlank()) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(imageStudioState = it.imageStudioState.copy(isEnhancingPrompt = true, errorMessage = null)) }
-      val improved = facade.enhancePrompt(raw, buildCurrentAppSettingsSnapshot())
-      _uiState.update {
-        it.copy(
-          imageStudioState =
-            it.imageStudioState.copy(
-              promptInput = improved.ifBlank { raw },
-              isEnhancingPrompt = false,
-            )
-        )
-      }
-    }
-  }
-
-  fun onStudioPickSourcePhoto(uri: String) {
-    _uiState.update {
-      it.copy(
-        imageStudioState =
-          it.imageStudioState.copy(
-            sourceUriOrPath = uri,
-            beforeFilePath = uri,
-            outputFilePath = null,
-            maskPaths = emptyList(),
-            errorMessage = null,
-          )
-      )
-    }
-  }
-
-  fun onStudioPickCustomBackdrop(uri: String) {
-    _uiState.update { state ->
-      val studio = state.imageStudioState
-      state.copy(
-        imageStudioState =
-          studio.copy(
-            customBackdropUri = uri,
-            posterSpec = studio.posterSpec.copy(backgroundPhotoPath = uri),
-          )
-      )
-    }
-  }
-
-  fun onStudioGenerateFluxImage(
-    remix: Boolean = false,
-    bypassPaidConfirm: Boolean = false,
-  ) {
-    val facade = imageStudioFacade ?: return
-    val snapshot = _uiState.value
-    val currentStudio = snapshot.imageStudioState
-    if (!bypassPaidConfirm && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = true)) {
-      val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-      _uiState.update {
-        it.copy(
-          pendingPaidImageConfirmation =
-            PendingPaidImageConfirmation(
-              prompt = currentStudio.promptInput.trim().ifBlank { "Creative studio artwork" },
-              modelId = modelId,
-              qualityPreset = currentStudio.qualityPreset,
-              estimatedCostLabel = currentStudio.qualityPreset.estimatedCostLabel,
-              fromImageStudio = true,
-              remix = remix,
-              pendingFeature = ImageEditFeatureType.TEXT_TO_IMAGE,
-            )
-        )
-      }
-      return
-    }
-    val nextSeed = if (remix) ((System.currentTimeMillis() % 900_000L) + 100_000L) else null
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(
-          imageStudioState =
-            currentStudio.copy(
-              isBusy = true,
-              status = ImageGenerationStatus.PREPARING_PROMPT,
-              errorMessage = null,
-              seedText = nextSeed?.toString() ?: currentStudio.seedText,
-            )
-        )
-      }
-      val result =
-        facade.generateTextToImage(
-          state = _uiState.value.imageStudioState,
-          settings = buildCurrentAppSettingsSnapshot(),
-          overrideSeed = nextSeed,
-          paidImageConfirmedByUser = bypassPaidConfirm || snapshot.paidEndpointsAuthorized,
-        ) { stage ->
-          _uiState.update { it.copy(imageStudioState = it.imageStudioState.copy(status = stage)) }
-        }
-      result.fold(
-        onSuccess = { generated ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  outputFilePath = generated.filePath,
-                  beforeFilePath = null,
-                  outputHasTransparency = generated.hasTransparency,
-                  outputSourceBadge = generated.sourceBadge,
-                  outputWidthPx = generated.width,
-                  outputHeightPx = generated.height,
-                  errorMessage = null,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          val fallbackSrc = _uiState.value.imageStudioState.sourceUriOrPath
-          if (!fallbackSrc.isNullOrBlank()) {
-            val sketchRes = facade.runPhotoToSketch(_uiState.value.imageStudioState, charcoalMode = false)
-            sketchRes.fold(
-              onSuccess = { file ->
-                _uiState.update {
-                  it.copy(
-                    imageStudioState =
-                      it.imageStudioState.copy(
-                        isBusy = false,
-                        status = ImageGenerationStatus.COMPLETED,
-                        beforeFilePath = fallbackSrc,
-                        outputFilePath = file.absolutePath,
-                        outputHasTransparency = false,
-                        outputSourceBadge = "Pencil Sketch Fallback (On-Device)",
-                        errorMessage = null,
-                      ),
-                    statusToastMessage = "Cloud image generation unavailable — converted your photo to an on-device Pencil Sketch.",
-                  )
-                }
-              },
-              onFailure = { sketchErr ->
-                _uiState.update {
-                  it.copy(
-                    imageStudioState =
-                      it.imageStudioState.copy(
-                        isBusy = false,
-                        status = ImageGenerationStatus.FAILED,
-                        errorMessage = err.message ?: sketchErr.message ?: "Failed to generate image.",
-                      )
-                  )
-                }
-              },
-            )
-          } else {
-            val baseMsg = err.message ?: "Failed to generate image."
-            val msgWithTip =
-              if (baseMsg.contains("Sketch", ignoreCase = true)) baseMsg
-              else "$baseMsg Tip: Pick a photo on the Photo Enhance tab to convert it to an on-device Pencil or Charcoal Sketch."
-            _uiState.update {
-              it.copy(
-                imageStudioState =
-                  it.imageStudioState.copy(
-                    isBusy = false,
-                    status = ImageGenerationStatus.FAILED,
-                    errorMessage = msgWithTip,
-                  )
-              )
-            }
-          }
-        },
-      )
-    }
-  }
-
-  fun onUpdateStudioAdjustments(adjustments: ImageAdjustmentParams) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(adjustments = adjustments))
-    }
-  }
-
-  fun onRotateStudioImage() {
-    _uiState.update {
-      val next = (it.imageStudioState.rotateDegrees + 90f) % 360f
-      it.copy(imageStudioState = it.imageStudioState.copy(rotateDegrees = next))
-    }
-  }
-
-  fun onFlipStudioImage() {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(flipHorizontal = !it.imageStudioState.flipHorizontal))
-    }
-  }
-
-  fun onApplyStudioPhotoEnhance() {
-    val facade = imageStudioFacade ?: return
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.GENERATING, errorMessage = null))
-      }
-      val res = facade.runPhotoEnhance(_uiState.value.imageStudioState)
-      res.fold(
-        onSuccess = { file ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  beforeFilePath = it.imageStudioState.sourceUriOrPath,
-                  outputFilePath = file.absolutePath,
-                  outputHasTransparency = false,
-                  outputSourceBadge = ImageProcessingSource.LOCAL_EDITING.badgeLabel,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
-          }
-        },
-      )
-    }
-  }
-
-  fun onApplyStudioSketch(charcoalMode: Boolean = false) {
-    val facade = imageStudioFacade ?: return
-    val currentSrc = _uiState.value.imageStudioState.sourceUriOrPath
-    if (currentSrc.isNullOrBlank()) {
-      _uiState.update {
-        it.copy(
-          imageStudioState =
-            it.imageStudioState.copy(
-              status = ImageGenerationStatus.FAILED,
-              errorMessage = "Select a photo first to convert it to a sketch.",
-            )
-        )
-      }
-      return
-    }
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.GENERATING, errorMessage = null))
-      }
-      val res = facade.runPhotoToSketch(_uiState.value.imageStudioState, charcoalMode = charcoalMode)
-      res.fold(
-        onSuccess = { file ->
-          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-          BitmapFactory.decodeFile(file.absolutePath, bounds)
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  beforeFilePath = currentSrc,
-                  outputFilePath = file.absolutePath,
-                  outputHasTransparency = false,
-                  outputWidthPx = bounds.outWidth.coerceAtLeast(0),
-                  outputHeightPx = bounds.outHeight.coerceAtLeast(0),
-                  outputSourceBadge = if (charcoalMode) "Charcoal Sketch (On-Device)" else "Pencil Sketch (On-Device)",
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
-          }
-        },
-      )
-    }
-  }
-
   fun onConvertAttachedPhotoToSketch(charcoalMode: Boolean = false) {
-    val facade = imageStudioFacade
+    val editor = localPhotoEditorEngine
     val snapshot = _uiState.value
     val srcUriOrPath =
       snapshot.pendingAttachments.filterIsInstance<AttachmentPreview.PickedPhotoUri>().lastOrNull()?.uri
         ?: snapshot.activeEditTarget?.filePath?.takeIf { it.isNotBlank() }
         ?: snapshot.activeEditTarget?.uriString?.takeIf { it.isNotBlank() }
-        ?: snapshot.imageStudioState.sourceUriOrPath?.takeIf { it.isNotBlank() }
 
-    if (facade == null || srcUriOrPath.isNullOrBlank()) {
-      openImageStudio(ImageEditFeatureType.PHOTO_ENHANCE)
+    if (editor == null || srcUriOrPath.isNullOrBlank()) {
       _uiState.update {
         it.copy(
           isImageToolsSheetOpen = false,
-          statusToastMessage = "Pick a photo to convert it into a Pencil or Charcoal Sketch.",
+          statusToastMessage = "Attach a photo first to convert it into a Pencil or Charcoal Sketch.",
         )
       }
       return
@@ -7005,7 +6342,7 @@ class MousomiViewModel @Inject constructor(
         )
       chatRepository.upsertMessage(userDomain)
 
-      val res = facade.localEditor.convertToSketch(sourceUriOrPath = srcUriOrPath, charcoalMode = charcoalMode)
+      val res = editor.convertToSketch(sourceUriOrPath = srcUriOrPath, charcoalMode = charcoalMode)
       res.fold(
         onSuccess = { file ->
           val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -7062,378 +6399,6 @@ class MousomiViewModel @Inject constructor(
           _uiState.update { it.copy(responseState = AiResponseState.Error(err.message ?: "Sketch conversion failed")) }
         },
       )
-    }
-  }
-
-  fun onUpdateStudioPortraitSettings(bokeh: Float, feather: Float, style: BackgroundReplaceStyle) {
-    _uiState.update {
-      it.copy(
-        imageStudioState =
-          it.imageStudioState.copy(
-            portraitBokehAmount = bokeh,
-            edgeFeatherPx = feather,
-            backgroundStyle = style,
-          )
-      )
-    }
-  }
-
-  fun onApplyStudioPortraitOrBg() {
-    val facade = imageStudioFacade ?: return
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.GENERATING, errorMessage = null))
-      }
-      val res = facade.runSubjectIsolation(_uiState.value.imageStudioState)
-      res.fold(
-        onSuccess = { cutout ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  beforeFilePath = it.imageStudioState.sourceUriOrPath,
-                  outputFilePath = cutout.outputFilePath,
-                  outputHasTransparency = cutout.hasTransparency,
-                  outputWidthPx = cutout.width,
-                  outputHeightPx = cutout.height,
-                  outputSourceBadge =
-                    if (cutout.usedMlKitSegmentation) "ML Kit Subject AI (On-Device)" else ImageProcessingSource.LOCAL_EDITING.badgeLabel,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
-          }
-        },
-      )
-    }
-  }
-
-  fun onUpdateStudioBrushRadius(radius: Float) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(maskBrushRadiusNorm = radius))
-    }
-  }
-
-  fun onAddStudioMaskStroke(points: List<NormPoint>) {
-    if (points.isEmpty()) return
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(maskPaths = it.imageStudioState.maskPaths + listOf(points)))
-    }
-  }
-
-  fun onUndoStudioMaskStroke() {
-    _uiState.update {
-      val dropped = it.imageStudioState.maskPaths.dropLast(1)
-      it.copy(imageStudioState = it.imageStudioState.copy(maskPaths = dropped))
-    }
-  }
-
-  fun onClearStudioMask() {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(maskPaths = emptyList()))
-    }
-  }
-
-  fun onApplyStudioObjectRemove(bypassPaidConfirm: Boolean = false) {
-    val facade = imageStudioFacade ?: return
-    val snapshot = _uiState.value
-    if (!bypassPaidConfirm && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = false)) {
-      val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-      _uiState.update {
-        it.copy(
-          pendingPaidImageConfirmation =
-            PendingPaidImageConfirmation(
-              prompt = snapshot.imageStudioState.promptInput.trim().ifBlank { "Object remove & reconstruct" },
-              modelId = modelId,
-              qualityPreset = snapshot.imageStudioState.qualityPreset,
-              estimatedCostLabel = snapshot.imageStudioState.qualityPreset.estimatedCostLabel,
-              fromImageStudio = true,
-              sourceUriOrPath = snapshot.imageStudioState.sourceUriOrPath,
-              pendingFeature = ImageEditFeatureType.OBJECT_REMOVE_REPLACE,
-            )
-        )
-      }
-      return
-    }
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.PREPARING_PROMPT, errorMessage = null))
-      }
-      val res =
-        facade.runObjectMaskInpaint(
-          state = _uiState.value.imageStudioState,
-          settings = buildCurrentAppSettingsSnapshot(),
-          paidImageConfirmedByUser = bypassPaidConfirm || snapshot.paidEndpointsAuthorized,
-        ) { stage ->
-          _uiState.update { it.copy(imageStudioState = it.imageStudioState.copy(status = stage)) }
-        }
-      res.fold(
-        onSuccess = { generated ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  beforeFilePath = generated.beforeFilePath,
-                  outputFilePath = generated.filePath,
-                  outputWidthPx = generated.width,
-                  outputHeightPx = generated.height,
-                  outputSourceBadge = generated.sourceBadge,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
-          }
-        },
-      )
-    }
-  }
-
-  fun onApplyStudioCreativeEdit(bypassPaidConfirm: Boolean = false) {
-    val facade = imageStudioFacade ?: return
-    val snapshot = _uiState.value
-    if (!bypassPaidConfirm && needsPaidImageConfirmationDialog(snapshot, isPureTextToImage = false)) {
-      val modelId = snapshot.imageModelId.trim().ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-      _uiState.update {
-        it.copy(
-          pendingPaidImageConfirmation =
-            PendingPaidImageConfirmation(
-              prompt = snapshot.imageStudioState.promptInput.trim().ifBlank { "Creative AI edit" },
-              modelId = modelId,
-              qualityPreset = snapshot.imageStudioState.qualityPreset,
-              estimatedCostLabel = snapshot.imageStudioState.qualityPreset.estimatedCostLabel,
-              fromImageStudio = true,
-              sourceUriOrPath = snapshot.imageStudioState.sourceUriOrPath,
-              pendingFeature = ImageEditFeatureType.CREATIVE_AI_EDIT,
-            )
-        )
-      }
-      return
-    }
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.PREPARING_PROMPT, errorMessage = null))
-      }
-      val (plan, res) =
-        facade.runCreativeEditOrPlan(
-          state = _uiState.value.imageStudioState,
-          settings = buildCurrentAppSettingsSnapshot(),
-          paidImageConfirmedByUser = bypassPaidConfirm || snapshot.paidEndpointsAuthorized,
-        ) { stage ->
-          _uiState.update { it.copy(imageStudioState = it.imageStudioState.copy(status = stage)) }
-        }
-      res.fold(
-        onSuccess = { generated ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  lastEditPlan = plan,
-                  beforeFilePath = generated.beforeFilePath,
-                  outputFilePath = generated.filePath,
-                  outputHasTransparency = generated.hasTransparency,
-                  outputWidthPx = generated.width,
-                  outputHeightPx = generated.height,
-                  outputSourceBadge = generated.sourceBadge,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.FAILED,
-                  lastEditPlan = plan,
-                  errorMessage = err.message,
-                )
-            )
-          }
-        },
-      )
-    }
-  }
-
-  fun onUpdatePosterSpec(spec: PosterDesignSpec) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(posterSpec = spec))
-    }
-  }
-
-  fun onRenderStudioPoster() {
-    val facade = imageStudioFacade ?: return
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.GENERATING, errorMessage = null))
-      }
-      val res = facade.renderPoster(_uiState.value.imageStudioState)
-      res.fold(
-        onSuccess = { file ->
-          val ratio = _uiState.value.imageStudioState.posterSpec.aspectRatio
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  beforeFilePath = null,
-                  outputFilePath = file.absolutePath,
-                  outputHasTransparency = false,
-                  outputWidthPx = ratio.widthPx,
-                  outputHeightPx = ratio.heightPx,
-                  outputSourceBadge = ImageProcessingSource.LOCAL_TEXT_COMPOSITING.badgeLabel,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
-          }
-        },
-      )
-    }
-  }
-
-  fun onStudioSetBatchPhotos(uris: List<String>) {
-    val facade = imageStudioFacade ?: return
-    val labeled = uris.mapIndexed { idx, uri -> uri to "Photo ${idx + 1}" }
-    facade.batchProcessor.setPhotos(labeled)
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(collageUris = uris, errorMessage = null))
-    }
-  }
-
-  fun onStudioStartBatch(operation: ImageEditFeatureType) {
-    val facade = imageStudioFacade ?: return
-    val studio = _uiState.value.imageStudioState
-    facade.batchProcessor.startBatch(
-      featureType = operation,
-      adjustments = studio.adjustments,
-      backgroundStyle = studio.backgroundStyle,
-    )
-  }
-
-  fun onStudioCancelBatch() {
-    imageStudioFacade?.batchProcessor?.cancelAll()
-  }
-
-  fun onStudioRetryBatchItem(itemId: String, operation: ImageEditFeatureType) {
-    val studio = _uiState.value.imageStudioState
-    imageStudioFacade?.batchProcessor?.retryItem(
-      itemId = itemId,
-      featureType = operation,
-      adjustments = studio.adjustments,
-      backgroundStyle = studio.backgroundStyle,
-    )
-  }
-
-  fun onStudioSaveBatchItem(itemId: String) {
-    val facade = imageStudioFacade ?: return
-    viewModelScope.launch {
-      val msg = facade.batchProcessor.exportItemToGallery(itemId).fold(
-        onSuccess = { it },
-        onFailure = { it.message ?: "Unable to export batch photo." },
-      )
-      _uiState.update { it.copy(statusToastMessage = msg) }
-    }
-  }
-
-  fun onStudioCreateCollage() {
-    val facade = imageStudioFacade ?: return
-    val uris =
-      _uiState.value.batchImageItems.map { it.sourceUri }.ifEmpty { _uiState.value.imageStudioState.collageUris }
-    if (uris.size < 2) return
-    viewModelScope.launch {
-      _uiState.update {
-        it.copy(imageStudioState = it.imageStudioState.copy(isBusy = true, status = ImageGenerationStatus.GENERATING, errorMessage = null))
-      }
-      facade.createGridCollage(uris).fold(
-        onSuccess = { file ->
-          _uiState.update {
-            it.copy(
-              imageStudioState =
-                it.imageStudioState.copy(
-                  isBusy = false,
-                  status = ImageGenerationStatus.COMPLETED,
-                  beforeFilePath = null,
-                  outputFilePath = file.absolutePath,
-                  outputWidthPx = 1080,
-                  outputHeightPx = 1080,
-                  outputSourceBadge = ImageProcessingSource.LOCAL_EDITING.badgeLabel,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(imageStudioState = it.imageStudioState.copy(isBusy = false, status = ImageGenerationStatus.FAILED, errorMessage = err.message))
-          }
-        },
-      )
-    }
-  }
-
-  fun onSaveStudioOutputToGallery() {
-    val studio = _uiState.value.imageStudioState
-    val path = studio.outputFilePath ?: return
-    val facade = imageStudioFacade ?: return
-    viewModelScope.launch {
-      val toast =
-        facade.saveToGallery(
-          filePath = path,
-          title = studio.promptInput.ifBlank { "Mousomi Studio Artwork" },
-          hasTransparency = studio.outputHasTransparency,
-        ).fold(
-          onSuccess = { it },
-          onFailure = { it.message ?: "Unable to save output." },
-        )
-      _uiState.update { it.copy(statusToastMessage = toast) }
-    }
-  }
-
-  fun onShareStudioOutput(context: Context) {
-    val path = _uiState.value.imageStudioState.outputFilePath ?: return
-    val facade = imageStudioFacade
-    runCatching {
-      val uri =
-        facade?.getShareableUri(path)
-          ?: FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
-      val intent =
-        Intent(Intent.ACTION_SEND).apply {
-          type = "image/png"
-          putExtra(Intent.EXTRA_STREAM, uri)
-          putExtra(Intent.EXTRA_TEXT, _uiState.value.imageStudioState.promptInput)
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-      context.startActivity(Intent.createChooser(intent, "Share Studio Artwork"))
-    }.onFailure { err ->
-      _uiState.update { it.copy(statusToastMessage = "Unable to share image: ${err.localizedMessage}") }
-    }
-  }
-
-  fun onOpenStudioOutputInChat() {
-    val path = _uiState.value.imageStudioState.outputFilePath ?: return
-    val uriStr = Uri.fromFile(File(path)).toString()
-    onAttachPickedPhoto(uriStr)
-  }
-
-  fun onSetStudioLightboxPath(path: String?) {
-    _uiState.update {
-      it.copy(imageStudioState = it.imageStudioState.copy(lightboxImagePath = path))
     }
   }
 

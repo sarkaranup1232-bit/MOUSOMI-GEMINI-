@@ -30,8 +30,6 @@
     <string name="mode_ai_search">AI Search</string>
     <string name="mode_latest_news">Latest News</string>
     <string name="mode_deep_research">Deep Research</string>
-    <string name="create_image_chip">Create Image</string>
-    <string name="image_studio_title">Image Studio</string>
     <string name="input_placeholder_chat">Ask MOUSOMI</string>
     <string name="input_placeholder_ask_anything">Ask anything</string>
     <string name="input_placeholder_gemini">Ask Gemini</string>

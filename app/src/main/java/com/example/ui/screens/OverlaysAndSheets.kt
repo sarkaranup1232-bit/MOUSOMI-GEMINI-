@@ -582,7 +582,6 @@ fun ModelSelectionBottomSheet(
   onSelectModel: (AiModelOption) -> Unit,
   onDismiss: () -> Unit,
   activeHydrogenBackingId: String = com.example.domain.model.VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
-  activeImageModelId: String = com.example.domain.model.VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
   onSelectFlagshipMode: (modelId: String, option: AiModelOption) -> Unit = { _, opt -> onSelectModel(opt) },
 ) {
   val colors = LocalMousomiColors.current
@@ -592,28 +591,18 @@ fun ModelSelectionBottomSheet(
       listOf(
         Triple(
           com.example.domain.model.VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
-          "Hydrogen Mode" to "Flagship Deep Research, Reasoning & Vision",
+          "Gemini 2.5 Flash" to "Fast Search Grounding, Multimodal & Voice",
           AiModelOption.GEMINI_4_HYDROGEN,
         ),
         Triple(
-          com.example.domain.model.VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
-          "3.8 Flash Mode" to "Ultra-Fast Live News, Multimodal & Voice",
+          com.example.domain.model.VerifiedModelCatalog.ARGON_PRO_MODEL_ID,
+          "Gemini 2.5 Pro" to "Deep Reasoning, Coding & Research",
           AiModelOption.GEMINI_4_HYDROGEN,
         ),
         Triple(
-          com.example.domain.model.VerifiedModelCatalog.BALANCED_CODING_36_ID,
-          "3.6 Flash Mode" to "Balanced Coding & Smart Tasks",
+          com.example.domain.model.VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
+          "Gemini 2.5 Flash-Lite" to "Ultra-Fast Low-Latency Responses",
           AiModelOption.GEMINI_4_HYDROGEN,
-        ),
-        Triple(
-          com.example.domain.model.VerifiedModelCatalog.FAST_FLASH_LITE_31_ID,
-          "3.1 Flash-Lite Mode" to "Ultra-Fast Low-Latency Gemini 3.1",
-          AiModelOption.GEMINI_4_HYDROGEN,
-        ),
-        Triple(
-          com.example.domain.model.VerifiedModelCatalog.POLLINATIONS_FLUX_ID,
-          "Pollinations.ai — Flux Studio" to "Creative Image Generation Mode",
-          AiModelOption.GEMINI_IMAGE_STUDIO,
         ),
       )
     }
@@ -634,7 +623,7 @@ fun ModelSelectionBottomSheet(
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Text(
-        text = "Flagship 4-Mode Switcher",
+        text = "Gemini Flagship Mode Switcher",
         fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
@@ -645,13 +634,7 @@ fun ModelSelectionBottomSheet(
       ) {
         flagshipModes.forEach { (modelId, titleAndBadge, mappedOption) ->
           val isActive =
-            when (modelId) {
-              com.example.domain.model.VerifiedModelCatalog.POLLINATIONS_FLUX_ID ->
-                selectedModel == AiModelOption.GEMINI_IMAGE_STUDIO &&
-                  activeImageModelId == com.example.domain.model.VerifiedModelCatalog.POLLINATIONS_FLUX_ID
-              else ->
-                selectedModel == AiModelOption.GEMINI_4_HYDROGEN && activeHydrogenBackingId == modelId
-            }
+            selectedModel == AiModelOption.GEMINI_4_HYDROGEN && activeHydrogenBackingId == modelId
           Surface(
             onClick = { onSelectFlagshipMode(modelId, mappedOption) },
             shape = RoundedCornerShape(14.dp),
@@ -700,7 +683,7 @@ fun ModelSelectionBottomSheet(
         fontSize = 20.sp,
       )
       Text(
-        text = "Select one of the seven supported Mousomi AI models.",
+        text = "Select one of the supported Mousomi AI models.",
         style = MaterialTheme.typography.bodyMedium,
         color = colors.mutedText,
       )
@@ -760,7 +743,6 @@ fun AttachmentBottomSheet(
   onOpenLens: () -> Unit = {},
   onStartScreenSelection: () -> Unit = {},
   onAttachSamplePreview: () -> Unit,
-  onOpenImageStudio: () -> Unit = {},
   onOpenMapsNavigation: () -> Unit = {},
   onOpenSoundFix: () -> Unit = {},
   onToggleTorch: () -> Unit = {},
@@ -907,10 +889,10 @@ fun AttachmentBottomSheet(
           modifier = Modifier.weight(1f).testTag("attach_analyze_doc_button"),
         )
         AttachmentTile(
-          icon = Icons.Outlined.AutoAwesome,
-          label = "Image Studio",
-          onClick = onOpenImageStudio,
-          modifier = Modifier.weight(1f).testTag("attach_image_studio_button"),
+          icon = Icons.Outlined.Translate,
+          label = "Transcribe",
+          onClick = onTranscribeAudio,
+          modifier = Modifier.weight(1f).testTag("attach_transcribe_audio_button"),
         )
       }
 
@@ -919,17 +901,12 @@ fun AttachmentBottomSheet(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         AttachmentTile(
-          icon = Icons.Outlined.Translate,
-          label = "Transcribe",
-          onClick = onTranscribeAudio,
-          modifier = Modifier.weight(1f).testTag("attach_transcribe_audio_button"),
-        )
-        AttachmentTile(
           icon = Icons.Outlined.Image,
           label = "Sample Art",
           onClick = onAttachSamplePreview,
           modifier = Modifier.weight(1f).testTag("attach_sample_button"),
         )
+        Spacer(modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.weight(1f))
       }
 
@@ -966,28 +943,12 @@ fun ImageToolsBottomSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "Image Tools",
+        text = "On-Device Photo Tools",
         fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 20.sp,
       )
-      Button(
-        onClick = { onSelectImageAction("open_image_studio") },
-        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().testTag("open_full_image_studio_button"),
-      ) {
-        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Open Creative Image Studio (Flux + 8 Tools)", color = Color.White, fontWeight = FontWeight.SemiBold)
-      }
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AttachmentTile(
-          icon = Icons.Outlined.AutoAwesome,
-          label = "Generate",
-          onClick = { onSelectImageAction("generate_image") },
-          modifier = Modifier.weight(1f).testTag("img_tool_generate"),
-        )
         AttachmentTile(
           icon = Icons.Outlined.Edit,
           label = "Edit Image",
@@ -1000,14 +961,14 @@ fun ImageToolsBottomSheet(
           onClick = { onSelectImageAction("enhance") },
           modifier = Modifier.weight(1f).testTag("img_tool_enhance"),
         )
-      }
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AttachmentTile(
           icon = Icons.Outlined.CleaningServices,
           label = "Remove BG",
           onClick = { onSelectImageAction("remove_bg") },
           modifier = Modifier.weight(1f).testTag("img_tool_remove_bg"),
         )
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AttachmentTile(
           icon = Icons.Outlined.Brush,
           label = "Photo Sketch",
@@ -1020,12 +981,7 @@ fun ImageToolsBottomSheet(
           onClick = { onSelectImageAction("add_text") },
           modifier = Modifier.weight(1f).testTag("img_tool_add_text"),
         )
-        AttachmentTile(
-          icon = Icons.Outlined.Layers,
-          label = "Variations",
-          onClick = { onSelectImageAction("create_variations") },
-          modifier = Modifier.weight(1f).testTag("img_tool_variations"),
-        )
+        Spacer(modifier = Modifier.weight(1f))
       }
     }
   }

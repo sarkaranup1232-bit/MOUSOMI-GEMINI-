@@ -79,8 +79,8 @@ fun InAppFloatingOrbOverlay(
       menuOpen -> OrbVisualMode.FOCUSED
       visualState == EdgeLightVisualState.LISTENING -> OrbVisualMode.LISTENING
       visualState == EdgeLightVisualState.SPEAKING -> OrbVisualMode.SPEAKING
-      visualState == EdgeLightVisualState.GENERATING -> OrbVisualMode.IMAGE_GENERATION
-      visualState == EdgeLightVisualState.THINKING ||
+      visualState == EdgeLightVisualState.GENERATING ||
+        visualState == EdgeLightVisualState.THINKING ||
         visualState == EdgeLightVisualState.SEARCHING ||
         visualState == EdgeLightVisualState.RESEARCHING -> OrbVisualMode.PROCESSING
       visualState == EdgeLightVisualState.COMPLETED -> OrbVisualMode.SUCCESS

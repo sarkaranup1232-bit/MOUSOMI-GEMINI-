@@ -1169,9 +1169,6 @@ class MousomiAssistantSession(
             }
             return@launch
           }
-          is PlannedAgentOutcome.ImageGenerationRequested -> {
-            // Route down to AiOrchestrator with imageGenerationRequested = true
-          }
           is PlannedAgentOutcome.LaunchCommand -> {
             when (val agentCmd = planned.intent) {
               AgentCommandIntent.WakeUpAssistant -> {
@@ -1242,7 +1239,6 @@ class MousomiAssistantSession(
                 assistantResponseState = "${res.statusLabel}: ${res.verifiedDetail}"
                 return@launch
               }
-              is AgentCommandIntent.GenerateImage,
               is AgentCommandIntent.ExecuteAgentTask,
               AgentCommandIntent.SleepStandby,
               AgentCommandIntent.StartPhoneFinder,
@@ -1277,7 +1273,6 @@ class MousomiAssistantSession(
           "deep search" in lowerPrompt ||
           "deputy search" in lowerPrompt ||
           "deep research" in lowerPrompt
-      val forceImgGen = com.example.core.device.MediaFileService.extractImageGenerationPrompt(prompt) != null
       val videoAttachments = currentPending.filter { it.isVideo || it.mimeType.startsWith("video/", ignoreCase = true) }
       val imageAttachments = currentPending.filterNot { it.isVideo || it.mimeType.startsWith("video/", ignoreCase = true) }
       val videoMediaItems =
@@ -1335,7 +1330,6 @@ class MousomiAssistantSession(
           operatingMode = if (isDeepSearchQuery) OperatingMode.DEEP_RESEARCH else OperatingMode.NORMAL_CHAT,
           pendingMediaItems = videoMediaItems,
           deepResearchRequested = isDeepSearchQuery,
-          imageGenerationRequested = forceImgGen,
         )
       ep.aiOrchestrator().processMessage(req).collectLatest { event ->
         when (event) {

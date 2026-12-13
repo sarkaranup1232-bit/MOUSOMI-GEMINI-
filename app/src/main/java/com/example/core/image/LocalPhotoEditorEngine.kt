@@ -1,5 +1,6 @@
 package com.example.core.image
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -16,6 +17,9 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
 import com.example.domain.model.BackgroundReplaceStyle
 import com.example.domain.model.ImageAdjustmentParams
@@ -687,4 +691,51 @@ class LocalPhotoEditorEngine @Inject constructor(
     }
     return out
   }
+
+  suspend fun saveToGallery(filePath: String, titleHint: String): Result<String> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val src = File(filePath)
+        require(src.exists() && src.length() > 0L) { "Edited image file no longer exists on disk." }
+        val ext = src.extension.lowercase().ifBlank { "png" }
+        val mime = if (ext == "jpg" || ext == "jpeg") "image/jpeg" else "image/png"
+        val cleanTitle =
+          titleHint.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(24)
+            .ifBlank { "mousomi_edit" }
+        val fileName = "${cleanTitle}_${System.currentTimeMillis()}.$ext"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          val values =
+            ContentValues().apply {
+              put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+              put(MediaStore.Images.Media.MIME_TYPE, mime)
+              put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Mousomi AI")
+              put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+          val resolver = context.contentResolver
+          val uri =
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+              ?: error("Unable to create gallery entry.")
+          resolver.openOutputStream(uri)?.use { out ->
+            src.inputStream().use { input -> input.copyTo(out) }
+          } ?: error("Unable to open gallery output stream.")
+          val publishValues = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+          resolver.update(uri, publishValues, null, null)
+          uri.toString()
+        } else {
+          @Suppress("DEPRECATION")
+          val picturesDir =
+            File(
+              Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+              "Mousomi AI",
+            ).apply { mkdirs() }
+          val dest = File(picturesDir, fileName)
+          src.copyTo(dest, overwrite = true)
+          dest.absolutePath
+        }
+      }
+    }
 }

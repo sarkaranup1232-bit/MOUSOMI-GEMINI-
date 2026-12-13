@@ -109,7 +109,6 @@ enum class SubTaskKind(val label: String, val requiresApprovalByDefault: Boolean
   SHARE_TEXT("Share Content", true),
   CREATE_CALENDAR("Create Calendar Event", true),
   WEB_RESEARCH("Web Research", false),
-  GENERATE_IMAGE("Generate Image", false),
   AI_REASONING("AI Reasoning", false),
   SCREEN_ASSIST("Screen Assistance", true),
 }
@@ -180,7 +179,6 @@ enum class OrbVisualMode(val label: String) {
   LISTENING("Listening"),
   PROCESSING("Processing"),
   SPEAKING("AI Speaking"),
-  IMAGE_GENERATION("Generating Image"),
   SUCCESS("Success"),
   ERROR("Error"),
 }
@@ -191,7 +189,6 @@ enum class OrbPopupAction(val label: String, val shortLabel: String) {
   QUICK_ASK("Quick Ask", "Ask"),
   OPEN_CAMERA("Open Camera", "Camera"),
   ANALYZE_IMAGE("Analyze Image", "Vision"),
-  GENERATE_IMAGE("Generate Image", "Image"),
   SCREEN_ASSISTANT("Screen Assistant", "Screen"),
   DEEP_RESEARCH("Deep Research", "Research"),
   DEVICE_ACTIONS("Device Actions", "Apps"),

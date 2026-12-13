@@ -107,8 +107,6 @@ import com.example.domain.auth.AuthUserSession
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.DomainConversation
 import com.example.domain.model.GeneratedImageResult
-import com.example.domain.model.GeneratedMusicResult
-import com.example.domain.model.GeneratedVideoResult
 import com.example.domain.model.ImageVersionRecord
 import com.example.domain.model.ManagedTaskItem
 import com.example.domain.model.MediaAttachmentKind
@@ -162,7 +160,6 @@ fun GeminiTopBar(
   authSession: AuthUserSession? = null,
   operatingMode: OperatingMode = OperatingMode.NORMAL_CHAT,
   onSelectOperatingMode: (OperatingMode) -> Unit = {},
-  onOpenImageStudio: () -> Unit = {},
   onOpenSettings: () -> Unit = {},
   hydrogenBackingModelId: String = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
   onSelectTopBarVariant: (TopBarModelVariant) -> Unit = {},
@@ -182,7 +179,7 @@ fun GeminiTopBar(
     when {
       selectedModel == AiModelOption.MOUSOMI_AUTO && !resolvedAutoModelName.isNullOrBlank() ->
         resolvedAutoModelName
-      selectedModel == AiModelOption.GEMINI_IMAGE_STUDIO || selectedModel == AiModelOption.GEMINI_LIVE_AUDIO ->
+      selectedModel == AiModelOption.GEMINI_LIVE_AUDIO ->
         selectedModel.displayName
       else -> activeVariant.title
     }
@@ -258,14 +255,6 @@ fun GeminiTopBar(
             onClick = {
               showQuickTitleMenu = false
               onNewChat()
-            },
-          )
-          DropdownMenuItem(
-            text = { Text("Creative Image Studio") },
-            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
-            onClick = {
-              showQuickTitleMenu = false
-              onOpenImageStudio()
             },
           )
           DropdownMenuItem(
@@ -357,7 +346,6 @@ fun GeminiTopBar(
             TopBarModelVariant.entries.forEach { variant ->
               val isSelected =
                 variant == activeVariant &&
-                  selectedModel != AiModelOption.GEMINI_IMAGE_STUDIO &&
                   selectedModel != AiModelOption.GEMINI_LIVE_AUDIO
               DropdownMenuItem(
                 text = {
@@ -693,16 +681,11 @@ fun ChatMessagesList(
   onEditImage: (GeneratedImageResult) -> Unit = {},
   onSelectRegion: (GeneratedImageResult) -> Unit = {},
   onAskAboutImage: (GeneratedImageResult) -> Unit = {},
-  onRegenerateImage: (GeneratedImageResult) -> Unit = {},
   onApproveOrResumeTask: (ManagedTaskItem) -> Unit = {},
   onPauseTask: (ManagedTaskItem) -> Unit = {},
   onRetryTask: (ManagedTaskItem) -> Unit = {},
   onCancelTask: (ManagedTaskItem) -> Unit = {},
   onOpenAssistantHub: () -> Unit = {},
-  onSaveVideo: (GeneratedVideoResult) -> Unit = {},
-  onShareVideo: (GeneratedVideoResult) -> Unit = {},
-  onSaveMusic: (GeneratedMusicResult) -> Unit = {},
-  onShareMusic: (GeneratedMusicResult) -> Unit = {},
   onFollowUpSuggestionClick: (String) -> Unit = {},
   researchActivity: ResearchActivitySnapshot? = null,
 ) {
@@ -768,16 +751,11 @@ fun ChatMessagesList(
           onEditImage = onEditImage,
           onSelectRegion = onSelectRegion,
           onAskAboutImage = onAskAboutImage,
-          onRegenerateImage = onRegenerateImage,
           onApproveOrResumeTask = onApproveOrResumeTask,
           onPauseTask = onPauseTask,
           onRetryTask = onRetryTask,
           onCancelTask = onCancelTask,
           onOpenAssistantHub = onOpenAssistantHub,
-          onSaveVideo = onSaveVideo,
-          onShareVideo = onShareVideo,
-          onSaveMusic = onSaveMusic,
-          onShareMusic = onShareMusic,
           onFollowUpSuggestionClick = onFollowUpSuggestionClick,
         )
       }
@@ -868,16 +846,11 @@ private fun AssistantChatBubble(
   onEditImage: (GeneratedImageResult) -> Unit = {},
   onSelectRegion: (GeneratedImageResult) -> Unit = {},
   onAskAboutImage: (GeneratedImageResult) -> Unit = {},
-  onRegenerateImage: (GeneratedImageResult) -> Unit = {},
   onApproveOrResumeTask: (ManagedTaskItem) -> Unit = {},
   onPauseTask: (ManagedTaskItem) -> Unit = {},
   onRetryTask: (ManagedTaskItem) -> Unit = {},
   onCancelTask: (ManagedTaskItem) -> Unit = {},
   onOpenAssistantHub: () -> Unit = {},
-  onSaveVideo: (GeneratedVideoResult) -> Unit = {},
-  onShareVideo: (GeneratedVideoResult) -> Unit = {},
-  onSaveMusic: (GeneratedMusicResult) -> Unit = {},
-  onShareMusic: (GeneratedMusicResult) -> Unit = {},
   onFollowUpSuggestionClick: (String) -> Unit = {},
 ) {
   val colors = LocalMousomiColors.current
@@ -1017,17 +990,12 @@ private fun AssistantChatBubble(
                 onEditImage = onEditImage,
                 onSelectRegion = onSelectRegion,
                 onAskAboutImage = onAskAboutImage,
-                onRegenerateImage = onRegenerateImage,
                 onOpenSettings = onOpenSettings,
                 onApproveOrResumeTask = onApproveOrResumeTask,
                 onPauseTask = onPauseTask,
                 onRetryTask = onRetryTask,
                 onCancelTask = onCancelTask,
                 onOpenAssistantHub = onOpenAssistantHub,
-                onSaveVideo = onSaveVideo,
-                onShareVideo = onShareVideo,
-                onSaveMusic = onSaveMusic,
-                onShareMusic = onShareMusic,
               )
             }
           }

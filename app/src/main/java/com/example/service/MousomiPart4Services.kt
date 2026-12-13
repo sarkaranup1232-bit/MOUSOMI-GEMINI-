@@ -3493,9 +3493,6 @@ open class MousomiOverlayService : Service() {
           }
           return
         }
-        is AgentCommandIntent.GenerateImage -> {
-          floatingSessionStore.setStatusBanner("Generating or routing image request…")
-        }
         AgentCommandIntent.SleepStandby -> {
           floatingSessionStore.setStatusBanner("Assistant entering low-power standby.")
           return

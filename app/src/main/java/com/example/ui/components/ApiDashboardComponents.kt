@@ -21,12 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -56,8 +52,6 @@ import com.example.domain.model.ModelManagerState
 import com.example.domain.model.ModelRegistryEntry
 import com.example.domain.model.PricingTier
 import com.example.domain.model.ProviderType
-import com.example.domain.model.VerifiedModelCatalog
-import com.example.ui.model.PendingPaidImageConfirmation
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LocalMousomiColors
@@ -70,7 +64,6 @@ private enum class ModelFilterTab(val label: String) {
   ALL("All"),
   GEMINI("Gemini"),
   GROQ("Groq"),
-  PAID_IMAGE("Paid Image"),
   TTS_VOICE("Voice & TTS"),
 }
 
@@ -92,7 +85,6 @@ fun CentralizedModelManagerCard(
         ModelFilterTab.ALL -> modelManagerState.entries
         ModelFilterTab.GEMINI -> modelManagerState.entries.filter { it.provider == ProviderType.GEMINI }
         ModelFilterTab.GROQ -> modelManagerState.entries.filter { it.provider == ProviderType.GROQ }
-        ModelFilterTab.PAID_IMAGE -> modelManagerState.entries.filter { it.pricingTier == PricingTier.PAID }
         ModelFilterTab.TTS_VOICE ->
           modelManagerState.entries.filter { entry ->
             entry.category.contains("TTS", ignoreCase = true) ||
@@ -176,7 +168,6 @@ fun CentralizedModelManagerCard(
         filteredEntries.take(24).forEach { entry ->
           val isSelected =
             entry.id == modelManagerState.selectedTextModelId ||
-              entry.id == modelManagerState.selectedImageModelId ||
               entry.id == modelManagerState.selectedTtsModelId
 
           val availabilityColor =
@@ -288,9 +279,7 @@ fun CentralizedModelManagerCard(
 fun UsageAndCostMonitorCard(
   usageSummary: UsageDashboardSummary,
   allowAutomaticModelFallback: Boolean,
-  paidEndpointsAuthorized: Boolean,
   onAllowAutomaticModelFallbackChange: (Boolean) -> Unit,
-  onPaidEndpointsAuthorizedChange: (Boolean) -> Unit,
   onResetUsageStats: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -378,11 +367,6 @@ fun UsageAndCostMonitorCard(
           modifier = Modifier.weight(1f),
         )
         MetricBox(
-          label = "Images",
-          value = usageSummary.totalImagesGenerated.toString(),
-          modifier = Modifier.weight(1f),
-        )
-        MetricBox(
           label = "Est. Cost",
           value = String.format(Locale.US, "$%.3f", usageSummary.estimatedTotalCostUsd),
           modifier = Modifier.weight(1f),
@@ -421,26 +405,6 @@ fun UsageAndCostMonitorCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-          Text("Pre-authorize paid image models", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-          Text(
-            text = "When OFF, MOUSOMI AI always asks confirmation before calling paid Gemini image endpoints.",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.mutedText,
-          )
-        }
-        Switch(
-          checked = paidEndpointsAuthorized,
-          onCheckedChange = onPaidEndpointsAuthorizedChange,
-          modifier = Modifier.testTag("paid_endpoints_authorized_switch"),
-        )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
           Text("Opt-in same-provider fallback", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
           Text(
             text = "Default OFF: shows exact error and lets you pick another model without silent switching.",
@@ -456,75 +420,6 @@ fun UsageAndCostMonitorCard(
       }
     }
   }
-}
-
-@Composable
-fun PaidImageConfirmationDialog(
-  pending: PendingPaidImageConfirmation,
-  onConfirm: () -> Unit,
-  onCancel: () -> Unit,
-) {
-  val isDeprecated = VerifiedModelCatalog.isDeprecatedModel(pending.modelId)
-  AlertDialog(
-    onDismissRequest = onCancel,
-    icon = {
-      Icon(
-        imageVector = Icons.Outlined.Payments,
-        contentDescription = "Paid model confirmation",
-        tint = WarmAmber,
-      )
-    },
-    title = {
-      Text(
-        text = "Confirm Paid Image Model",
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.SemiBold,
-      )
-    },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          text = "Selected model: ${pending.modelId}",
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-          text = "Quality preset: ${pending.qualityPreset.label} (${pending.estimatedCostLabel})",
-          style = MaterialTheme.typography.bodySmall,
-          color = WarmAmber,
-        )
-        Text(
-          text = "Gemini image generation models use paid-tier billing according to Google Gemini API pricing. Proceeding will send a billed request to your configured API key.",
-          style = MaterialTheme.typography.bodySmall,
-        )
-        if (isDeprecated) {
-          Text(
-            text = "Notice: ${pending.modelId} is marked DEPRECATED. Consider switching to gemini-nano-banana-2.1 or gemini-3.1-flash-lite-image in Model Manager.",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFEF4444),
-          )
-        }
-      }
-    },
-    confirmButton = {
-      Button(
-        onClick = onConfirm,
-        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("paid_image_confirm_button"),
-      ) {
-        Text("Confirm & Generate", color = Color.White)
-      }
-    },
-    dismissButton = {
-      TextButton(
-        onClick = onCancel,
-        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("paid_image_cancel_button"),
-      ) {
-        Text("Cancel")
-      }
-    },
-    modifier = Modifier.testTag("paid_image_confirm_dialog"),
-  )
 }
 
 @Composable

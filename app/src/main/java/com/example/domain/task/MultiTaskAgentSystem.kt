@@ -70,8 +70,6 @@ class TaskDecomposer @Inject constructor() {
       lower.startsWith("copy ") -> Triple(SubTaskKind.COPY_TEXT, clause, emptyList())
       lower.startsWith("share ") -> Triple(SubTaskKind.SHARE_TEXT, clause, emptyList())
       lower.contains("calendar") -> Triple(SubTaskKind.CREATE_CALENDAR, clause, emptyList())
-      lower.contains("generate image") || lower.contains("create image") ->
-        Triple(SubTaskKind.GENERATE_IMAGE, clause, listOf("android.permission.INTERNET"))
       lower.contains("research") || lower.startsWith("search ") ->
         Triple(SubTaskKind.WEB_RESEARCH, clause, listOf("android.permission.INTERNET"))
       lower.contains("screen") -> Triple(SubTaskKind.SCREEN_ASSIST, clause, listOf("MediaProjection"))
@@ -164,7 +162,7 @@ class ActionExecutor @Inject constructor(
       return if (ok) Result.success(msg) else Result.failure(IllegalStateException(msg))
     }
 
-    if (task.kind == SubTaskKind.WEB_RESEARCH || task.kind == SubTaskKind.GENERATE_IMAGE) {
+    if (task.kind == SubTaskKind.WEB_RESEARCH) {
       if (!permissionManager.isNetworkAvailable()) {
         return Result.failure(IllegalStateException("Network unavailable; connect to the internet to run ${task.kind.label}."))
       }

@@ -75,8 +75,6 @@ import coil.compose.AsyncImage
 import com.example.domain.model.AgentTaskLifecycleState
 import com.example.domain.model.DeviceActionResult
 import com.example.domain.model.GeneratedImageResult
-import com.example.domain.model.GeneratedMusicResult
-import com.example.domain.model.GeneratedVideoResult
 import com.example.domain.model.ImageVersionRecord
 import com.example.domain.model.ManagedTaskItem
 import com.example.domain.model.ReminderEntry
@@ -104,17 +102,12 @@ fun ResponseBlockRenderer(
   onEditImage: (GeneratedImageResult) -> Unit = {},
   onSelectRegion: (GeneratedImageResult) -> Unit = {},
   onAskAboutImage: (GeneratedImageResult) -> Unit = {},
-  onRegenerateImage: (GeneratedImageResult) -> Unit = {},
   onOpenSettings: () -> Unit = {},
   onApproveOrResumeTask: (ManagedTaskItem) -> Unit = {},
   onPauseTask: (ManagedTaskItem) -> Unit = {},
   onRetryTask: (ManagedTaskItem) -> Unit = {},
   onCancelTask: (ManagedTaskItem) -> Unit = {},
   onOpenAssistantHub: () -> Unit = {},
-  onSaveVideo: (GeneratedVideoResult) -> Unit = {},
-  onShareVideo: (GeneratedVideoResult) -> Unit = {},
-  onSaveMusic: (GeneratedMusicResult) -> Unit = {},
-  onShareMusic: (GeneratedMusicResult) -> Unit = {},
 ) {
   when (block) {
     is ResponseBlock.MarkdownText ->
@@ -147,25 +140,10 @@ fun ResponseBlockRenderer(
         onEditImage = onEditImage,
         onSelectRegion = onSelectRegion,
         onAskAboutImage = onAskAboutImage,
-        onRegenerateImage = onRegenerateImage,
         onOpenSettings = onOpenSettings,
         modifier = modifier,
       )
     }
-    is ResponseBlock.GeneratedVideoBlock ->
-      GeneratedVideoBlockCard(
-        video = block.video,
-        onSaveVideo = { onSaveVideo(block.video) },
-        onShareVideo = { onShareVideo(block.video) },
-        modifier = modifier,
-      )
-    is ResponseBlock.GeneratedMusicBlock ->
-      GeneratedMusicBlockCard(
-        music = block.music,
-        onSaveMusic = { onSaveMusic(block.music) },
-        onShareMusic = { onShareMusic(block.music) },
-        modifier = modifier,
-      )
     is ResponseBlock.RichLinkCardBlock ->
       RichAppCardsGroup(cards = block.cards, modifier = modifier)
     is ResponseBlock.TaskPlanBlock ->
@@ -885,216 +863,3 @@ private fun SourceCitationsBlockCard(
   }
 }
 
-@Composable
-private fun GeneratedVideoBlockCard(
-  video: GeneratedVideoResult,
-  onSaveVideo: () -> Unit,
-  onShareVideo: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val colors = LocalMousomiColors.current
-  val fileExists = remember(video.filePath) { video.filePath.isNotBlank() && File(video.filePath).exists() }
-  var isPlaying by remember(video.mediaId) { mutableStateOf(false) }
-  var videoViewRef by remember(video.mediaId) { mutableStateOf<VideoView?>(null) }
-
-  Surface(
-    shape = RoundedCornerShape(18.dp),
-    color = colors.activeChipContainer.copy(alpha = 0.65f),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-    modifier = modifier.fillMaxWidth().testTag("generated_video_card"),
-  ) {
-    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(Icons.Outlined.VideoLibrary, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
-          Text(
-            text = if (video.isImageToVideo) "Image-to-Video Animation" else "Generated Video",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-          )
-        }
-        Text(
-          text = "${video.durationSeconds}s • ${video.providerModel}",
-          color = colors.mutedText,
-          style = MaterialTheme.typography.labelSmall,
-        )
-      }
-
-      if (fileExists) {
-        AndroidView(
-          factory = { ctx ->
-            VideoView(ctx).apply {
-              setVideoURI(Uri.fromFile(File(video.filePath)))
-              setOnPreparedListener { mp -> mp.isLooping = true }
-              setOnCompletionListener { isPlaying = false }
-              videoViewRef = this
-            }
-          },
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .height(210.dp)
-              .clip(RoundedCornerShape(14.dp)),
-        )
-      } else {
-        Text(
-          text = "Video file unavailable at ${video.filePath}",
-          color = colors.mutedText,
-          style = MaterialTheme.typography.bodySmall,
-        )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        OutlinedButton(
-          onClick = {
-            val view = videoViewRef
-            if (view != null) {
-              if (view.isPlaying) {
-                view.pause()
-                isPlaying = false
-              } else {
-                view.start()
-                isPlaying = true
-              }
-            }
-          },
-          enabled = fileExists,
-        ) {
-          Icon(
-            imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-            contentDescription = if (isPlaying) "Pause video" else "Play video",
-            modifier = Modifier.size(16.dp),
-          )
-          Spacer(modifier = Modifier.size(4.dp))
-          Text(if (isPlaying) "Pause" else "Play")
-        }
-        OutlinedButton(onClick = onSaveVideo, enabled = fileExists) {
-          Icon(Icons.Outlined.Download, contentDescription = "Save video", modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.size(4.dp))
-          Text("Save")
-        }
-        OutlinedButton(onClick = onShareVideo, enabled = fileExists) {
-          Icon(Icons.Outlined.Share, contentDescription = "Share video", modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.size(4.dp))
-          Text("Share")
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun GeneratedMusicBlockCard(
-  music: GeneratedMusicResult,
-  onSaveMusic: () -> Unit,
-  onShareMusic: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val colors = LocalMousomiColors.current
-  val context = LocalContext.current
-  val fileExists = remember(music.filePath) { music.filePath.isNotBlank() && File(music.filePath).exists() }
-  var isPlaying by remember(music.mediaId) { mutableStateOf(false) }
-  var player by remember(music.mediaId) { mutableStateOf<MediaPlayer?>(null) }
-
-  DisposableEffect(music.mediaId) {
-    onDispose {
-      runCatching {
-        player?.stop()
-        player?.release()
-      }
-      player = null
-    }
-  }
-
-  Surface(
-    shape = RoundedCornerShape(18.dp),
-    color = colors.activeChipContainer.copy(alpha = 0.65f),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-    modifier = modifier.fillMaxWidth().testTag("generated_music_card"),
-  ) {
-    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = WarmAmber, modifier = Modifier.size(18.dp))
-          Text(
-            text = "AI Music Track",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-          )
-        }
-        Text(
-          text = music.providerModel,
-          color = colors.mutedText,
-          style = MaterialTheme.typography.labelSmall,
-        )
-      }
-
-      if (music.lyricsOrNotes.isNotBlank()) {
-        Text(
-          text = music.lyricsOrNotes.take(180),
-          color = colors.mutedText,
-          style = MaterialTheme.typography.bodySmall,
-        )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        OutlinedButton(
-          onClick = {
-            if (!fileExists) return@OutlinedButton
-            val current = player
-            if (current != null && current.isPlaying) {
-              current.pause()
-              isPlaying = false
-            } else if (current != null) {
-              current.start()
-              isPlaying = true
-            } else {
-              runCatching {
-                val created =
-                  MediaPlayer.create(context, Uri.fromFile(File(music.filePath)))?.apply {
-                    setOnCompletionListener { isPlaying = false }
-                    start()
-                  }
-                player = created
-                isPlaying = created != null
-              }
-            }
-          },
-          enabled = fileExists,
-        ) {
-          Icon(
-            imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-            contentDescription = if (isPlaying) "Pause track" else "Play track",
-            modifier = Modifier.size(16.dp),
-          )
-          Spacer(modifier = Modifier.size(4.dp))
-          Text(if (isPlaying) "Pause" else "Play Track")
-        }
-        OutlinedButton(onClick = onSaveMusic, enabled = fileExists) {
-          Icon(Icons.Outlined.Download, contentDescription = "Save audio", modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.size(4.dp))
-          Text("Save")
-        }
-        OutlinedButton(onClick = onShareMusic, enabled = fileExists) {
-          Icon(Icons.Outlined.Share, contentDescription = "Share audio", modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.size(4.dp))
-          Text("Share")
-        }
-      }
-    }
-  }
-}

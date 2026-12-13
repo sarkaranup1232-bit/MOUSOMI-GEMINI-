@@ -20,6 +20,7 @@ import com.example.domain.model.ProviderType
 import com.example.domain.model.SearchResultItem
 import com.example.domain.model.SourceVerificationStatus
 import com.example.domain.model.TokenUsage
+import com.example.domain.model.VerifiedModelCatalog
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -73,7 +74,8 @@ class GeminiAiProvider @Inject constructor(
         )
       }.toMutableList()
 
-    val thinkingConfig = thinkingConfigForModel(request.model.id, request.highReasoning)
+    val resolvedModelId = VerifiedModelCatalog.normalizeGeminiModelId(request.model.id)
+    val thinkingConfig = thinkingConfigForModel(resolvedModelId, request.highReasoning)
     val tools =
       when {
         request.enableGoogleSearchGrounding && request.model.capabilities.supportsGoogleSearchGrounding ->
@@ -108,7 +110,7 @@ class GeminiAiProvider @Inject constructor(
         val collectedCalls = mutableListOf<GeminiFunctionCallDto>()
         SseStreamParser.parseDataEvents {
           apiService.streamGenerateContent(
-            model = request.model.id,
+            model = resolvedModelId,
             apiKey = apiKey,
             request = payload,
           )
@@ -237,16 +239,11 @@ class GeminiAiProvider @Inject constructor(
   private fun thinkingConfigForModel(modelId: String, highReasoning: Boolean): GeminiThinkingConfig? {
     val clean = modelId.trim().lowercase()
     return when {
-      clean.contains("nano-banana") || clean.endsWith("-image") -> null
-      clean.contains("3.5-flash-lite") || clean.contains("3.1-flash-lite") ->
-        GeminiThinkingConfig("MINIMAL")
-      clean.contains("argon") ||
-        clean.contains("hydrogen") ||
-        clean.contains("3.8-flash") ||
-        clean.contains("3.6-flash") ||
-        clean.contains("carbon") ||
-        clean.contains("neon") ->
-        GeminiThinkingConfig(if (highReasoning) "MEDIUM" else "LOW")
+      clean.contains("-tts") || clean.contains("live") || clean.contains("2.0-flash") -> null
+      clean.contains("flash-lite") ->
+        GeminiThinkingConfig(thinkingBudget = if (highReasoning) 2048 else 0)
+      clean.contains("2.5-pro") || clean.contains("2.5-flash") ->
+        GeminiThinkingConfig(thinkingBudget = if (highReasoning) 8192 else 2048)
       else -> null
     }
   }

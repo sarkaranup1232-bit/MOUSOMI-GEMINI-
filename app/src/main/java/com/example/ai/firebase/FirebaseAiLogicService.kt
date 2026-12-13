@@ -169,6 +169,13 @@ class FirebaseAiLogicService @Inject constructor(
       }
     val toolsList =
       when {
+        request.enableGoogleMapsGrounding ->
+          buildList {
+            add(Tool.googleMaps())
+            if (request.enableGoogleSearchGrounding) {
+              add(Tool.googleSearch())
+            }
+          }
         request.enableGoogleSearchGrounding -> listOf(Tool.googleSearch())
         request.enablePhoneTools && phoneFunctionCallingBridge != null ->
           listOf(PhoneFunctionCallingBridge.firebaseTool())
@@ -350,24 +357,26 @@ class FirebaseAiLogicService @Inject constructor(
 
       val results =
         chunks.mapIndexedNotNull { idx, chunk ->
-          val web = chunk.web ?: return@mapIndexedNotNull null
-          val uri = web.uri?.trim().orEmpty()
+          val web = chunk.web
+          val maps = chunk.maps
+          val uri = (web?.uri ?: maps?.uri)?.trim().orEmpty()
           if (uri.isBlank()) return@mapIndexedNotNull null
-          val domain = web.domain?.takeIf { it.isNotBlank() } ?: extractDomain(uri)
-          val matchedSnippet =
+          val title = (web?.title ?: maps?.title)?.ifBlank { null } ?: if (maps != null) "Google Maps Place" else "Web Source"
+          val domain = resolveSourceDomain(rawDomain = web?.domain, uri = uri, title = title, fallback = if (maps != null) "maps.google.com" else "google.com")
+          val matchingSnippets =
             supports
               .filter { idx in it.groundingChunkIndices }
-              .mapNotNull { it.segment?.text?.trim()?.takeIf { seg -> seg.isNotBlank() } }
+              .mapNotNull { it.segment?.text?.trim() }
               .distinct()
-              .joinToString(" ")
-              .ifBlank { responseSummary }
+          val snippetText = matchingSnippets.firstOrNull() ?: responseSummary
           SearchResultItem(
             id = "fai_grd_$idx",
-            title = web.title?.ifBlank { domain } ?: domain,
+            sourceNumber = idx + 1,
+            title = title,
             url = uri,
-            publisher = web.title ?: domain,
-            snippet = matchedSnippet.take(420),
-            publishedTimestamp = null,
+            publisher = title,
+            snippet = snippetText,
+            publishedTimestamp = null as String?,
             retrievedTimestampMs = now,
             verificationStatus =
               if (uri.contains("vertexaisearch.cloud.google.com/grounding-api-redirect")) {
@@ -378,7 +387,11 @@ class FirebaseAiLogicService @Inject constructor(
                 SourceVerificationStatus.UNVERIFIED_FORMAT
               },
             sourceDomain = domain,
+            faviconUrl = if (maps != null) "https://www.google.com/s2/favicons?domain=maps.google.com&sz=64" else buildFaviconUrl(domain),
             relevanceScore = (1.0 - idx * 0.04).coerceAtLeast(0.3),
+            usedInAnswer = false,
+            pageExcerpt = null as String?,
+            thumbnailUrl = null as String?,
           )
         }
 
@@ -719,8 +732,41 @@ class FirebaseAiLogicService @Inject constructor(
     }.getOrNull()
   }
 
-  private fun extractDomain(url: String): String =
-    runCatching { URI(url).host?.removePrefix("www.").orEmpty() }.getOrDefault("").ifBlank { "google.com" }
+  private fun resolveSourceDomain(
+    rawDomain: String?,
+    uri: String,
+    title: String?,
+    fallback: String = "google.com",
+  ): String {
+    val cleanRaw = rawDomain?.trim()?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+    if (cleanRaw != null) return cleanRaw
+
+    val titleHost =
+      title
+        ?.trim()
+        ?.lowercase()
+        ?.removePrefix("www.")
+        ?.takeIf { candidate ->
+          '.' in candidate &&
+            ' ' !in candidate &&
+            !candidate.startsWith('.') &&
+            !candidate.endsWith('.')
+        }
+    if (titleHost != null) return titleHost
+
+    val uriHost =
+      runCatching { URI(uri).host?.removePrefix("www.") }.getOrNull().orEmpty()
+    return when {
+      uriHost.isNotBlank() && uriHost != "vertexaisearch.cloud.google.com" -> uriHost
+      else -> fallback
+    }
+  }
+
+  private fun buildFaviconUrl(domain: String): String {
+    val cleanDomain =
+      domain.trim().removePrefix("www.").takeIf { '.' in it && ' ' !in it } ?: "google.com"
+    return "https://www.google.com/s2/favicons?domain=$cleanDomain&sz=64"
+  }
 
   private fun formatFirebaseAiError(error: Exception): String {
     val msg = error.localizedMessage ?: error.message ?: "Firebase AI Logic request failed."

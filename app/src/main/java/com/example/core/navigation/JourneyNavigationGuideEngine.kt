@@ -111,7 +111,7 @@ class JourneyNavigationGuideEngine @Inject constructor(
           else "Location permission needed for live km updates • Launching Google Maps…",
       )
 
-    launchGoogleMapsTurnByTurn(cleanDest)
+    val launched = launchGoogleMapsTurnByTurn(cleanDest)
 
     scope.launch {
       val resolved = geocodeDestination(cleanDest)
@@ -127,6 +127,9 @@ class JourneyNavigationGuideEngine @Inject constructor(
         startGpsTracking()
       }
       startPeriodicVoiceNarrator()
+      if (!launched) {
+        _state.value = _state.value.copy(statusNote = "Maps app not installed; showing route guidance & audio narrator.")
+      }
     }
   }
 

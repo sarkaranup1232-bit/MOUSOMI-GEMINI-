@@ -3,9 +3,7 @@ package com.example.data.repository
 import com.example.data.local.db.ApiUsageDao
 import com.example.data.local.db.ApiUsageEventEntity
 import com.example.data.local.db.ProviderRateLimitEntity
-import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.ProviderType
-import com.example.domain.model.VerifiedModelCatalog
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -97,11 +95,10 @@ class UsageAndCostTracker @Inject constructor(
     imageCount: Int = 0,
     audioSeconds: Double = 0.0,
     httpStatusCode: Int = 200,
-    qualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
     rateLimitSummary: String? = null,
   ) {
     val cleanTotal = if (totalTokens > 0) totalTokens else (promptTokens + completionTokens)
-    val cost = estimateCostUsd(provider, modelId, promptTokens, completionTokens, imageCount, qualityPreset)
+    val cost = estimateCostUsd(provider, modelId, promptTokens, completionTokens, imageCount)
     val entity =
       ApiUsageEventEntity(
         id = "usg_${UUID.randomUUID()}",
@@ -221,19 +218,8 @@ class UsageAndCostTracker @Inject constructor(
     promptTokens: Int,
     completionTokens: Int,
     imageCount: Int,
-    qualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
   ): Double {
-    val cleanId = modelId.trim().lowercase()
-    if (imageCount > 0 && VerifiedModelCatalog.isPaidImageModel(cleanId)) {
-      val perImage =
-        when (qualityPreset) {
-          ImageQualityPreset.LITE -> 0.02
-          ImageQualityPreset.STANDARD -> 0.04
-          ImageQualityPreset.HIGH_QUALITY -> 0.08
-        }
-      return perImage * imageCount
-    }
-    if (provider == ProviderType.GROQ || cleanId.startsWith("@cf/") || cleanId == VerifiedModelCatalog.POLLINATIONS_FLUX_ID) {
+    if (provider == ProviderType.GROQ) {
       return 0.0
     }
     // Nominal published developer estimate for paid/metered billing awareness (0 if zero tokens)

@@ -42,9 +42,6 @@ class RealtimeIntelligenceRouter @Inject constructor(
     }
 
     if (hasImages || attachments.any { it.kind == MediaAttachmentKind.PHOTO }) {
-      if (imageToVideoKeywords.any { it in q }) {
-        return IntelligenceIntent.IMAGE_TO_VIDEO
-      }
       if (explicitImageEditRequested || imageEditKeywords.any { it in q }) {
         return IntelligenceIntent.IMAGE_EDITING
       }
@@ -65,18 +62,6 @@ class RealtimeIntelligenceRouter @Inject constructor(
 
     if (explicitImageEditRequested) {
       return IntelligenceIntent.IMAGE_EDITING
-    }
-
-    if (textToVideoPhrases.any { it in q }) {
-      return IntelligenceIntent.TEXT_TO_VIDEO
-    }
-
-    if (isMusicGenerationRequest(q)) {
-      return IntelligenceIntent.MUSIC_GENERATION
-    }
-
-    if (imageGenerationPhrases.any { it in q }) {
-      return IntelligenceIntent.IMAGE_GENERATION
     }
 
     if (deepResearchRequested || deepResearchPhrases.any { it in q }) {
@@ -120,7 +105,6 @@ class RealtimeIntelligenceRouter @Inject constructor(
       clauses.count { clause ->
         isDeviceActionCommand(clause) ||
           isAlarmOrReminderCommand(clause) ||
-          imageGenerationPhrases.any { it in clause } ||
           deepResearchPhrases.any { it in clause }
       }
     return deviceOrScheduleClauses >= 1 && allActionClauses >= 2
@@ -181,13 +165,6 @@ class RealtimeIntelligenceRouter @Inject constructor(
     return deviceKeywords.any { it in q }
   }
 
-  private fun isMusicGenerationRequest(q: String): Boolean {
-    if (musicGenerationPhrases.any { it in q }) return true
-    val composeVerb = listOf("compose ", "generate ", "create ", "make ", "produce ")
-    val audioNoun = listOf("music", "song", "beat", "melody", "track", "instrumental", "soundtrack", "jingle")
-    return composeVerb.any { it in q } && audioNoun.any { it in q }
-  }
-
   private fun isLiveSearchQuery(q: String): Boolean {
     if (liveSearchKeywords.any { it in q }) return true
     return liveSearchWordPatterns.any { it.containsMatchIn(q) }
@@ -212,15 +189,6 @@ class RealtimeIntelligenceRouter @Inject constructor(
         "hi", "hello", "hey", "good morning", "good evening", "good night",
         "how are you", "thanks", "thank you", "হ্যালো", "হাই", "ধন্যবাদ", "नमस्ते",
         "nomoshkar", "kemon acho",
-      )
-
-    private val imageGenerationPhrases =
-      listOf(
-        "generate image", "generate an image", "create image", "create an image",
-        "make an image", "draw an image", "draw a picture", "generate a picture",
-        "create a picture", "generate artwork", "create artwork", "generate a photo",
-        "create a logo", "generate a logo", "design a poster", "generate wallpaper",
-        "create wallpaper", "chobi banao", "chobi toiri", "ছবি তৈরি কর", "ছবি বানাও", "चित्र बनाओ",
       )
 
     private val imageEditKeywords =
@@ -270,26 +238,6 @@ class RealtimeIntelligenceRouter @Inject constructor(
       listOf(
         "analyze my excel", "analyze this csv", "analyze data", "data analysis",
         "statistics", "mean", "median", "correlation", "trend", "duplicate", "missing value",
-      )
-
-    private val imageToVideoKeywords =
-      listOf(
-        "animate this", "animate image", "animate photo", "animate the photo",
-        "turn this image into a video", "turn image into video", "create a video from this",
-        "make a video from this", "video from this image", "image to video", "image-to-video",
-      )
-
-    private val textToVideoPhrases =
-      listOf(
-        "generate video", "generate a video", "create video", "create a video",
-        "make a video", "text to video", "text-to-video", "veo video",
-      )
-
-    private val musicGenerationPhrases =
-      listOf(
-        "generate music", "generate a song", "create music", "create a song",
-        "compose music", "compose a song", "make music", "generate a beat",
-        "create a beat", "compose a beat", "ai music", "lyria", "gaan banao", "গান বানাও",
       )
 
     private val mapsKeywords =

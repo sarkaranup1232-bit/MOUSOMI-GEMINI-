@@ -20,7 +20,6 @@ sealed interface AgentCommandIntent {
   ) : AgentCommandIntent
   data class ToggleTorch(val enable: Boolean?) : AgentCommandIntent
   data class NavigateMaps(val destination: String, val turnByTurn: Boolean) : AgentCommandIntent
-  data class GenerateImage(val imagePrompt: String) : AgentCommandIntent
   data class ExecuteAgentTask(val rawCommand: String) : AgentCommandIntent
   data object WakeUpAssistant : AgentCommandIntent
   data object SleepStandby : AgentCommandIntent
@@ -252,12 +251,7 @@ class AssistantAgentCommandRouter @Inject constructor() {
       return silentToggleMatch
     }
 
-    // 8. Voice / text AI Image Generation command
-    MediaFileService.extractImageGenerationPrompt(clean)?.let { imgPrompt ->
-      return AgentCommandIntent.GenerateImage(imgPrompt)
-    }
-
-    // 9. System Agent Commands (Volume, Media, Favorite Music, YouTube search, WhatsApp call,
+    // 8. System Agent Commands (Volume, Media, Favorite Music, YouTube search, WhatsApp call,
     // Call History, Contact search, Battery/Device, Location, Files, Calendar, To-Do/Notes, Hotword check)
     if (isStructuredAgentTask(lower)) {
       return AgentCommandIntent.ExecuteAgentTask(clean)

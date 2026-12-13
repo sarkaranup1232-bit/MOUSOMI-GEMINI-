@@ -106,7 +106,6 @@ enum class NeonComposerState(val statusLabel: String) {
   FOCUSED("Ask Mousomi"),
   TYPING("Composing"),
   AI_THINKING("Thinking…"),
-  IMAGE_GENERATING("Creating image…"),
   VOICE_ACTIVE("Listening…"),
   AI_SPEAKING("Speaking…"),
   ERROR("Attention needed"),

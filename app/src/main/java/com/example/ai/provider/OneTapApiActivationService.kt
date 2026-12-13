@@ -1,14 +1,11 @@
 package com.example.ai.provider
 
 import com.example.ai.firebase.FirebaseAiLogicService
-import com.example.ai.provider.api.CloudflareWorkersAiService
 import com.example.ai.provider.api.GeminiApiService
 import com.example.ai.provider.api.GroqApiService
 import com.example.ai.provider.api.ProxyApiService
 import com.example.core.network.RetryPolicy
 import com.example.core.security.SecurityValidator
-import com.example.data.local.db.ImageProviderStatusEntity
-import com.example.data.local.db.ImageStudioDao
 import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.model.ActivationHealthStatus
 import com.example.domain.model.AppSettings
@@ -35,7 +32,7 @@ data class OneTapActivationOutcome(
 
 /**
  * One-Tap API Activation & Unified Provider Catalog Discovery Service.
- * - Detects Gemini (AIza...), Groq (gsk_...), Cloudflare Workers AI token, or HTTPS Proxy.
+ * - Detects Gemini (AIza...), Groq (gsk_...), or HTTPS Proxy.
  * - Validates credentials via real HTTP catalog probes (never hardcoded success).
  * - Maps authentic 10-state ProviderConnectionHealth values without persisting keys in Room.
  */
@@ -46,8 +43,6 @@ class OneTapApiActivationService @Inject constructor(
   private val proxyApiService: ProxyApiService,
   private val securityValidator: SecurityValidator,
   private val firebaseAiLogicService: FirebaseAiLogicService? = null,
-  private val cloudflareWorkersAiService: CloudflareWorkersAiService? = null,
-  private val imageStudioDao: ImageStudioDao? = null,
   private val modelManager: ModelManager? = null,
   private val usageTracker: UsageAndCostTracker? = null,
 ) {
@@ -62,8 +57,6 @@ class OneTapApiActivationService @Inject constructor(
       key.isNotEmpty() -> DetectedProviderKind.UNKNOWN
       settings.geminiApiKey.isNotBlank() -> DetectedProviderKind.GEMINI
       settings.groqApiKey.isNotBlank() -> DetectedProviderKind.GROQ
-      settings.cloudflareAccountId.isNotBlank() && settings.cloudflareApiToken.isNotBlank() ->
-        DetectedProviderKind.CLOUDFLARE
       firebaseAiLogicService?.isAvailable() == true -> DetectedProviderKind.FIREBASE_AI_LOGIC
       else -> DetectedProviderKind.UNKNOWN
     }
@@ -87,7 +80,7 @@ class OneTapApiActivationService @Inject constructor(
             status = ActivationHealthStatus.INVALID_KEY,
             detectedProvider = DetectedProviderKind.UNKNOWN,
             statusMessage = "Enter a valid Gemini (AIza...) or Groq (gsk_...) API key.",
-            capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+            capabilities = buildCapabilities(false, false, false, hasMicPermission),
             providerSnapshots = buildLocalSnapshots(existingSettings),
           ),
         updatedSettings = null,
@@ -102,7 +95,7 @@ class OneTapApiActivationService @Inject constructor(
             detectedProvider = detectProvider(cleanKey, existingSettings),
             statusMessage = "Invalid API key format. Verify you copied the complete key.",
             maskedKeyHint = maskKey(cleanKey),
-            capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+            capabilities = buildCapabilities(false, false, false, hasMicPermission),
             providerSnapshots = buildLocalSnapshots(existingSettings),
           ),
         updatedSettings = null,
@@ -114,7 +107,6 @@ class OneTapApiActivationService @Inject constructor(
       DetectedProviderKind.GROQ -> probeGroqKey(cleanKey, existingSettings, hasMicPermission)
       DetectedProviderKind.PROXY -> probeProxyEndpoint(existingSettings, hasMicPermission, cleanKey)
       DetectedProviderKind.FIREBASE_AI_LOGIC -> buildFirebaseAiLogicOutcome(existingSettings, hasMicPermission)
-      DetectedProviderKind.CLOUDFLARE -> probeCloudflareCredentials(existingSettings.cloudflareAccountId, cleanKey, existingSettings, hasMicPermission)
       DetectedProviderKind.UNKNOWN -> {
         val geminiAttempt = probeGeminiKey(cleanKey, existingSettings, hasMicPermission)
         if (geminiAttempt.result.status == ActivationHealthStatus.ACTIVE ||
@@ -186,30 +178,6 @@ class OneTapApiActivationService @Inject constructor(
         )
     }
 
-    if (settings.cloudflareAccountId.isNotBlank() && settings.cloudflareApiToken.isNotBlank()) {
-      val cfOut =
-        probeCloudflareCredentials(
-          accountId = settings.cloudflareAccountId,
-          apiToken = settings.cloudflareApiToken,
-          existingSettings = updatedSettings,
-          hasMicPermission = hasMicPermission,
-        )
-      if (primaryOutcome == null) primaryOutcome = cfOut
-      if (cfOut.updatedSettings != null) updatedSettings = cfOut.updatedSettings
-      snapshots += cfOut.result.providerSnapshots.filter { it.providerId == "cloudflare" }
-    } else {
-      snapshots +=
-        ProviderHealthSnapshot(
-          providerId = "cloudflare",
-          displayName = "Cloudflare Workers AI",
-          status = ProviderConnectionHealth.NOT_CONFIGURED,
-          quotaDetail = "Free tier available with Account ID + Token",
-          isFreeTier = true,
-        )
-    }
-
-    persistProviderStatusesSafe(snapshots)
-
     if (primaryOutcome == null) {
       if (firebaseAiLogicService?.isAvailable() == true) {
         return buildFirebaseAiLogicOutcome(settings, hasMicPermission).let { out ->
@@ -222,7 +190,7 @@ class OneTapApiActivationService @Inject constructor(
             status = ActivationHealthStatus.UNCONFIGURED,
             detectedProvider = DetectedProviderKind.UNKNOWN,
             statusMessage = "No active API key configured.",
-            capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+            capabilities = buildCapabilities(false, false, false, hasMicPermission),
             providerSnapshots = snapshots,
           ),
         updatedSettings = null,
@@ -235,199 +203,6 @@ class OneTapApiActivationService @Inject constructor(
     )
   }
 
-  suspend fun probeCloudflareCredentials(
-    accountId: String,
-    apiToken: String,
-    existingSettings: AppSettings,
-    hasMicPermission: Boolean = true,
-  ): OneTapActivationOutcome {
-    val cleanAccount = accountId.trim()
-    val cleanToken = apiToken.trim()
-    if (cleanAccount.isBlank() || cleanToken.length < 16) {
-      val snapshot =
-        ProviderHealthSnapshot(
-          providerId = "cloudflare",
-          displayName = "Cloudflare Workers AI",
-          status = ProviderConnectionHealth.NOT_CONFIGURED,
-          quotaDetail = "Provide both Cloudflare Account ID and API Token",
-          isFreeTier = true,
-        )
-      return OneTapActivationOutcome(
-        result =
-          OneTapActivationResult(
-            status = ActivationHealthStatus.INVALID_KEY,
-            detectedProvider = DetectedProviderKind.CLOUDFLARE,
-            statusMessage = "Enter a valid Cloudflare Account ID and Workers AI API Token.",
-            providerSnapshots = listOf(snapshot),
-          ),
-        updatedSettings = null,
-      )
-    }
-
-    val cfService = cloudflareWorkersAiService
-    if (cfService == null) {
-      val snapshot =
-        ProviderHealthSnapshot(
-          providerId = "cloudflare",
-          displayName = "Cloudflare Workers AI",
-          status = ProviderConnectionHealth.API_KEY_SAVED,
-          activeModelId = "@cf/black-forest-labs/flux-1-schnell",
-          quotaDetail = "Credentials saved; verify on network",
-          isFreeTier = true,
-        )
-      return OneTapActivationOutcome(
-        result =
-          OneTapActivationResult(
-            status = ActivationHealthStatus.PARTIALLY_ACTIVE,
-            detectedProvider = DetectedProviderKind.CLOUDFLARE,
-            statusMessage = "Cloudflare credentials saved.",
-            providerSnapshots = listOf(snapshot),
-          ),
-        updatedSettings =
-          existingSettings.copy(
-            cloudflareAccountId = cleanAccount,
-            cloudflareApiToken = cleanToken,
-          ),
-      )
-    }
-
-    return try {
-      val resp = cfService.listImageModels(accountId = cleanAccount, authorization = "Bearer $cleanToken")
-      val now = System.currentTimeMillis()
-      when (resp.code()) {
-        200 -> {
-          val models = resp.body()?.result.orEmpty()
-          val modelIds = models.mapNotNull { it.name.takeIf { n -> n.isNotBlank() } }
-          val preferred =
-            modelIds.firstOrNull { it.contains("flux-1-schnell", ignoreCase = true) }
-              ?: modelIds.firstOrNull { it.contains("stable-diffusion", ignoreCase = true) }
-              ?: "@cf/black-forest-labs/flux-1-schnell"
-          val snapshot =
-            ProviderHealthSnapshot(
-              providerId = "cloudflare",
-              displayName = "Cloudflare Workers AI",
-              status = ProviderConnectionHealth.CONNECTED,
-              activeModelId = preferred,
-              quotaDetail = "Free-tier catalog verified (${modelIds.size} image models)",
-              isFreeTier = true,
-              lastCheckedAtMs = now,
-            )
-          persistProviderStatusesSafe(listOf(snapshot))
-          OneTapActivationOutcome(
-            result =
-              OneTapActivationResult(
-                status = ActivationHealthStatus.PARTIALLY_ACTIVE,
-                detectedProvider = DetectedProviderKind.CLOUDFLARE,
-                statusMessage = "Cloudflare Workers AI connected (${modelIds.size} image models verified).",
-                maskedKeyHint = maskKey(cleanToken),
-                capabilities =
-                  buildCapabilities(
-                    chatAvailable = existingSettings.geminiApiKey.isNotBlank() || existingSettings.groqApiKey.isNotBlank(),
-                    visionAvailable = existingSettings.geminiApiKey.isNotBlank(),
-                    imageGenAvailable = true,
-                    researchAvailable = existingSettings.geminiApiKey.isNotBlank(),
-                    micGranted = hasMicPermission,
-                  ),
-                discoveredModelIds = modelIds.take(10),
-                verifiedAtMs = now,
-                providerSnapshots = listOf(snapshot),
-              ),
-            updatedSettings =
-              existingSettings.copy(
-                cloudflareAccountId = cleanAccount,
-                cloudflareApiToken = cleanToken,
-              ),
-          )
-        }
-        401, 403 -> {
-          val snapshot =
-            ProviderHealthSnapshot(
-              providerId = "cloudflare",
-              displayName = "Cloudflare Workers AI",
-              status = ProviderConnectionHealth.AUTHENTICATION_FAILED,
-              quotaDetail = "HTTP ${resp.code()} unauthorized",
-              isFreeTier = true,
-              lastCheckedAtMs = now,
-            )
-          persistProviderStatusesSafe(listOf(snapshot))
-          OneTapActivationOutcome(
-            result =
-              OneTapActivationResult(
-                status = ActivationHealthStatus.INVALID_KEY,
-                detectedProvider = DetectedProviderKind.CLOUDFLARE,
-                statusMessage = "Cloudflare rejected Account ID or API Token (HTTP ${resp.code()}).",
-                providerSnapshots = listOf(snapshot),
-              ),
-            updatedSettings = null,
-          )
-        }
-        429 -> {
-          val snapshot =
-            ProviderHealthSnapshot(
-              providerId = "cloudflare",
-              displayName = "Cloudflare Workers AI",
-              status = ProviderConnectionHealth.RATE_LIMITED,
-              quotaDetail = "Daily/minute rate limit reached",
-              isFreeTier = true,
-              lastCheckedAtMs = now,
-            )
-          persistProviderStatusesSafe(listOf(snapshot))
-          OneTapActivationOutcome(
-            result =
-              OneTapActivationResult(
-                status = ActivationHealthStatus.RATE_LIMITED,
-                detectedProvider = DetectedProviderKind.CLOUDFLARE,
-                statusMessage = "Cloudflare rate limit reached (HTTP 429).",
-                providerSnapshots = listOf(snapshot),
-              ),
-            updatedSettings = null,
-          )
-        }
-        else -> {
-          val snapshot =
-            ProviderHealthSnapshot(
-              providerId = "cloudflare",
-              displayName = "Cloudflare Workers AI",
-              status = ProviderConnectionHealth.TEMPORARILY_UNAVAILABLE,
-              quotaDetail = "HTTP ${resp.code()}",
-              isFreeTier = true,
-              lastCheckedAtMs = now,
-            )
-          persistProviderStatusesSafe(listOf(snapshot))
-          OneTapActivationOutcome(
-            result =
-              OneTapActivationResult(
-                status = ActivationHealthStatus.PROVIDER_UNAVAILABLE,
-                detectedProvider = DetectedProviderKind.CLOUDFLARE,
-                statusMessage = "Cloudflare service returned HTTP ${resp.code()}.",
-                providerSnapshots = listOf(snapshot),
-              ),
-            updatedSettings = null,
-          )
-        }
-      }
-    } catch (_: IOException) {
-      val snapshot =
-        ProviderHealthSnapshot(
-          providerId = "cloudflare",
-          displayName = "Cloudflare Workers AI",
-          status = ProviderConnectionHealth.DISCONNECTED,
-          quotaDetail = "Network unreachable",
-          isFreeTier = true,
-        )
-      OneTapActivationOutcome(
-        result =
-          OneTapActivationResult(
-            status = ActivationHealthStatus.PROVIDER_UNAVAILABLE,
-            detectedProvider = DetectedProviderKind.CLOUDFLARE,
-            statusMessage = "Network unavailable while verifying Cloudflare Workers AI.",
-            providerSnapshots = listOf(snapshot),
-          ),
-        updatedSettings = null,
-      )
-    }
-  }
-
   private fun buildFirebaseAiLogicOutcome(
     existingSettings: AppSettings,
     hasMicPermission: Boolean,
@@ -438,24 +213,21 @@ class OneTapApiActivationService @Inject constructor(
           status = ActivationHealthStatus.PARTIALLY_ACTIVE,
           detectedProvider = DetectedProviderKind.FIREBASE_AI_LOGIC,
           statusMessage =
-            "Firebase AI Logic + App Check active (Gemini 4 Hydrogen / Flash-Lite / Search ready). Free-first Image Studio uses Cloudflare Workers AI or local Studio when configured; Nano Banana requires Blaze billing or paid key.",
+            "Firebase AI Logic + App Check active (Gemini 2.5 Flash / Pro / Flash-Lite / Search ready).",
           capabilities =
             buildCapabilities(
               chatAvailable = true,
               visionAvailable = true,
-              imageGenAvailable = true,
               researchAvailable = true,
               micGranted = hasMicPermission,
               docsAvailable = true,
               reasoningAvailable = true,
-              videoAndMusicAvailable = false,
             ),
           discoveredModelIds =
             listOf(
               FirebaseAiLogicService.DEFAULT_TEXT_MODEL,
               FirebaseAiLogicService.DEFAULT_PRO_MODEL,
               FirebaseAiLogicService.DEFAULT_LITE_MODEL,
-              FirebaseAiLogicService.DEFAULT_IMAGE_MODEL,
             ),
           verifiedAtMs = System.currentTimeMillis(),
           providerSnapshots = buildLocalSnapshots(existingSettings),
@@ -469,8 +241,6 @@ class OneTapApiActivationService @Inject constructor(
     return current.copy(
       geminiApiKey = "",
       groqApiKey = "",
-      cloudflareAccountId = "",
-      cloudflareApiToken = "",
       externalSearchApiKey = "",
     )
   }
@@ -499,26 +269,13 @@ class OneTapApiActivationService @Inject constructor(
           val models = response.body()?.models.orEmpty()
           val rawIds = models.map { it.name.removePrefix("models/") }.filter { it.isNotBlank() }
           val hasChat = rawIds.any { it.contains("gemini", ignoreCase = true) }
-          val hasImageGen =
-            rawIds.any {
-              it.contains("nano-banana", ignoreCase = true) ||
-                it.contains("image-generation", ignoreCase = true) ||
-                it.contains("imagen", ignoreCase = true) ||
-                it.contains("-image", ignoreCase = true)
-            }
-          val hasVideoOrMusic =
-            rawIds.any { it.contains("veo", ignoreCase = true) || it.contains("lyria", ignoreCase = true) }
           val preferredHydrogen =
-            rawIds.firstOrNull { it.contains("4-hydrogen") }
-              ?: rawIds.firstOrNull { it.contains("3.8-flash") }
-              ?: rawIds.firstOrNull { it.contains("3.5-flash-lite") }
-              ?: rawIds.firstOrNull { it.contains("flash") && !it.contains("2.5") && !it.contains("2.0") }
-              ?: existingSettings.hydrogenBackingModelId
-          val preferredImageModel =
-            rawIds.firstOrNull { it.contains("nano-banana") }
-              ?: rawIds.firstOrNull { it.contains("3.1-flash-image") }
-              ?: rawIds.firstOrNull { it.contains("image-generation") || it.contains("-image") }
-              ?: existingSettings.imageModelId
+            VerifiedModelCatalog.normalizeGeminiModelId(
+              rawIds.firstOrNull { it.equals("gemini-2.5-flash", ignoreCase = true) }
+                ?: rawIds.firstOrNull { it.contains("2.5-flash", ignoreCase = true) && !it.contains("tts") && !it.contains("lite") }
+                ?: rawIds.firstOrNull { it.contains("flash", ignoreCase = true) && !it.contains("tts") && !it.contains("image") }
+                ?: existingSettings.hydrogenBackingModelId
+            )
 
           val hasResearch = hasChat || existingSettings.externalSearchUrl.isNotBlank()
           val updated =
@@ -526,7 +283,6 @@ class OneTapApiActivationService @Inject constructor(
               connectionMode = ConnectionMode.DIRECT_DEV_KEYS,
               geminiApiKey = apiKey,
               hydrogenBackingModelId = preferredHydrogen,
-              imageModelId = preferredImageModel,
             )
 
           val snapshot =
@@ -539,12 +295,9 @@ class OneTapApiActivationService @Inject constructor(
               isFreeTier = true,
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
 
           val missingOptional =
             buildList {
-              if (!hasImageGen) add("image-generation model unlisted")
-              if (!hasVideoOrMusic) add("Veo/Lyria require paid billing")
               if (!hasMicPermission) add("mic permission needed for live voice")
             }
 
@@ -573,12 +326,10 @@ class OneTapApiActivationService @Inject constructor(
                   buildCapabilities(
                     chatAvailable = hasChat,
                     visionAvailable = hasChat,
-                    imageGenAvailable = hasImageGen || existingSettings.cloudflareApiToken.isNotBlank(),
                     researchAvailable = hasResearch,
                     micGranted = hasMicPermission,
                     docsAvailable = hasChat,
                     reasoningAvailable = true,
-                    videoAndMusicAvailable = hasVideoOrMusic,
                   ),
                 discoveredModelIds = rawIds.take(15),
                 verifiedAtMs = now,
@@ -596,7 +347,6 @@ class OneTapApiActivationService @Inject constructor(
               quotaDetail = "HTTP ${response.code()}",
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
           OneTapActivationOutcome(
             result =
               OneTapActivationResult(
@@ -604,7 +354,7 @@ class OneTapApiActivationService @Inject constructor(
                 detectedProvider = DetectedProviderKind.GEMINI,
                 statusMessage = "Gemini API rejected this key (HTTP ${response.code()}).",
                 maskedKeyHint = masked,
-                capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+                capabilities = buildCapabilities(false, false, false, hasMicPermission),
                 providerSnapshots = listOf(snapshot),
               ),
             updatedSettings = null,
@@ -619,7 +369,6 @@ class OneTapApiActivationService @Inject constructor(
               quotaDetail = "HTTP 429 rate limited",
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
           OneTapActivationOutcome(
             result =
               OneTapActivationResult(
@@ -627,7 +376,7 @@ class OneTapApiActivationService @Inject constructor(
                 detectedProvider = DetectedProviderKind.GEMINI,
                 statusMessage = "Gemini API rate limit reached (HTTP 429). Try again shortly.",
                 maskedKeyHint = masked,
-                capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+                capabilities = buildCapabilities(false, false, false, hasMicPermission),
                 providerSnapshots = listOf(snapshot),
               ),
             updatedSettings = null,
@@ -642,7 +391,6 @@ class OneTapApiActivationService @Inject constructor(
               quotaDetail = "HTTP ${response.code()}",
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
           OneTapActivationOutcome(
             result =
               OneTapActivationResult(
@@ -650,7 +398,7 @@ class OneTapApiActivationService @Inject constructor(
                 detectedProvider = DetectedProviderKind.GEMINI,
                 statusMessage = "Gemini service returned HTTP ${response.code()}. Try again later.",
                 maskedKeyHint = masked,
-                capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+                capabilities = buildCapabilities(false, false, false, hasMicPermission),
                 providerSnapshots = listOf(snapshot),
               ),
             updatedSettings = null,
@@ -672,7 +420,7 @@ class OneTapApiActivationService @Inject constructor(
             detectedProvider = DetectedProviderKind.GEMINI,
             statusMessage = "Network unavailable while verifying Gemini key. Check connectivity.",
             maskedKeyHint = maskKey(apiKey),
-            capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+            capabilities = buildCapabilities(false, false, false, hasMicPermission),
             providerSnapshots = listOf(snapshot),
           ),
         updatedSettings = null,
@@ -685,7 +433,7 @@ class OneTapApiActivationService @Inject constructor(
             detectedProvider = DetectedProviderKind.GEMINI,
             statusMessage = e.localizedMessage ?: "Unable to verify Gemini API key.",
             maskedKeyHint = maskKey(apiKey),
-            capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+            capabilities = buildCapabilities(false, false, false, hasMicPermission),
           ),
         updatedSettings = null,
       )
@@ -706,22 +454,25 @@ class OneTapApiActivationService @Inject constructor(
           val models = response.body()?.data.orEmpty()
           val rawIds = models.map { it.id }.filter { it.isNotBlank() }
           val preservedGroq =
-            rawIds.firstOrNull { it.equals(existingSettings.groqReasoningModelId, ignoreCase = true) }
+            rawIds.firstOrNull {
+              it.equals(VerifiedModelCatalog.normalizeGroqModelId(existingSettings.groqReasoningModelId), ignoreCase = true)
+            }
           val preferredGroq =
             preservedGroq
-              ?: rawIds.firstOrNull { it.contains("qwen", ignoreCase = true) }
-              ?: rawIds.firstOrNull { it.contains("gpt-oss-120b", ignoreCase = true) }
+              ?: rawIds.firstOrNull { it.equals("llama-3.3-70b-versatile", ignoreCase = true) }
               ?: rawIds.firstOrNull { it.contains("llama-3.3-70b", ignoreCase = true) }
+              ?: rawIds.firstOrNull { it.contains("llama-3.1-8b-instant", ignoreCase = true) }
               ?: rawIds.firstOrNull()
               ?: VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID
           val preservedHelper =
-            rawIds.firstOrNull { it.equals(existingSettings.groqHelperGuardModelId, ignoreCase = true) }
+            rawIds.firstOrNull {
+              it.equals(VerifiedModelCatalog.normalizeGroqModelId(existingSettings.groqHelperGuardModelId, helper = true), ignoreCase = true)
+            }
           val preferredHelper =
             preservedHelper
-              ?: rawIds.firstOrNull { it.contains("gpt-oss-20b", ignoreCase = true) }
-              ?: rawIds.firstOrNull { it.contains("safeguard-20b", ignoreCase = true) }
-              ?: rawIds.firstOrNull { it.contains("prompt-guard", ignoreCase = true) }
-              ?: existingSettings.groqHelperGuardModelId
+              ?: rawIds.firstOrNull { it.equals("llama-3.1-8b-instant", ignoreCase = true) }
+              ?: rawIds.firstOrNull { it.contains("llama-3.1-8b", ignoreCase = true) }
+              ?: VerifiedModelCatalog.DEFAULT_GROQ_HELPER_MODEL_ID
           val hasChat = rawIds.isNotEmpty()
           val hasGeminiConfigured = existingSettings.geminiApiKey.isNotBlank()
           val updated =
@@ -741,7 +492,6 @@ class OneTapApiActivationService @Inject constructor(
               isFreeTier = true,
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
 
           val status =
             if (hasChat && hasGeminiConfigured && hasMicPermission) ActivationHealthStatus.ACTIVE
@@ -750,7 +500,7 @@ class OneTapApiActivationService @Inject constructor(
 
           val notes =
             buildList {
-              if (!hasGeminiConfigured) add("add a Gemini key for image generation & native vision")
+              if (!hasGeminiConfigured) add("add a Gemini key for Search/Maps grounding & native vision")
               if (!hasMicPermission) add("mic permission needed for live voice")
             }
 
@@ -772,7 +522,6 @@ class OneTapApiActivationService @Inject constructor(
                   buildCapabilities(
                     chatAvailable = hasChat,
                     visionAvailable = hasGeminiConfigured,
-                    imageGenAvailable = hasGeminiConfigured || existingSettings.cloudflareApiToken.isNotBlank(),
                     researchAvailable = hasGeminiConfigured || existingSettings.externalSearchUrl.isNotBlank(),
                     micGranted = hasMicPermission,
                     docsAvailable = hasChat,
@@ -794,7 +543,6 @@ class OneTapApiActivationService @Inject constructor(
               quotaDetail = "HTTP ${response.code()}",
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
           OneTapActivationOutcome(
             result =
               OneTapActivationResult(
@@ -802,7 +550,7 @@ class OneTapApiActivationService @Inject constructor(
                 detectedProvider = DetectedProviderKind.GROQ,
                 statusMessage = "Groq API rejected this key (HTTP ${response.code()}).",
                 maskedKeyHint = masked,
-                capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+                capabilities = buildCapabilities(false, false, false, hasMicPermission),
                 providerSnapshots = listOf(snapshot),
               ),
             updatedSettings = null,
@@ -817,7 +565,6 @@ class OneTapApiActivationService @Inject constructor(
               quotaDetail = "HTTP 429 rate limited",
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
           OneTapActivationOutcome(
             result =
               OneTapActivationResult(
@@ -825,7 +572,7 @@ class OneTapApiActivationService @Inject constructor(
                 detectedProvider = DetectedProviderKind.GROQ,
                 statusMessage = "Groq API rate limit reached (HTTP 429). Retry shortly.",
                 maskedKeyHint = masked,
-                capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+                capabilities = buildCapabilities(false, false, false, hasMicPermission),
                 providerSnapshots = listOf(snapshot),
               ),
             updatedSettings = null,
@@ -840,7 +587,6 @@ class OneTapApiActivationService @Inject constructor(
               quotaDetail = "HTTP ${response.code()}",
               lastCheckedAtMs = now,
             )
-          persistProviderStatusesSafe(listOf(snapshot))
           OneTapActivationOutcome(
             result =
               OneTapActivationResult(
@@ -848,7 +594,7 @@ class OneTapApiActivationService @Inject constructor(
                 detectedProvider = DetectedProviderKind.GROQ,
                 statusMessage = "Groq service returned HTTP ${response.code()}.",
                 maskedKeyHint = masked,
-                capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+                capabilities = buildCapabilities(false, false, false, hasMicPermission),
                 providerSnapshots = listOf(snapshot),
               ),
             updatedSettings = null,
@@ -870,7 +616,7 @@ class OneTapApiActivationService @Inject constructor(
             detectedProvider = DetectedProviderKind.GROQ,
             statusMessage = "Network unavailable while verifying Groq key.",
             maskedKeyHint = maskKey(apiKey),
-            capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+            capabilities = buildCapabilities(false, false, false, hasMicPermission),
             providerSnapshots = listOf(snapshot),
           ),
         updatedSettings = null,
@@ -883,7 +629,7 @@ class OneTapApiActivationService @Inject constructor(
             detectedProvider = DetectedProviderKind.GROQ,
             statusMessage = e.localizedMessage ?: "Unable to verify Groq API key.",
             maskedKeyHint = maskKey(apiKey),
-            capabilities = buildCapabilities(false, false, false, false, hasMicPermission),
+            capabilities = buildCapabilities(false, false, false, hasMicPermission),
           ),
         updatedSettings = null,
       )
@@ -925,7 +671,6 @@ class OneTapApiActivationService @Inject constructor(
                   buildCapabilities(
                     chatAvailable = true,
                     visionAvailable = true,
-                    imageGenAvailable = true,
                     researchAvailable = true,
                     micGranted = hasMicPermission,
                     docsAvailable = true,
@@ -980,7 +725,7 @@ class OneTapApiActivationService @Inject constructor(
             firebaseAiLogicService?.isAvailable() == true -> ProviderConnectionHealth.CONNECTED
             else -> ProviderConnectionHealth.NOT_CONFIGURED
           },
-        activeModelId = settings.hydrogenBackingModelId,
+        activeModelId = VerifiedModelCatalog.normalizeGeminiModelId(settings.hydrogenBackingModelId),
         quotaDetail =
           when {
             settings.geminiApiKey.isNotBlank() -> "Key saved (${maskKey(settings.geminiApiKey)})"
@@ -995,58 +740,21 @@ class OneTapApiActivationService @Inject constructor(
         status =
           if (settings.groqApiKey.isNotBlank()) ProviderConnectionHealth.API_KEY_SAVED
           else ProviderConnectionHealth.NOT_CONFIGURED,
-        activeModelId = settings.groqReasoningModelId,
+        activeModelId = VerifiedModelCatalog.normalizeGroqModelId(settings.groqReasoningModelId),
         quotaDetail =
           if (settings.groqApiKey.isNotBlank()) "Key saved (${maskKey(settings.groqApiKey)})"
           else "Enter Groq API key for fast reasoning & guard",
         isFreeTier = true,
       ),
-      ProviderHealthSnapshot(
-        providerId = "cloudflare",
-        displayName = "Cloudflare Workers AI",
-        status =
-          if (settings.cloudflareAccountId.isNotBlank() && settings.cloudflareApiToken.isNotBlank()) {
-            ProviderConnectionHealth.API_KEY_SAVED
-          } else {
-            ProviderConnectionHealth.NOT_CONFIGURED
-          },
-        activeModelId = "@cf/black-forest-labs/flux-1-schnell",
-        quotaDetail =
-          if (settings.cloudflareApiToken.isNotBlank()) "Free-tier image endpoint saved"
-          else "Optional free-tier cloud image engine",
-        isFreeTier = true,
-      ),
     )
-
-  private suspend fun persistProviderStatusesSafe(snapshots: List<ProviderHealthSnapshot>) {
-    val dao = imageStudioDao ?: return
-    snapshots.forEach { snap ->
-      runCatching {
-        dao.upsertProviderStatus(
-          ImageProviderStatusEntity(
-            providerId = snap.providerId,
-            displayName = snap.displayName,
-            connectionStatus = snap.status.name,
-            quotaState = snap.quotaDetail,
-            isFreeTier = snap.isFreeTier,
-            activeModelId = snap.activeModelId,
-            lastVerifiedAtMs = snap.lastCheckedAtMs,
-            lastErrorDetail = if (snap.status.isOperational) null else snap.quotaDetail,
-          )
-        )
-      }
-    }
-  }
 
   private fun buildCapabilities(
     chatAvailable: Boolean,
     visionAvailable: Boolean,
-    imageGenAvailable: Boolean,
     researchAvailable: Boolean,
     micGranted: Boolean,
     docsAvailable: Boolean = chatAvailable,
     reasoningAvailable: Boolean = chatAvailable,
-    videoAndMusicAvailable: Boolean = false,
   ): List<CapabilityActivationBadge> =
     listOf(
       CapabilityActivationBadge(
@@ -1068,22 +776,10 @@ class OneTapApiActivationService @Inject constructor(
         detail = if (visionAvailable) "Multimodal vision active" else "Requires Gemini or Firebase AI Logic",
       ),
       CapabilityActivationBadge(
-        id = "image_gen",
-        label = "Image Gen & Edit",
-        available = imageGenAvailable,
-        detail = if (imageGenAvailable) "Free-first Image Studio router ready" else "Add Cloudflare or Gemini key",
-      ),
-      CapabilityActivationBadge(
         id = "research",
         label = "Search & Maps",
         available = researchAvailable,
         detail = if (researchAvailable) "Search & Maps grounding enabled" else "Requires Gemini or Search endpoint",
-      ),
-      CapabilityActivationBadge(
-        id = "video_music",
-        label = "Veo Video & Music",
-        available = videoAndMusicAvailable,
-        detail = if (videoAndMusicAvailable) "Veo & Lyria listed" else "Requires paid Gemini API billing",
       ),
       CapabilityActivationBadge(
         id = "docs",
@@ -1133,26 +829,23 @@ class OneTapApiActivationService @Inject constructor(
               val lower = id.lowercase()
               val isLive = lower.contains("live") || methods.any { it.contains("bidiGenerateContent", ignoreCase = true) }
               val isTts = lower.contains("-tts")
-              val isImageModel = lower.contains("imagen") || lower.contains("-image") || lower.contains("nano-banana")
-              val isPaid = VerifiedModelCatalog.isPaidImageModel(id) || lower.contains("veo") || lower.contains("lyria")
               val isDeprecated = VerifiedModelCatalog.isDeprecatedModel(id)
               LiveDiscoveredModel(
                 id = id,
                 displayName = dto.displayName.ifBlank { id },
                 provider = ProviderType.GEMINI,
-                supportsStreaming = !isImageModel && !isTts,
+                supportsStreaming = !isTts,
                 supportsVision = !isTts && !lower.contains("embedding") && !lower.contains("aqa"),
-                supportsAudioInput = lower.contains("gemini") && !isImageModel && !isTts,
-                supportsGoogleSearchGrounding = !isImageModel && !isTts && lower.contains("gemini"),
-                supportsReasoning = lower.contains("pro") || lower.contains("hydrogen") || lower.contains("2.5") || lower.contains("3.") || lower.contains("4-"),
+                supportsAudioInput = lower.contains("gemini") && !isTts,
+                supportsGoogleSearchGrounding = !isTts && lower.contains("gemini"),
+                supportsReasoning = lower.contains("pro") || lower.contains("2.5"),
                 supportsLiveAudio = isLive,
                 ownedBy = "Google Gemini",
-                supportsImageGeneration = isImageModel,
                 supportsTtsAudio = isTts,
-                pricingTier = if (isPaid) PricingTier.PAID else PricingTier.FREE,
+                pricingTier = PricingTier.FREE,
                 isDeprecated = isDeprecated,
                 deprecationNotice =
-                  if (isDeprecated) "Deprecated model; prefer gemini-nano-banana-2.1 or gemini-3.1-flash-lite-image." else null,
+                  if (isDeprecated) "Deprecated model; prefer gemini-2.5-flash or gemini-2.5-pro." else null,
                 compatibleEndpoints =
                   methods.ifEmpty { listOf("generateContent", "streamGenerateContent") },
               )
@@ -1173,19 +866,6 @@ class OneTapApiActivationService @Inject constructor(
             connectionMode = ConnectionMode.DIRECT_DEV_KEYS,
             geminiApiKey = cleanKey,
           )
-        persistProviderStatusesSafe(
-          listOf(
-            ProviderHealthSnapshot(
-              providerId = "gemini",
-              displayName = "Google Gemini API",
-              status = ProviderConnectionHealth.CONNECTED,
-              activeModelId = existingSettings.hydrogenBackingModelId,
-              quotaDetail = rateLimitInfo ?: "${discovered.size} live models ready",
-              isFreeTier = true,
-              lastCheckedAtMs = now,
-            )
-          )
-        )
         ProviderTestReport(
           provider = ProviderType.GEMINI,
           health = ProviderConnectionHealth.CONNECTED,
@@ -1216,17 +896,6 @@ class OneTapApiActivationService @Inject constructor(
             429 -> ProviderConnectionHealth.RATE_LIMITED
             else -> ProviderConnectionHealth.TEMPORARILY_UNAVAILABLE
           }
-        persistProviderStatusesSafe(
-          listOf(
-            ProviderHealthSnapshot(
-              providerId = "gemini",
-              displayName = "Google Gemini API",
-              status = health,
-              quotaDetail = mapped.message,
-              lastCheckedAtMs = now,
-            )
-          )
-        )
         ProviderTestReport(
           provider = ProviderType.GEMINI,
           health = health,
@@ -1289,7 +958,13 @@ class OneTapApiActivationService @Inject constructor(
               val isWhisper = lower.contains("whisper")
               val isTts = lower.contains("tts") || lower.contains("playai") || lower.contains("orpheus")
               val isVision = lower.contains("vision") || lower.contains("llama-4-scout") || lower.contains("llama-4-maverick")
-              val isReasoning = lower.contains("qwen") || lower.contains("gpt-oss") || lower.contains("deepseek") || lower.contains("r1")
+              val isReasoning =
+                lower.contains("70b") ||
+                  lower.contains("versatile") ||
+                  lower.contains("qwen") ||
+                  lower.contains("gpt-oss") ||
+                  lower.contains("deepseek") ||
+                  lower.contains("r1")
               val isBrowserSearch = lower.contains("compound") || lower.contains("browser")
               LiveDiscoveredModel(
                 id = dto.id,
@@ -1322,24 +997,25 @@ class OneTapApiActivationService @Inject constructor(
           rateLimitSummary = rateLimitInfo,
         )
 
+        val activeIds = discovered.map { it.id }
+        val normalizedReasoning = VerifiedModelCatalog.normalizeGroqModelId(existingSettings.groqReasoningModelId)
+        val resolvedReasoning =
+          activeIds.firstOrNull { it.equals(normalizedReasoning, ignoreCase = true) }
+            ?: activeIds.firstOrNull { it.equals(VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID, ignoreCase = true) }
+            ?: activeIds.firstOrNull { !it.contains("whisper", ignoreCase = true) && !it.contains("tts", ignoreCase = true) }
+            ?: normalizedReasoning
+        val normalizedHelper = VerifiedModelCatalog.normalizeGroqModelId(existingSettings.groqHelperGuardModelId, helper = true)
+        val resolvedHelper =
+          activeIds.firstOrNull { it.equals(normalizedHelper, ignoreCase = true) }
+            ?: activeIds.firstOrNull { it.equals(VerifiedModelCatalog.DEFAULT_GROQ_HELPER_MODEL_ID, ignoreCase = true) }
+            ?: normalizedHelper
         val updatedSettings =
           existingSettings.copy(
             connectionMode = ConnectionMode.DIRECT_DEV_KEYS,
             groqApiKey = cleanKey,
+            groqReasoningModelId = resolvedReasoning,
+            groqHelperGuardModelId = resolvedHelper,
           )
-        persistProviderStatusesSafe(
-          listOf(
-            ProviderHealthSnapshot(
-              providerId = "groq",
-              displayName = "Groq Cloud",
-              status = ProviderConnectionHealth.CONNECTED,
-              activeModelId = existingSettings.groqReasoningModelId,
-              quotaDetail = rateLimitInfo ?: "${discovered.size} live models ready",
-              isFreeTier = true,
-              lastCheckedAtMs = now,
-            )
-          )
-        )
         ProviderTestReport(
           provider = ProviderType.GROQ,
           health = ProviderConnectionHealth.CONNECTED,
@@ -1370,17 +1046,6 @@ class OneTapApiActivationService @Inject constructor(
             429 -> ProviderConnectionHealth.RATE_LIMITED
             else -> ProviderConnectionHealth.TEMPORARILY_UNAVAILABLE
           }
-        persistProviderStatusesSafe(
-          listOf(
-            ProviderHealthSnapshot(
-              providerId = "groq",
-              displayName = "Groq Cloud",
-              status = health,
-              quotaDetail = mapped.message,
-              lastCheckedAtMs = now,
-            )
-          )
-        )
         ProviderTestReport(
           provider = ProviderType.GROQ,
           health = health,

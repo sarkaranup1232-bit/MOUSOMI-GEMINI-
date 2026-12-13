@@ -11,6 +11,7 @@ import com.example.core.security.SecurityValidator
 import com.example.domain.model.ProcessedImagePayload
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -42,9 +43,11 @@ class ImageProcessor @Inject constructor(
   ): Result<ProcessedImagePayload> =
     withContext(Dispatchers.IO) {
       runCatching {
-        val uri = Uri.parse(uriString)
+        val uri =
+          if (uriString.startsWith("/")) Uri.fromFile(File(uriString))
+          else Uri.parse(uriString)
         val detectedMime = context.contentResolver.getType(uri) ?: "image/jpeg"
-        val extHint = uriString.substringAfterLast('.', "")
+        val extHint = uriString.substringAfterLast('.', "").substringBefore('?').substringBefore('#')
         if (!securityValidator.validateMimeType(detectedMime, ALLOWED_IMAGE_MIMES, extHint)) {
           error("Unsupported image MIME type: $detectedMime. Supported: JPEG, PNG, WEBP, HEIC.")
         }
@@ -146,16 +149,25 @@ class ImageProcessor @Inject constructor(
 
     var quality = 88
     var bytes: ByteArray
+    var currentScaled = scaled
     do {
       val out = ByteArrayOutputStream()
-      scaled.compress(compressFormat, quality, out)
+      currentScaled.compress(compressFormat, quality, out)
       bytes = out.toByteArray()
+      if (bytes.size > maxBytes && compressFormat == Bitmap.CompressFormat.PNG) {
+        // Fall back to JPEG or downscale further if PNG exceeds maxBytes
+        val smaller = scaleDownIfNeeded(currentScaled, (currentScaled.width * 0.85).toInt().coerceAtLeast(200))
+        if (smaller !== currentScaled) {
+          currentScaled.recycle()
+          currentScaled = smaller
+        }
+      }
       quality -= 10
-    } while (bytes.size > maxBytes && quality >= 35 && compressFormat == Bitmap.CompressFormat.JPEG)
+    } while (bytes.size > maxBytes && quality >= 35)
 
-    val outW = scaled.width
-    val outH = scaled.height
-    scaled.recycle()
+    val outW = currentScaled.width
+    val outH = currentScaled.height
+    currentScaled.recycle()
 
     val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
     return ProcessedImagePayload(

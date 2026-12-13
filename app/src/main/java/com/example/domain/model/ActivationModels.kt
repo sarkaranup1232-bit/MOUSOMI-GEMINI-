@@ -27,7 +27,6 @@ enum class DetectedProviderKind(val label: String) {
   FIREBASE_AI_LOGIC("Firebase AI Logic (App Check)"),
   GEMINI("Google Gemini"),
   GROQ("Groq Cloud"),
-  CLOUDFLARE("Cloudflare Workers AI"),
   PROXY("HTTPS Proxy"),
   UNKNOWN("Auto-Detect"),
 }
@@ -52,7 +51,7 @@ data class ProviderHealthSnapshot(
 data class OneTapActivationResult(
   val status: ActivationHealthStatus = ActivationHealthStatus.UNCONFIGURED,
   val detectedProvider: DetectedProviderKind = DetectedProviderKind.UNKNOWN,
-  val statusMessage: String = "Enter a valid Gemini, Groq, or Cloudflare credential to activate Mousomi AI.",
+  val statusMessage: String = "Enter a valid Gemini or Groq API key to activate Mousomi AI.",
   val maskedKeyHint: String = "",
   val capabilities: List<CapabilityActivationBadge> = emptyList(),
   val discoveredModelIds: List<String> = emptyList(),

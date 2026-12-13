@@ -53,10 +53,6 @@ class SettingsDataStore @Inject constructor(
     val PROXY_BASE_URL = stringPreferencesKey("proxy_base_url")
     val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
     val GROQ_API_KEY = stringPreferencesKey("groq_api_key")
-    val CLOUDFLARE_ACCOUNT_ID = stringPreferencesKey("cloudflare_account_id")
-    val CLOUDFLARE_API_TOKEN = stringPreferencesKey("cloudflare_api_token")
-    val STRICT_FREE_IMAGE_ONLY = booleanPreferencesKey("strict_free_image_only")
-    val ALLOW_PAID_IMAGE_FALLBACK = booleanPreferencesKey("allow_paid_image_fallback")
     val OPERATING_MODE = stringPreferencesKey("operating_mode")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val PREFERRED_LANGUAGE = stringPreferencesKey("preferred_language")
@@ -67,7 +63,6 @@ class SettingsDataStore @Inject constructor(
     val HYDROGEN_BACKING_MODEL_ID = stringPreferencesKey("hydrogen_backing_model_id")
     val GROQ_REASONING_MODEL_ID = stringPreferencesKey("groq_reasoning_model_id")
     val GROQ_HELPER_GUARD_MODEL_ID = stringPreferencesKey("groq_helper_guard_model_id")
-    val IMAGE_MODEL_ID = stringPreferencesKey("image_model_id")
     val EXTERNAL_SEARCH_URL = stringPreferencesKey("external_search_url")
     val EXTERNAL_SEARCH_API_KEY = stringPreferencesKey("external_search_api_key")
     val ANALYTICS_SANDBOX_ENABLED = booleanPreferencesKey("analytics_sandbox_enabled")
@@ -84,9 +79,7 @@ class SettingsDataStore @Inject constructor(
     val NOTIFICATION_INTEL_JSON = stringPreferencesKey("notification_intel_json")
     val PRIVACY_PERF_JSON = stringPreferencesKey("privacy_perf_json")
     val SELECTED_TTS_MODEL_ID = stringPreferencesKey("selected_tts_model_id")
-    val IMAGE_QUALITY_PRESET = stringPreferencesKey("image_quality_preset")
     val ALLOW_AUTO_MODEL_FALLBACK = booleanPreferencesKey("allow_auto_model_fallback")
-    val PAID_ENDPOINTS_AUTHORIZED = booleanPreferencesKey("paid_endpoints_authorized")
     val USE_LOCAL_DEV_PROXY = booleanPreferencesKey("use_local_dev_proxy")
     val VOICE_PRESET = stringPreferencesKey("voice_preset")
     val AUTO_SWITCH_VOICE_DAILY = booleanPreferencesKey("auto_switch_voice_daily")
@@ -111,10 +104,6 @@ class SettingsDataStore @Inject constructor(
       prefs[Keys.PROXY_BASE_URL] = settings.proxyBaseUrl.trim()
       prefs[Keys.GEMINI_API_KEY] = cryptoManager.encryptIfSupported(settings.geminiApiKey.trim())
       prefs[Keys.GROQ_API_KEY] = cryptoManager.encryptIfSupported(settings.groqApiKey.trim())
-      prefs[Keys.CLOUDFLARE_ACCOUNT_ID] = cryptoManager.encryptIfSupported(settings.cloudflareAccountId.trim())
-      prefs[Keys.CLOUDFLARE_API_TOKEN] = cryptoManager.encryptIfSupported(settings.cloudflareApiToken.trim())
-      prefs[Keys.STRICT_FREE_IMAGE_ONLY] = settings.strictFreeImageOnly
-      prefs[Keys.ALLOW_PAID_IMAGE_FALLBACK] = settings.allowPaidImageFallbackApproved
       prefs[Keys.OPERATING_MODE] = settings.operatingModeName
       prefs[Keys.THEME_MODE] = settings.themeModeName
       prefs[Keys.PREFERRED_LANGUAGE] = settings.voicePreferences.preferredLanguage.name
@@ -122,10 +111,12 @@ class SettingsDataStore @Inject constructor(
       prefs[Keys.SPEECH_RATE] = settings.voicePreferences.speechRate
       prefs[Keys.PITCH] = settings.voicePreferences.pitch
       prefs[Keys.SELECTED_MODEL_OPTION] = settings.selectedModelOptionName
-      prefs[Keys.HYDROGEN_BACKING_MODEL_ID] = settings.hydrogenBackingModelId.trim()
-      prefs[Keys.GROQ_REASONING_MODEL_ID] = settings.groqReasoningModelId.trim()
-      prefs[Keys.GROQ_HELPER_GUARD_MODEL_ID] = settings.groqHelperGuardModelId.trim()
-      prefs[Keys.IMAGE_MODEL_ID] = settings.imageModelId.trim()
+      prefs[Keys.HYDROGEN_BACKING_MODEL_ID] =
+        VerifiedModelCatalog.normalizeGeminiModelId(settings.hydrogenBackingModelId)
+      prefs[Keys.GROQ_REASONING_MODEL_ID] =
+        VerifiedModelCatalog.normalizeGroqModelId(settings.groqReasoningModelId, helper = false)
+      prefs[Keys.GROQ_HELPER_GUARD_MODEL_ID] =
+        VerifiedModelCatalog.normalizeGroqModelId(settings.groqHelperGuardModelId, helper = true)
       prefs[Keys.EXTERNAL_SEARCH_URL] = settings.externalSearchUrl.trim()
       prefs[Keys.EXTERNAL_SEARCH_API_KEY] =
         cryptoManager.encryptIfSupported(settings.externalSearchApiKey.trim())
@@ -142,10 +133,8 @@ class SettingsDataStore @Inject constructor(
       prefs[Keys.AGENT_BUDGET_JSON] = json.encodeToString(settings.agentBudgetConfig)
       prefs[Keys.NOTIFICATION_INTEL_JSON] = json.encodeToString(settings.notificationConfig)
       prefs[Keys.PRIVACY_PERF_JSON] = json.encodeToString(settings.privacyPerformanceConfig)
-      prefs[Keys.SELECTED_TTS_MODEL_ID] = settings.selectedTtsModelId.trim()
-      prefs[Keys.IMAGE_QUALITY_PRESET] = settings.imageQualityPresetName
+      prefs[Keys.SELECTED_TTS_MODEL_ID] = VerifiedModelCatalog.normalizeTtsModelId(settings.selectedTtsModelId)
       prefs[Keys.ALLOW_AUTO_MODEL_FALLBACK] = settings.allowAutomaticModelFallback
-      prefs[Keys.PAID_ENDPOINTS_AUTHORIZED] = settings.paidEndpointsAuthorized
       prefs[Keys.USE_LOCAL_DEV_PROXY] = settings.useLocalDevProxy
       prefs[Keys.VOICE_PRESET] = settings.voicePreferences.voicePreset.name
       prefs[Keys.AUTO_SWITCH_VOICE_DAILY] = settings.voicePreferences.autoSwitchVoiceDaily
@@ -177,13 +166,7 @@ class SettingsDataStore @Inject constructor(
         ?: VoiceGender.FEMALE
 
     val savedGemini = cryptoManager.decryptIfEncrypted(prefs[Keys.GEMINI_API_KEY].orEmpty()).trim()
-    val buildConfigGemini =
-      BuildConfig.GEMINI_API_KEY.trim().takeIf { key ->
-        key.isNotBlank() &&
-          !key.equals("your_api_key_here", ignoreCase = true) &&
-          !key.equals("GEMINI_API_KEY_DEFAULT_VALUE", ignoreCase = true) &&
-          !key.contains("placeholder", ignoreCase = true)
-      }.orEmpty()
+    val buildConfigGemini = ""
     val effectiveGemini = savedGemini.ifBlank { buildConfigGemini }
 
     val savedElevenKey = cryptoManager.decryptIfEncrypted(prefs[Keys.ELEVENLABS_API_KEY].orEmpty()).trim()
@@ -209,10 +192,6 @@ class SettingsDataStore @Inject constructor(
       proxyBaseUrl = prefs[Keys.PROXY_BASE_URL].orEmpty(),
       geminiApiKey = effectiveGemini,
       groqApiKey = cryptoManager.decryptIfEncrypted(prefs[Keys.GROQ_API_KEY].orEmpty()),
-      cloudflareAccountId = cryptoManager.decryptIfEncrypted(prefs[Keys.CLOUDFLARE_ACCOUNT_ID].orEmpty()),
-      cloudflareApiToken = cryptoManager.decryptIfEncrypted(prefs[Keys.CLOUDFLARE_API_TOKEN].orEmpty()),
-      strictFreeImageOnly = prefs[Keys.STRICT_FREE_IMAGE_ONLY] ?: true,
-      allowPaidImageFallbackApproved = prefs[Keys.ALLOW_PAID_IMAGE_FALLBACK] ?: false,
       operatingModeName = prefs[Keys.OPERATING_MODE] ?: OperatingMode.NORMAL_CHAT.name,
       themeModeName = prefs[Keys.THEME_MODE] ?: "LIGHT",
       voicePreferences =
@@ -234,17 +213,11 @@ class SettingsDataStore @Inject constructor(
         ),
       selectedModelOptionName = prefs[Keys.SELECTED_MODEL_OPTION] ?: "GEMINI_4_HYDROGEN",
       hydrogenBackingModelId =
-        prefs[Keys.HYDROGEN_BACKING_MODEL_ID]?.ifBlank { VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID }
-          ?: VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
+        VerifiedModelCatalog.normalizeGeminiModelId(prefs[Keys.HYDROGEN_BACKING_MODEL_ID]),
       groqReasoningModelId =
-        prefs[Keys.GROQ_REASONING_MODEL_ID]?.ifBlank { VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID }
-          ?: VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID,
+        VerifiedModelCatalog.normalizeGroqModelId(prefs[Keys.GROQ_REASONING_MODEL_ID], helper = false),
       groqHelperGuardModelId =
-        prefs[Keys.GROQ_HELPER_GUARD_MODEL_ID]?.ifBlank { VerifiedModelCatalog.DEFAULT_GROQ_HELPER_MODEL_ID }
-          ?: VerifiedModelCatalog.DEFAULT_GROQ_HELPER_MODEL_ID,
-      imageModelId =
-        prefs[Keys.IMAGE_MODEL_ID]?.ifBlank { VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID }
-          ?: VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+        VerifiedModelCatalog.normalizeGroqModelId(prefs[Keys.GROQ_HELPER_GUARD_MODEL_ID], helper = true),
       externalSearchUrl = prefs[Keys.EXTERNAL_SEARCH_URL].orEmpty(),
       externalSearchApiKey =
         cryptoManager.decryptIfEncrypted(prefs[Keys.EXTERNAL_SEARCH_API_KEY].orEmpty()),
@@ -263,12 +236,8 @@ class SettingsDataStore @Inject constructor(
       privacyPerformanceConfig =
         decodeOrDefault(prefs[Keys.PRIVACY_PERF_JSON], PrivacyAndPerformanceConfig()),
       selectedTtsModelId =
-        prefs[Keys.SELECTED_TTS_MODEL_ID]?.ifBlank { VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID }
-          ?: VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
-      imageQualityPresetName =
-        prefs[Keys.IMAGE_QUALITY_PRESET] ?: "STANDARD",
+        VerifiedModelCatalog.normalizeTtsModelId(prefs[Keys.SELECTED_TTS_MODEL_ID]),
       allowAutomaticModelFallback = prefs[Keys.ALLOW_AUTO_MODEL_FALLBACK] ?: false,
-      paidEndpointsAuthorized = prefs[Keys.PAID_ENDPOINTS_AUTHORIZED] ?: false,
       useLocalDevProxy = prefs[Keys.USE_LOCAL_DEV_PROXY] ?: false,
       savedMiniAppsJson = prefs[Keys.SAVED_MINI_APPS_JSON]?.takeIf { it.isNotBlank() } ?: "[]",
       elevenLabsApiKey = effectiveElevenKey,

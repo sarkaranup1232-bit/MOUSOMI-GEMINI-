@@ -7,14 +7,10 @@ import com.example.ai.provider.AiProvider
 import com.example.ai.provider.GeminiAiProvider
 import com.example.ai.provider.GroqAiProvider
 import com.example.ai.provider.ProxyAiProvider
-import com.example.ai.provider.api.CloudflareWorkersAiService
 import com.example.ai.provider.api.GeminiApiService
 import com.example.ai.provider.api.GeminiEmbeddingApiService
 import com.example.ai.provider.api.GroqApiService
 import com.example.ai.provider.api.ProxyApiService
-import com.example.data.local.db.ImageStudioDao
-import com.example.ai.image.CompositeImageGenerationProvider
-import com.example.ai.image.ImageGenerationProvider
 import com.example.core.voice.AndroidSpeechToTextEngine
 import com.example.core.voice.AndroidTextToSpeechEngine
 import com.example.core.voice.SpeechToTextGateway
@@ -74,10 +70,6 @@ annotation class GroqRetrofit
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class ProxyRetrofit
-
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
-annotation class CloudflareRetrofit
 
 @MapKey
 annotation class ProviderKey(val value: ProviderType)
@@ -176,23 +168,8 @@ object NetworkAndStorageModule {
 
   @Provides
   @Singleton
-  @CloudflareRetrofit
-  fun provideCloudflareRetrofit(client: OkHttpClient, json: Json): Retrofit =
-    Retrofit.Builder()
-      .baseUrl("https://api.cloudflare.com/client/v4/")
-      .client(client)
-      .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-      .build()
-
-  @Provides
-  @Singleton
   fun provideProxyApiService(@ProxyRetrofit retrofit: Retrofit): ProxyApiService =
     retrofit.create(ProxyApiService::class.java)
-
-  @Provides
-  @Singleton
-  fun provideCloudflareWorkersAiService(@CloudflareRetrofit retrofit: Retrofit): CloudflareWorkersAiService =
-    retrofit.create(CloudflareWorkersAiService::class.java)
 
   @Provides
   @Singleton
@@ -224,9 +201,6 @@ object NetworkAndStorageModule {
 
   @Provides
   fun provideAddOnDao(database: MousomiDatabase): AddOnDao = database.addOnDao()
-
-  @Provides
-  fun provideImageStudioDao(database: MousomiDatabase): ImageStudioDao = database.imageStudioDao()
 
   @Provides
   fun provideTodoNoteDao(database: MousomiDatabase): TodoNoteDao = database.todoNoteDao()
@@ -281,12 +255,6 @@ abstract class BindingsModule {
   @IntoMap
   @ProviderKey(ProviderType.PROXY)
   abstract fun bindProxyProvider(impl: ProxyAiProvider): AiProvider
-
-  @Binds
-  @Singleton
-  abstract fun bindImageGenerationProvider(
-    impl: CompositeImageGenerationProvider,
-  ): ImageGenerationProvider
 
   @Binds
   @Singleton

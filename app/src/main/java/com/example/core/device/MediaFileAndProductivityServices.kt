@@ -124,18 +124,6 @@ class MediaFileService @Inject constructor(
     }.getOrDefault(false)
   }
 
-  companion object {
-    fun extractImageGenerationPrompt(rawCommand: String): String? {
-      val clean = rawCommand.trim()
-      val regex =
-        Regex(
-          "^(?:please\\s+)?(?:can you\\s+)?(?:generate|create|draw|make|paint|render)\\s+(?:an?\\s+)?(?:ai\\s+)?(?:image|picture|photo|artwork|illustration|wallpaper|poster)\\s+(?:of|about|showing|with)?\\s*(.+)$",
-          RegexOption.IGNORE_CASE,
-        )
-      val m = regex.find(clean) ?: return null
-      return m.groupValues[1].trim().takeIf { it.isNotBlank() }
-    }
-  }
 }
 
 /**

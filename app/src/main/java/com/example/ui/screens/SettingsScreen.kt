@@ -123,7 +123,6 @@ import com.example.domain.model.VoiceGender
 import com.example.domain.model.VoicePreferences
 import com.example.ui.components.CentralizedModelManagerCard
 import com.example.ui.components.ElevenLabsVoicePreviewDialog
-import com.example.ui.components.GitHubExportBundleCard
 import com.example.ui.components.UsageAndCostMonitorCard
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DisplayFontFamily
@@ -158,7 +157,6 @@ fun SettingsScreen(
   proxyBaseUrl: String = "",
   hydrogenBackingModelId: String = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
   groqReasoningModelId: String = VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID,
-  imageModelId: String = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
   externalSearchUrl: String = "",
   externalSearchApiKey: String = "",
   analyticsSandboxEnabled: Boolean = false,
@@ -182,7 +180,6 @@ fun SettingsScreen(
   onProxyBaseUrlChange: (String) -> Unit = {},
   onHydrogenBackingModelIdChange: (String) -> Unit = {},
   onGroqReasoningModelIdChange: (String) -> Unit = {},
-  onImageModelIdChange: (String) -> Unit = {},
   onExternalSearchUrlChange: (String) -> Unit = {},
   onExternalSearchApiKeyChange: (String) -> Unit = {},
   onAnalyticsSandboxEnabledChange: (Boolean) -> Unit = {},
@@ -231,14 +228,12 @@ fun SettingsScreen(
   usageDashboardSummary: UsageDashboardSummary = UsageDashboardSummary(),
   selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
   allowAutomaticModelFallback: Boolean = false,
-  paidEndpointsAuthorized: Boolean = false,
   useLocalDevProxy: Boolean = false,
   onRemoveGeminiKey: () -> Unit = {},
   onRemoveGroqKey: () -> Unit = {},
   onSelectRegistryModel: (ModelRegistryEntry) -> Unit = {},
   onSelectTtsModel: (String) -> Unit = {},
   onAllowAutomaticModelFallbackChange: (Boolean) -> Unit = {},
-  onPaidEndpointsAuthorizedChange: (Boolean) -> Unit = {},
   onUseLocalDevProxyChange: (Boolean) -> Unit = {},
   onResetUsageStats: () -> Unit = {},
   authSession: AuthUserSession = AuthUserSession(),
@@ -383,7 +378,7 @@ fun SettingsScreen(
         // Separate Top-Level Google Gemini API Card (Strict Two-API Architecture)
         ProviderConfigAndDiscoveryCard(
           title = "Google Gemini API",
-          subtitle = "Responses, Vision, Live Voice, TTS & Paid Image Generation. Google Search Grounding powers live web results.",
+          subtitle = "Responses, Vision, Live Voice, TTS & Maps/Search Grounding. Google Search Grounding powers live web results.",
           keyLabel = stringResource(R.string.settings_gemini_key_label),
           keyPlaceholder = stringResource(R.string.settings_gemini_key_placeholder),
           apiKey = geminiApiKey,
@@ -398,12 +393,10 @@ fun SettingsScreen(
           recommendedQuickSelectIds =
             listOf(
               VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
-              VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
-              VerifiedModelCatalog.FAST_FLASH_LITE_31_ID,
-              VerifiedModelCatalog.REALTIME_VOICE_38_MODEL_ID,
+              VerifiedModelCatalog.ARGON_PRO_MODEL_ID,
+              VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
+              VerifiedModelCatalog.DEFAULT_LIVE_AUDIO_MODEL_ID,
               VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
-              VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
-              VerifiedModelCatalog.FLASH_LITE_31_IMAGE_MODEL_ID,
             ),
           keyPortalLabel = "Get Gemini API Key (Google AI Studio)",
           keyPortalUrl = "https://aistudio.google.com/app/apikey",
@@ -489,9 +482,7 @@ fun SettingsScreen(
         UsageAndCostMonitorCard(
           usageSummary = usageDashboardSummary,
           allowAutomaticModelFallback = allowAutomaticModelFallback,
-          paidEndpointsAuthorized = paidEndpointsAuthorized,
           onAllowAutomaticModelFallbackChange = onAllowAutomaticModelFallbackChange,
-          onPaidEndpointsAuthorizedChange = onPaidEndpointsAuthorizedChange,
           onResetUsageStats = onResetUsageStats,
         )
 
@@ -646,7 +637,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                   value = hydrogenBackingModelId,
                   onValueChange = onHydrogenBackingModelIdChange,
-                  label = { Text("Gemini 4 Hydrogen Backing Model ID") },
+                  label = { Text("Gemini Flagship Backing Model ID") },
                   placeholder = { Text(VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID) },
                   leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
                   singleLine = true,
@@ -663,17 +654,6 @@ fun SettingsScreen(
                   singleLine = true,
                   shape = RoundedCornerShape(14.dp),
                   modifier = Modifier.fillMaxWidth().testTag("groq_model_id_input"),
-                )
-
-                OutlinedTextField(
-                  value = imageModelId,
-                  onValueChange = onImageModelIdChange,
-                  label = { Text("Image Generation & Editing Model ID") },
-                  placeholder = { Text(VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID) },
-                  leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
-                  singleLine = true,
-                  shape = RoundedCornerShape(14.dp),
-                  modifier = Modifier.fillMaxWidth().testTag("image_model_id_input"),
                 )
 
                 Row(
@@ -1217,13 +1197,6 @@ fun SettingsScreen(
             }
           }
         }
-
-        // Custom GitHub Export & APK Push Bundle Helper
-        GitHubExportBundleCard(
-          onNotifyCopied = { msg ->
-            scope.launch { snackbarHostState.showSnackbar(msg) }
-          },
-        )
 
         if (!settingsErrorMessage.isNullOrBlank()) {
           Surface(

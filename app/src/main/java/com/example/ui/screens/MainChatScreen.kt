@@ -120,7 +120,6 @@ fun MainChatScreen(
   onCancelScreenRecording: () -> Unit = {},
   onNavigateToAssistantHub: (Int) -> Unit = {},
   onNavigateToLens: () -> Unit = {},
-  onNavigateToImageStudio: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -134,13 +133,6 @@ fun MainChatScreen(
     if (uiState.pendingNavigateToLens) {
       viewModel.onConsumeNavigateToLens()
       onNavigateToLens()
-    }
-  }
-
-  LaunchedEffect(uiState.pendingNavigateToImageStudio) {
-    if (uiState.pendingNavigateToImageStudio) {
-      viewModel.onConsumeNavigateToImageStudio()
-      onNavigateToImageStudio()
     }
   }
 
@@ -463,7 +455,6 @@ fun MainChatScreen(
             authSession = uiState.authSession,
             operatingMode = uiState.operatingMode,
             onSelectOperatingMode = viewModel::onSelectOperatingMode,
-            onOpenImageStudio = onNavigateToImageStudio,
             onOpenSettings = onNavigateToSettings,
             hydrogenBackingModelId = uiState.hydrogenBackingModelId,
             onSelectTopBarVariant = viewModel::onSelectTopBarVariant,
@@ -567,16 +558,11 @@ fun MainChatScreen(
                   onEditImage = viewModel::onStartEditGeneratedImage,
                   onSelectRegion = viewModel::onSelectRegionForGeneratedImage,
                   onAskAboutImage = viewModel::onAskAboutGeneratedImage,
-                  onRegenerateImage = viewModel::onRegenerateGeneratedImage,
                   onApproveOrResumeTask = viewModel::onApproveOrResumeTask,
                   onPauseTask = viewModel::onPauseTask,
                   onRetryTask = viewModel::onRetryTask,
                   onCancelTask = viewModel::onCancelTask,
                   onOpenAssistantHub = { onNavigateToAssistantHub(0) },
-                  onSaveVideo = viewModel::onSaveGeneratedVideo,
-                  onShareVideo = { vid -> viewModel.onShareGeneratedVideo(context, vid) },
-                  onSaveMusic = viewModel::onSaveGeneratedMusic,
-                  onShareMusic = { mus -> viewModel.onShareGeneratedMusic(context, mus) },
                   onFollowUpSuggestionClick = viewModel::onFollowUpSuggestionClick,
                   researchActivity = uiState.researchActivity,
                 )
@@ -598,7 +584,6 @@ fun MainChatScreen(
             showDragHandle = uiState.messages.isNotEmpty(),
             operatingMode = uiState.operatingMode,
             onSelectOperatingMode = viewModel::onSelectOperatingMode,
-            onOpenImageStudio = { viewModel.onSelectContextualAction("open_image_tools") },
             onSelectMode = viewModel::onSelectMode,
             onInputChanged = viewModel::onInputChanged,
             onOpenAttachments = { viewModel.onToggleAttachmentSheet(true) },
@@ -791,7 +776,6 @@ fun MainChatScreen(
           onSelectModel = viewModel::onSelectModel,
           onDismiss = { viewModel.onToggleModelMenu(false) },
           activeHydrogenBackingId = uiState.hydrogenBackingModelId,
-          activeImageModelId = uiState.imageModelId,
           onSelectFlagshipMode = viewModel::onSelectFlagshipModelMode,
         )
       }
@@ -809,10 +793,6 @@ fun MainChatScreen(
           onStartScreenSelection = {
             viewModel.onToggleAttachmentSheet(false)
             onRequestStartScreenSelection()
-          },
-          onOpenImageStudio = {
-            viewModel.onToggleAttachmentSheet(false)
-            onNavigateToImageStudio()
           },
           onPickFromGallery = {
             viewModel.onToggleAttachmentSheet(false)

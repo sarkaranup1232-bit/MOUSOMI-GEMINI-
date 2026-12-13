@@ -23,6 +23,8 @@ data class AiChatRequest(
   val temperature: Double = 0.7,
   val enablePhoneTools: Boolean = false,
   val enableGoogleSearchGrounding: Boolean = false,
+  val enableGoogleMapsGrounding: Boolean = false,
+  val userLatLng: Pair<Double, Double>? = null,
   val highReasoning: Boolean = false,
 )
 

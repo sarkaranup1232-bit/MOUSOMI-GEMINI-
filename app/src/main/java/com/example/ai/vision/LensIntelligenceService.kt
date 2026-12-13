@@ -275,7 +275,7 @@ class LensIntelligenceService @Inject constructor(
         }
       if (bitmaps.isNotEmpty()) {
         val modelId =
-          settings.hydrogenBackingModelId.ifBlank { VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID }
+          VerifiedModelCatalog.normalizeGeminiModelId(settings.hydrogenBackingModelId)
         val fbResult =
           firebaseAiLogicService.generateMultimodalContent(
             prompt = prompt,

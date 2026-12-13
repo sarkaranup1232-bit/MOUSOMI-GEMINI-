@@ -57,7 +57,7 @@ fun OrbitalSmokeOrb(
   val orbitDurationMs =
     when {
       reducedMotion -> 12000
-      effectiveMode == OrbVisualMode.PROCESSING || effectiveMode == OrbVisualMode.IMAGE_GENERATION -> 2600
+      effectiveMode == OrbVisualMode.PROCESSING -> 2600
       effectiveMode == OrbVisualMode.LISTENING || effectiveMode == OrbVisualMode.SPEAKING -> 3400
       else -> 6400
     }

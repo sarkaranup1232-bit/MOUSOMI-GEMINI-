@@ -13,6 +13,7 @@ import com.example.core.network.RetryPolicy
 import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.model.ProviderType
 import com.example.domain.model.TokenUsage
+import com.example.domain.model.VerifiedModelCatalog
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -95,13 +96,19 @@ class GroqAiProvider @Inject constructor(
         null
       }
 
+    val resolvedModelId =
+      VerifiedModelCatalog.normalizeGroqModelId(
+        raw = request.model.id,
+        helper = request.model.selectorSlotId == VerifiedModelCatalog.GROQ_HELPER_GUARD_SLOT_ID,
+      )
+
     try {
       var remainingRounds = MAX_TOOL_ROUNDS
       while (remainingRounds-- > 0) {
         val toolCalls =
           streamWithModelId(
             apiKey = apiKey,
-            modelId = request.model.id,
+            modelId = resolvedModelId,
             messages = messages.toList(),
             temperature = request.temperature,
             tools = tools,

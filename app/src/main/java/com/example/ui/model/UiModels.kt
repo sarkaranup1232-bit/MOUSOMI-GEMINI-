@@ -25,19 +25,12 @@ import com.example.domain.model.AgentStepPlan
 import com.example.domain.model.AgentTaskLogItem
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.AutomationTaskRecord
-import com.example.domain.model.BackgroundReplaceStyle
-import com.example.domain.model.BatchImageItemState
 import com.example.domain.model.ConnectionMode
 import com.example.domain.model.DeviceActionResult
 import com.example.domain.model.DomainConversation
 import com.example.domain.model.EdgeLightConfig
-import com.example.domain.model.EditPlan
 import com.example.domain.model.FloatingOrbConfig
 import com.example.domain.model.GeneratedImageResult
-import com.example.domain.model.ImageAdjustmentParams
-import com.example.domain.model.ImageEditFeatureType
-import com.example.domain.model.ImageGenerationStatus
-import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.ImageVersionRecord
 import com.example.domain.model.InstalledAppInfo
 import com.example.domain.model.LiveDiscoveredModel
@@ -46,18 +39,12 @@ import com.example.domain.model.MemoryRecord
 import com.example.domain.model.ModelManagerState
 import com.example.domain.model.ModelSubstitutionPrompt
 import com.example.domain.model.NeonComposerState
-import com.example.domain.model.NormPoint
 import com.example.domain.model.NotificationIntelligenceConfig
 import com.example.domain.model.NotificationSummaryRecord
 import com.example.domain.model.OneTapActivationResult
 import com.example.domain.model.OperatingMode
 import com.example.domain.model.PendingMediaItem
 import com.example.domain.model.PermissionCategoryItem
-import com.example.domain.model.PosterAspectRatio
-import com.example.domain.model.PosterDesignSpec
-import com.example.domain.model.PosterFontChoice
-import com.example.domain.model.PosterTemplatePreset
-import com.example.domain.model.PosterTextLayer
 import com.example.domain.model.PrivacyAndPerformanceConfig
 import com.example.domain.model.ProviderTestReport
 import com.example.domain.model.ReminderEntry
@@ -72,20 +59,6 @@ import com.example.domain.model.VoiceAudioMetrics
 import com.example.domain.model.VoicePreferences
 import com.example.ui.theme.AppThemeMode
 
-data class PendingPaidImageConfirmation(
-  val prompt: String,
-  val modelId: String,
-  val qualityPreset: ImageQualityPreset,
-  val estimatedCostLabel: String,
-  val fromImageStudio: Boolean,
-  val remix: Boolean = false,
-  val editTarget: ActiveEditImageTarget? = null,
-  val sourceUriOrPath: String? = null,
-  val pendingFeature: ImageEditFeatureType = ImageEditFeatureType.TEXT_TO_IMAGE,
-  val attachments: List<AttachmentPreview> = emptyList(),
-  val conversationId: String = "conv_default",
-)
-
 enum class InputMode {
   CHAT,
   TASK,
@@ -99,39 +72,33 @@ enum class AiModelOption(
 ) {
   GEMINI_4_HYDROGEN(
     modelId = VerifiedModelCatalog.HYDROGEN_SLOT_ID,
-    shortLabel = "4 Hydrogen",
-    displayName = "Gemini 4 Hydrogen",
-    description = "Advanced Intelligence & Multimodal Reasoning · Search Grounding",
-  ),
-  GEMINI_IMAGE_STUDIO(
-    modelId = VerifiedModelCatalog.IMAGE_STUDIO_SLOT_ID,
-    shortLabel = "Image Studio",
-    displayName = "Gemini Image Studio",
-    description = "AI Image Generation & Creative Editing · Free-First Router",
+    shortLabel = "2.5 Flash",
+    displayName = "Gemini 2.5 Flash",
+    description = "Balanced Flagship & Multimodal Reasoning · Search & Maps Grounding",
   ),
   GEMINI_FLASH_LITE(
     modelId = VerifiedModelCatalog.FLASH_LITE_SLOT_ID,
-    shortLabel = "Flash-Lite",
-    displayName = "Gemini Flash-Lite",
+    shortLabel = "2.5 Lite",
+    displayName = "Gemini 2.5 Flash-Lite",
     description = "Ultra-Fast Intelligence · Low Latency Everyday Tasks",
   ),
   GEMINI_LIVE_AUDIO(
     modelId = VerifiedModelCatalog.LIVE_AUDIO_SLOT_ID,
     shortLabel = "Live Audio",
-    displayName = "Gemini Live Audio",
+    displayName = "Gemini 2.0 Live Audio",
     description = "Real-Time Voice Intelligence · Duplex Mic & Natural Speech",
   ),
   GROQ_HIGH_SPEED_REASONING(
     modelId = VerifiedModelCatalog.GROQ_REASONING_SLOT_ID,
-    shortLabel = "Groq Reason",
-    displayName = "Groq High-Speed Reasoning",
-    description = "Fast Reasoning & Coding (Qwen 3.8 27B / GPT-OSS 120B)",
+    shortLabel = "Groq 70B",
+    displayName = "Groq Llama 3.3 70B",
+    description = "Fast Reasoning & Coding (llama-3.3-70b-versatile)",
   ),
   GROQ_ULTRA_FAST_HELPER_GUARD(
     modelId = VerifiedModelCatalog.GROQ_HELPER_GUARD_SLOT_ID,
-    shortLabel = "Helper & Guard",
-    displayName = "Groq Ultra-Fast Helper & Guard",
-    description = "Ultra-Fast Helper & Prompt Safety (GPT-OSS 20B / Safeguard)",
+    shortLabel = "Groq 8B",
+    displayName = "Groq Llama 3.1 8B Instant",
+    description = "Ultra-Fast Helper & Low-Latency Chat (llama-3.1-8b-instant)",
   ),
   MOUSOMI_AUTO(
     modelId = VerifiedModelCatalog.MOUSOMI_AUTO_SLOT_ID,
@@ -154,44 +121,32 @@ enum class TopBarModelVariant(
     backingModelId = null,
   ),
   HYDROGEN(
-    title = "Gemini 4 Hydrogen",
-    subtitle = "Balanced flagship & vision",
+    title = "Gemini 2.5 Flash",
+    subtitle = "Balanced flagship, Search & Maps",
     modelOption = AiModelOption.GEMINI_4_HYDROGEN,
     backingModelId = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
   ),
   ARGON_PRO(
-    title = "Gemini 4 Argon (Pro)",
+    title = "Gemini 2.5 Pro",
     subtitle = "Deep STEM, math & coding",
     modelOption = AiModelOption.GEMINI_4_HYDROGEN,
     backingModelId = VerifiedModelCatalog.ARGON_PRO_MODEL_ID,
   ),
-  FLASH_38(
-    title = "Gemini 3.8 Flash",
-    subtitle = "Fast multimodal & live news",
-    modelOption = AiModelOption.GEMINI_4_HYDROGEN,
-    backingModelId = VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
-  ),
-  FLASH_LITE_31(
-    title = "Gemini 3.1 Flash-Lite",
-    subtitle = "Ultra-fast Gemini 3.1 response",
-    modelOption = AiModelOption.GEMINI_4_HYDROGEN,
-    backingModelId = VerifiedModelCatalog.FAST_FLASH_LITE_31_ID,
-  ),
   FLASH_LITE(
-    title = "Gemini 3.5 Flash-Lite",
+    title = "Gemini 2.5 Flash-Lite",
     subtitle = "Ultra-fast low latency",
     modelOption = AiModelOption.GEMINI_FLASH_LITE,
     backingModelId = VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
   ),
   GROQ_REASONING(
-    title = "Groq Reasoning",
-    subtitle = "High-speed Qwen / GPT-OSS",
+    title = "Groq Llama 3.3 70B",
+    subtitle = "High-speed reasoning & code",
     modelOption = AiModelOption.GROQ_HIGH_SPEED_REASONING,
     backingModelId = null,
   ),
   GROQ_HELPER(
-    title = "Groq Helper & Guard",
-    subtitle = "Instant 20B helper",
+    title = "Groq Llama 3.1 8B",
+    subtitle = "Instant low-latency helper",
     modelOption = AiModelOption.GROQ_ULTRA_FAST_HELPER_GUARD,
     backingModelId = null,
   );
@@ -207,10 +162,9 @@ enum class TopBarModelVariant(
         AiModelOption.GROQ_HIGH_SPEED_REASONING -> GROQ_REASONING
         AiModelOption.GROQ_ULTRA_FAST_HELPER_GUARD -> GROQ_HELPER
         AiModelOption.GEMINI_4_HYDROGEN ->
-          when (hydrogenBackingModelId.trim()) {
+          when (VerifiedModelCatalog.normalizeGeminiModelId(hydrogenBackingModelId)) {
             VerifiedModelCatalog.ARGON_PRO_MODEL_ID -> ARGON_PRO
-            VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID -> FLASH_38
-            VerifiedModelCatalog.FAST_FLASH_LITE_31_ID -> FLASH_LITE_31
+            VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID -> FLASH_LITE
             else -> HYDROGEN
           }
         else -> AUTO
@@ -289,63 +243,6 @@ data class ChatMessage(
     get() = attachments.firstOrNull()
 }
 
-data class ImageStudioUiState(
-  val activeFeature: ImageEditFeatureType = ImageEditFeatureType.TEXT_TO_IMAGE,
-  val promptInput: String = "",
-  val aspectRatioLabel: String = "1:1 Square",
-  val seedText: String = "",
-  val qualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
-  val enhancePromptEnabled: Boolean = true,
-  val isEnhancingPrompt: Boolean = false,
-  val sourceUriOrPath: String? = null,
-  val sourceWidthPx: Int = 1024,
-  val sourceHeightPx: Int = 1024,
-  val collageUris: List<String> = emptyList(),
-  val outputFilePath: String? = null,
-  val beforeFilePath: String? = null,
-  val outputHasTransparency: Boolean = false,
-  val outputSourceBadge: String? = null,
-  val outputWidthPx: Int = 0,
-  val outputHeightPx: Int = 0,
-  val lightboxImagePath: String? = null,
-  val isBusy: Boolean = false,
-  val status: ImageGenerationStatus? = null,
-  val errorMessage: String? = null,
-  val adjustments: ImageAdjustmentParams = ImageAdjustmentParams(),
-  val rotateDegrees: Float = 0f,
-  val flipHorizontal: Boolean = false,
-  val portraitBokehAmount: Float = 14f,
-  val backgroundStyle: BackgroundReplaceStyle = BackgroundReplaceStyle.TRANSPARENT_PNG,
-  val edgeFeatherPx: Float = 2.5f,
-  val customBackdropUri: String? = null,
-  val maskPaths: List<List<NormPoint>> = emptyList(),
-  val maskBrushRadiusNorm: Float = 0.055f,
-  val posterSpec: PosterDesignSpec =
-    PosterDesignSpec(
-      aspectRatio = PosterAspectRatio.SQUARE_1_1,
-      template = PosterTemplatePreset.POETICS_MIDNIGHT,
-      layers =
-        listOf(
-          PosterTextLayer(
-            id = "headline",
-            text = "মৌসুমী এআই স্টুডিও",
-            fontChoice = PosterFontChoice.HIND_SILIGURI,
-            fontSizeSp = 46f,
-            yPositionFraction = 0.42f,
-          ),
-          PosterTextLayer(
-            id = "subtitle",
-            text = "Crystal-clear Bengali & English typography",
-            fontChoice = PosterFontChoice.OUTFIT_CLEAN,
-            fontSizeSp = 24f,
-            yPositionFraction = 0.62f,
-            backdropOpacity = 0.16f,
-          ),
-        ),
-    ),
-  val lastEditPlan: EditPlan? = null,
-)
-
 data class MousomiUiState(
   val activeConversationId: String = "conv_default",
   val conversations: List<DomainConversation> = emptyList(),
@@ -376,14 +273,9 @@ data class MousomiUiState(
   val isElevenLabsPreviewPlaying: Boolean = false,
   val elevenLabsPreviewStatus: String? = null,
   val elevenLabsPreviewIsError: Boolean = false,
-  val cloudflareAccountId: String = "",
-  val cloudflareApiToken: String = "",
-  val strictFreeImageOnly: Boolean = true,
-  val allowPaidImageFallbackApproved: Boolean = false,
   val hydrogenBackingModelId: String = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
   val groqReasoningModelId: String = VerifiedModelCatalog.DEFAULT_GROQ_REASONING_MODEL_ID,
   val groqHelperGuardModelId: String = VerifiedModelCatalog.DEFAULT_GROQ_HELPER_MODEL_ID,
-  val imageModelId: String = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
   val externalSearchUrl: String = "",
   val externalSearchApiKey: String = "",
   val analyticsSandboxEnabled: Boolean = false,
@@ -444,7 +336,6 @@ data class MousomiUiState(
   val isMoreToolsSheetOpen: Boolean = false,
   val isCompletedPulseActive: Boolean = false,
   val pendingNavigateToLens: Boolean = false,
-  val pendingNavigateToImageStudio: Boolean = false,
   val authSession: com.example.domain.auth.AuthUserSession = com.example.domain.auth.AuthUserSession(),
   val isGoogleSignInInProgress: Boolean = false,
   val googleSignInError: String? = null,
@@ -456,9 +347,6 @@ data class MousomiUiState(
   val researchActivity: ResearchActivitySnapshot? = null,
   val isResearchPanelExpanded: Boolean = true,
   val pendingSubstitutionPrompt: ModelSubstitutionPrompt? = null,
-  val imageStudioState: ImageStudioUiState = ImageStudioUiState(),
-  val batchImageItems: List<BatchImageItemState> = emptyList(),
-  val isBatchRunning: Boolean = false,
   val assistantSessionPhase: AssistantSessionPhase = AssistantSessionPhase.INACTIVE,
   val edgeActivationSignal: EdgeActivationSignal = EdgeActivationSignal(),
   val liveAssistantTranscript: String = "",
@@ -500,13 +388,10 @@ data class MousomiUiState(
   val isAndroidBridgeExportOpen: Boolean = false,
   val soundFixState: com.example.core.device.SoundFixState = com.example.core.device.SoundFixState(),
   val selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
-  val imageQualityPreset: ImageQualityPreset = ImageQualityPreset.STANDARD,
   val allowAutomaticModelFallback: Boolean = false,
-  val paidEndpointsAuthorized: Boolean = false,
   val useLocalDevProxy: Boolean = false,
   val modelManagerState: ModelManagerState = ModelManagerState(),
   val usageDashboardSummary: UsageDashboardSummary = UsageDashboardSummary(),
-  val pendingPaidImageConfirmation: PendingPaidImageConfirmation? = null,
   val isWakeStandbyActive: Boolean = false,
   val phoneFinderState: com.example.core.automation.PhoneFinderState =
     com.example.core.automation.PhoneFinderState(),
@@ -542,8 +427,6 @@ data class MousomiUiState(
         voiceState is VoiceState.Speaking ||
         screenShareStatus != ScreenShareStatus.STOPPED ||
         screenSelectionState.isActive ||
-        imageStudioState.isBusy ||
-        isBatchRunning ||
         accessibilityState.isWorkflowRunning
 
   val hasImageContext: Boolean
@@ -560,28 +443,14 @@ data class MousomiUiState(
         }
 
   val neonComposerState: NeonComposerState
-    get() {
-      val terminalImageStates =
-        setOf(
-          ImageGenerationStatus.COMPLETED,
-          ImageGenerationStatus.FAILED,
-          ImageGenerationStatus.QUOTA_EXHAUSTED,
-          ImageGenerationStatus.CANCELLED,
-        )
-      val hasGeneratedImgInProgress =
-        imageStudioState.isBusy ||
-          messages.lastOrNull()?.blocks?.any {
-            it is ResponseBlock.GeneratedImageBlock && it.image.status !in terminalImageStates
-          } == true
-      return when {
+    get() =
+      when {
         voiceState is VoiceState.Listening -> NeonComposerState.VOICE_ACTIVE
         voiceState is VoiceState.Speaking -> NeonComposerState.AI_SPEAKING
-        hasGeneratedImgInProgress -> NeonComposerState.IMAGE_GENERATING
         responseState is AiResponseState.Error -> NeonComposerState.ERROR
         isGenerating -> NeonComposerState.AI_THINKING
         isCompletedPulseActive && responseState is AiResponseState.Completed -> NeonComposerState.COMPLETED
         inputText.isNotBlank() -> NeonComposerState.TYPING
         else -> NeonComposerState.IDLE
       }
-    }
 }

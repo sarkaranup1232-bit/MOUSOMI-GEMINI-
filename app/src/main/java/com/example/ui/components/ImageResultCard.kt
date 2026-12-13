@@ -33,17 +33,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ImageSearch
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -63,7 +61,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,7 +88,6 @@ fun ImageResultCard(
   onEditImage: (GeneratedImageResult) -> Unit = {},
   onSelectRegion: (GeneratedImageResult) -> Unit = {},
   onAskAboutImage: (GeneratedImageResult) -> Unit = {},
-  onRegenerateImage: (GeneratedImageResult) -> Unit = {},
   onOpenSettings: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -139,9 +135,9 @@ fun ImageResultCard(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
             Text(
-              text = if (image.editInstruction != null) "Edited Image" else "Generated Image",
+              text = if (image.editInstruction != null) "Edited Image" else "Processed Image",
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.SemiBold,
             )
@@ -240,15 +236,6 @@ fun ImageResultCard(
                 )
               }
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                  onClick = { onRegenerateImage(image) },
-                  colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                  modifier = Modifier.testTag("image_retry_button"),
-                ) {
-                  Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text("Retry", color = Color.White)
-                }
                 OutlinedButton(onClick = onOpenSettings) {
                   Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(6.dp))
@@ -367,26 +354,6 @@ fun ImageResultCard(
               accent = Color.White,
               onClick = { onShareImage(displayedResult) },
               testTag = "image_action_share",
-            )
-            ImageActionPill(
-              icon = Icons.Outlined.Refresh,
-              label = "Regenerate",
-              accent = Color.White,
-              onClick = { onRegenerateImage(displayedResult) },
-              testTag = "image_action_regenerate",
-            )
-            ImageActionPill(
-              icon = Icons.Outlined.AutoAwesome,
-              label = "Remix",
-              accent = NeonMagenta,
-              onClick = {
-                onRegenerateImage(
-                  displayedResult.copy(
-                    prompt = "${displayedResult.prompt}, cinematic variation"
-                  )
-                )
-              },
-              testTag = "image_action_remix",
             )
           }
         }

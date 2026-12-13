@@ -109,7 +109,6 @@ sealed interface PlannedAgentOutcome {
   ) : PlannedAgentOutcome
   data class AccessibilityHandled(val result: AccessibilityActionResult) : PlannedAgentOutcome
   data class AgentTaskExecuted(val report: AgentExecutionReport) : PlannedAgentOutcome
-  data class ImageGenerationRequested(val prompt: String) : PlannedAgentOutcome
   data object ForwardToMultimodalAi : PlannedAgentOutcome
 }
 
@@ -165,12 +164,9 @@ class AgentTaskPlanner @Inject constructor(
       return PlannedAgentOutcome.ConfirmSocialAction(resolved)
     }
 
-    // 5. Screen recording, sharing, selection, app launches, settings, image generation, & structured agent tasks
+    // 5. Screen recording, sharing, selection, app launches, settings, & structured agent tasks
     commandRouter.classify(clean)?.let { cmd ->
       when (cmd) {
-        is AgentCommandIntent.GenerateImage -> {
-          return PlannedAgentOutcome.ImageGenerationRequested(cmd.imagePrompt)
-        }
         is AgentCommandIntent.ExecuteAgentTask -> {
           val report = agentOrchestrator?.executeAgentTask(cmd.rawCommand)
           if (report != null) {
