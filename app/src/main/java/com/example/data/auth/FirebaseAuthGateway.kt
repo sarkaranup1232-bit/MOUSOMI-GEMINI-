@@ -291,7 +291,13 @@ class FirebaseAuthGateway @Inject constructor(
 
   private fun resolveWebClientId(): String? =
     try {
-      context.getString(com.example.R.string.default_web_client_id).trim().takeIf { it.isNotBlank() }
+      val resId =
+        context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+      if (resId != 0) {
+        context.getString(resId).trim().takeIf { it.isNotBlank() }
+      } else {
+        null
+      }
     } catch (_: Resources.NotFoundException) {
       null
     } catch (_: Exception) {
