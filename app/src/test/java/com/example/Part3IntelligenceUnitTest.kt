@@ -73,8 +73,8 @@ class Part3IntelligenceUnitTest {
     assertEquals(
       listOf(
         "Gemini 4 Hydrogen",
-        "Gemini Image Studio",
-        "Gemini Flash-Lite",
+        "Gemini 3.8 Flash",
+        "Gemini 3.5 Flash-Lite",
         "Gemini Live Audio",
         "Groq High-Speed Reasoning",
         "Groq Ultra-Fast Helper & Guard",
@@ -103,7 +103,7 @@ class Part3IntelligenceUnitTest {
         requestedModelId = VerifiedModelCatalog.HYDROGEN_SLOT_ID,
         settings = settings,
       ).getOrThrow()
-    assertEquals("Gemini 4 Hydrogen", hydrogenRoute.selectedModel.displayName)
+    assertEquals("Gemini 3.8 Flash", hydrogenRoute.selectedModel.displayName)
     assertEquals("gemini-3.8-flash", hydrogenRoute.selectedModel.id)
     assertEquals(ProviderType.GEMINI, hydrogenRoute.selectedModel.provider)
 
@@ -212,30 +212,6 @@ class Part3IntelligenceUnitTest {
       IntelligenceIntent.MAPS_SEARCH,
       router.classifyIntent(
         "Find coffee shops near me on Google Maps",
-        hasImages = false,
-        attachments = emptyList(),
-      ),
-    )
-    assertEquals(
-      IntelligenceIntent.IMAGE_TO_VIDEO,
-      router.classifyIntent(
-        "Animate this photo into a short video",
-        hasImages = true,
-        attachments = emptyList(),
-      ),
-    )
-    assertEquals(
-      IntelligenceIntent.TEXT_TO_VIDEO,
-      router.classifyIntent(
-        "Create a video of rain over Tokyo at night",
-        hasImages = false,
-        attachments = emptyList(),
-      ),
-    )
-    assertEquals(
-      IntelligenceIntent.MUSIC_GENERATION,
-      router.classifyIntent(
-        "Compose a calm lo-fi chill instrumental beat",
         hasImages = false,
         attachments = emptyList(),
       ),

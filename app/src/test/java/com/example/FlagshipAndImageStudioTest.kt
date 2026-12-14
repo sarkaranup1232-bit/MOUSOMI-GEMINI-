@@ -14,9 +14,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
-import com.example.ai.image.ImageStorageManager
-import com.example.ai.image.PollinationsAspectRatio
-import com.example.ai.image.PollinationsImageService
 import com.example.ai.provider.api.GeminiApiService
 import com.example.ai.provider.dto.GeminiGenerateRequest
 import com.example.ai.provider.dto.GeminiGenerateResponse
@@ -58,7 +55,6 @@ import com.example.ui.components.ChatMessagesList
 import com.example.ui.model.AiModelOption
 import com.example.ui.model.ChatMessage
 import com.example.ui.model.MousomiUiState
-import com.example.ui.screens.ImageStudioScreen
 import com.example.ui.screens.ModelSelectionBottomSheet
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.MousomiTheme
@@ -123,61 +119,7 @@ class FlagshipAndImageStudioTest {
     }
 
   @Test
-  fun `PollinationsImageService builds Flux URL, downloads PNG bytes, and rejects HTML errors`() = runTest {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val pngBytes =
-      ByteArrayOutputStream().use { out ->
-        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
-        bmp.eraseColor(Color.CYAN)
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        out.toByteArray()
-      }
-
-    var serveHtmlError = false
-    val interceptor = Interceptor { chain ->
-      val req = chain.request()
-      val (code, contentType, bodyBytes) =
-        if (serveHtmlError) {
-          Triple(200, "text/html", "<!DOCTYPE html><html><body>Error</body></html>".toByteArray())
-        } else {
-          Triple(200, "image/png", pngBytes)
-        }
-      okhttp3.Response.Builder()
-        .request(req)
-        .protocol(Protocol.HTTP_1_1)
-        .code(code)
-        .message("OK")
-        .header("Content-Type", contentType)
-        .body(bodyBytes.toResponseBody(contentType.toMediaType()))
-        .build()
-    }
-
-    val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
-    val service = PollinationsImageService(client, stubGeminiApi, ImageStorageManager(context), null)
-
-    val url = service.buildImageUrl(
-      prompt = "Cyberpunk Dhaka dusk",
-      width = PollinationsAspectRatio.PORTRAIT_3_4.widthPx,
-      height = PollinationsAspectRatio.PORTRAIT_3_4.heightPx,
-      seed = 777L,
-    )
-    assertTrue(url.startsWith("https://image.pollinations.ai/prompt/Cyberpunk%20Dhaka%20dusk"))
-    assertTrue(url.contains("width=768&height=1024&model=flux&nologo=true&seed=777"))
-
-    val okResult = service.generateImage(prompt = "Cyberpunk Dhaka dusk", seed = 777L)
-    assertTrue(okResult.isSuccess)
-    val img = okResult.getOrThrow()
-    assertEquals(ImageGenerationStatus.COMPLETED, img.status)
-    assertEquals("pollinations:flux", img.providerModel)
-    assertTrue(File(img.filePath).exists())
-
-    serveHtmlError = true
-    val failResult = service.generateImage(prompt = "Cyberpunk Dhaka dusk", seed = 778L)
-    assertTrue(failResult.isFailure)
-  }
-
-  @Test
-  fun `DefaultModelRouter supports all 4 Flagship models including zero-key Pollinations Flux`() {
+  fun `DefaultModelRouter supports active Gemini flagship models`() {
     val router = DefaultModelRouter()
     val geminiSettings = AppSettings(geminiApiKey = "test-gemini-key")
 
@@ -187,12 +129,8 @@ class FlagshipAndImageStudioTest {
     val flash38 = router.route("Latest headlines", false, 0, VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID, geminiSettings).getOrThrow()
     assertEquals(VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID, flash38.selectedModel.id)
 
-    val flash36 = router.route("Write Kotlin binary search", false, 0, VerifiedModelCatalog.BALANCED_CODING_36_ID, geminiSettings).getOrThrow()
-    assertEquals(VerifiedModelCatalog.BALANCED_CODING_36_ID, flash36.selectedModel.id)
-
-    val zeroKeySettings = AppSettings(geminiApiKey = "", groqApiKey = "")
-    val flux = router.route("Draw mountain sunrise", false, 0, VerifiedModelCatalog.POLLINATIONS_FLUX_ID, zeroKeySettings).getOrThrow()
-    assertEquals(VerifiedModelCatalog.POLLINATIONS_FLUX_ID, flux.selectedModel.id)
+    val flashLite = router.route("Quick summary", false, 0, VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID, geminiSettings).getOrThrow()
+    assertEquals(VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID, flashLite.selectedModel.id)
   }
 
   @Test
@@ -237,7 +175,7 @@ class FlagshipAndImageStudioTest {
   }
 
   @Test
-  fun `ModelSelectionBottomSheet shows 4 flagship modes and keeps single Selected checkmark`() {
+  fun `ModelSelectionBottomSheet shows active Gemini flagship modes and keeps single Selected checkmark`() {
     var selectedFlagshipId = ""
     composeRule.setContent {
       MousomiTheme(themeMode = AppThemeMode.DARK) {
@@ -253,9 +191,8 @@ class FlagshipAndImageStudioTest {
 
     composeRule.onNodeWithTag("flagship_mode_gemini-4-hydrogen").assertIsDisplayed()
     composeRule.onNodeWithTag("flagship_mode_gemini-3.8-flash").assertIsDisplayed()
-    composeRule.onNodeWithTag("flagship_mode_gemini-3.6-flash").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("flagship_mode_pollinations-flux").performScrollTo().performClick()
-    assertEquals("pollinations-flux", selectedFlagshipId)
+    composeRule.onNodeWithTag("flagship_mode_gemini-3.5-flash-lite").performScrollTo().performClick()
+    assertEquals("gemini-3.5-flash-lite", selectedFlagshipId)
     composeRule.onAllNodesWithContentDescription("Selected").assertCountEquals(1)
   }
 
@@ -296,31 +233,6 @@ class FlagshipAndImageStudioTest {
 
     composeRule.onNodeWithTag("follow_up_chip_0").assertIsDisplayed().performClick()
     assertEquals("Give a real-world example", clickedChip)
-  }
-
-  @Test
-  fun `ImageStudioScreen displays all 8 tool tabs and switches cleanly to Bengali Poster tool`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val vm = createMinimalViewModel(context)
-
-    composeRule.setContent {
-      MousomiTheme(themeMode = AppThemeMode.DARK) {
-        val state by vm.uiState.collectAsStateWithLifecycle()
-        ImageStudioScreen(
-          uiState = state,
-          viewModel = vm,
-          onBack = {},
-        )
-      }
-    }
-
-    composeRule.onNodeWithText("Creative Image Studio").assertIsDisplayed()
-    composeRule.onNodeWithTag("studio_tab_TEXT_TO_IMAGE").assertIsDisplayed()
-    composeRule.onNodeWithTag("studio_prompt_input").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("studio_generate_button").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("studio_tab_BATCH_MULTI_PHOTO").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("studio_tab_BENGALI_ENGLISH_POSTER").performScrollTo().performClick()
-    composeRule.onNodeWithTag("studio_render_poster_button").performScrollTo().assertIsDisplayed()
   }
 
   private fun createMinimalViewModel(context: Context): MousomiViewModel {

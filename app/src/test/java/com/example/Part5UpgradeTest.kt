@@ -126,7 +126,7 @@ class Part5UpgradeTest {
           filePath = "/tmp/v1.png",
           width = 1024,
           height = 1024,
-          providerModel = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+          providerModel = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
           createdAtMs = 1000L,
         )
       repo.saveImageVersion("conv_1", "msg_1", v1)
@@ -215,7 +215,7 @@ class Part5UpgradeTest {
     val router = RealtimeIntelligenceRouter(TabularDataParser(Json { ignoreUnknownKeys = true }))
 
     assertEquals(
-      IntelligenceIntent.IMAGE_GENERATION,
+      IntelligenceIntent.NORMAL_AI,
       router.classifyIntent(
         prompt = "Generate an image of a glowing holographic owl",
         hasImages = false,
@@ -370,8 +370,8 @@ class Part5UpgradeTest {
     composeRule.onNodeWithTag("mode_search_button").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("mode_deep_research_button").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("mode_task_button").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("context_chip_create_image").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("context_chip_image_studio").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("context_chip_create_image").assertDoesNotExist()
+    composeRule.onNodeWithTag("context_chip_image_studio").assertDoesNotExist()
   }
 
   @Test
@@ -435,7 +435,7 @@ class Part5UpgradeTest {
           filePath = imgFile.absolutePath,
           width = 64,
           height = 64,
-          providerModel = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+          providerModel = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
           createdAtMs = 1L,
         ),
         ImageVersionRecord(
@@ -449,7 +449,7 @@ class Part5UpgradeTest {
           filePath = imgFile.absolutePath,
           width = 64,
           height = 64,
-          providerModel = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+          providerModel = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
           createdAtMs = 2L,
         ),
       )
@@ -464,7 +464,7 @@ class Part5UpgradeTest {
         filePath = imgFile.absolutePath,
         width = 64,
         height = 64,
-        providerModel = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+        providerModel = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
         status = ImageGenerationStatus.COMPLETED,
       )
 
@@ -492,7 +492,7 @@ class Part5UpgradeTest {
     composeRule.onNodeWithTag("image_action_ask").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("image_action_save").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("image_action_share").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("image_action_regenerate").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("image_action_regenerate").assertDoesNotExist()
     assertTrue(editClicked)
     assertTrue(regionClicked)
   }
@@ -508,7 +508,7 @@ class Part5UpgradeTest {
               rootMediaId = "r_gen",
               prompt = "Ocean wave",
               filePath = "",
-              providerModel = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
+              providerModel = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
               status = ImageGenerationStatus.GENERATING,
             ),
         )

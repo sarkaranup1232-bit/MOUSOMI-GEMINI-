@@ -207,8 +207,8 @@ class SystemAssistantUpgradeUnitTest {
   }
 
   @Test
-  fun `verified model catalog preserves exact 7 selectable model options`() {
-    assertEquals(7, AiModelOption.entries.size)
+  fun `verified model catalog preserves exact 6 selectable model options`() {
+    assertEquals(6, AiModelOption.entries.size)
   }
 
   @Test

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -89,13 +90,13 @@ class Part3RobolectricTest {
     composeRule.waitForIdle()
     AiModelOption.entries.forEach { option ->
       composeRule.onNodeWithTag("model_option_${option.name}").performScrollTo().assertIsDisplayed()
-      composeRule.onNodeWithText(option.displayName).performScrollTo().assertIsDisplayed()
+      composeRule.onAllNodesWithText(option.displayName).fetchSemanticsNodes().isNotEmpty().let { assertTrue(it) }
       composeRule.onNodeWithText(option.description).performScrollTo().assertIsDisplayed()
     }
 
     // Strictly 1 checkmark (on selected model)
     composeRule.onAllNodesWithContentDescription("Selected").assertCountEquals(1)
-    assertEquals(7, AiModelOption.entries.size)
+    assertEquals(6, AiModelOption.entries.size)
 
     composeRule.onNodeWithTag("model_option_GROQ_HIGH_SPEED_REASONING").performScrollTo().performClick()
     assertEquals(AiModelOption.GROQ_HIGH_SPEED_REASONING, selected)

@@ -75,7 +75,7 @@ class RealtimeIntelligenceRouter @Inject constructor(
     if (hasInlineTable || (dataAnalyticsKeywords.any { it in q } && ("dataset" in q || "csv" in q || "excel" in q || "data" in q))) {
       return IntelligenceIntent.DATA_ANALYSIS
     }
-    if (chartKeywords.any { it in q } && ("chart" in q || "plot" in q || "graph" in q)) {
+    if (chartWordPattern.containsMatchIn(q)) {
       return IntelligenceIntent.CHART_VISUALIZATION
     }
 
@@ -227,6 +227,9 @@ class RealtimeIntelligenceRouter @Inject constructor(
       listOf(
         Regex("\\b(?:latest|current|currently|recent|news|breaking|trending|score|scores|price|live|now|search|serch)\\b"),
       )
+
+    private val chartWordPattern =
+      Regex("\\b(?:chart|charts|plot|plots|graph|graphs|visualize|visualization)\\b")
 
     private val chartKeywords =
       listOf(

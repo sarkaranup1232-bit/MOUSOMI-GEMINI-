@@ -376,11 +376,8 @@ class PersonalMemoryAndAgentUpgradeTest {
     assertTrue(router.classify("Show my favorite music") is AgentCommandIntent.ExecuteAgentTask)
     assertTrue(router.classify("Remove Yellow from favorites") is AgentCommandIntent.ExecuteAgentTask)
 
-    // Image generation command routing
-    val imgIntent = router.classify("Generate an image of a cyberpunk Dhaka skyline")
-    assertTrue(imgIntent is AgentCommandIntent.GenerateImage)
-    assertEquals("a cyberpunk Dhaka skyline", (imgIntent as AgentCommandIntent.GenerateImage).imagePrompt)
-    assertEquals("a sunset over Padma river", MediaFileService.extractImageGenerationPrompt("Draw a picture of a sunset over Padma river"))
+    // Removed image generation command no longer matches a local GenerateImage intent
+    assertNull(router.classify("Generate an image of a cyberpunk Dhaka skyline"))
 
     // Compound multi-step splitting
     val steps = AgentOrchestrator.splitCompoundCommand("Set media volume to 50% and then play my favorite song; open call history")

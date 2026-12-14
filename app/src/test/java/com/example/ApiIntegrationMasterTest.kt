@@ -11,10 +11,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.example.ai.image.CompositeImageGenerationProvider
-import com.example.ai.image.ImageGenerationEvent
-import com.example.ai.image.ImageGenerationRequest
-import com.example.ai.image.ImageStorageManager
 import com.example.ai.provider.AiChatRequest
 import com.example.ai.provider.AiProvider
 import com.example.ai.provider.AiStreamEvent
@@ -53,7 +49,6 @@ import com.example.data.repository.UsageAndCostTracker
 import com.example.domain.model.AiResponseState
 import com.example.domain.model.AppSettings
 import com.example.domain.model.ConnectionMode
-import com.example.domain.model.ImageQualityPreset
 import com.example.domain.model.ModelAvailabilityStatus
 import com.example.domain.model.ModelCapabilityTag
 import com.example.domain.model.ModelManager
@@ -71,8 +66,6 @@ import com.example.domain.repository.SettingsRepository
 import com.example.domain.router.DefaultModelRouter
 import com.example.multimodal.audio.AudioIntelligenceEngine
 import com.example.multimodal.audio.AudioProcessor
-import com.example.ui.components.PaidImageConfirmationDialog
-import com.example.ui.model.PendingPaidImageConfirmation
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.MousomiTheme
 import java.io.ByteArrayOutputStream
@@ -150,7 +143,7 @@ class ApiIntegrationMasterTest {
                   GeminiModelInfoDto("models/gemini-3.8-live", "Gemini 3.8 Live", listOf("bidiGenerateContent")),
                   GeminiModelInfoDto("models/gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS", listOf("generateContent")),
                   GeminiModelInfoDto("models/gemini-nano-banana-2.1", "Nano Banana 2.1", listOf("generateContent")),
-                  GeminiModelInfoDto("models/gemini-3.1-flash-image", "Gemini 3.1 Flash Image", listOf("generateContent")),
+                  GeminiModelInfoDto("models/gemini-3.1-flash-lite-image", "Gemini 3.1 Flash-Lite Image", listOf("generateContent")),
                 )
             )
           )
@@ -181,10 +174,10 @@ class ApiIntegrationMasterTest {
     assertTrue(hydrogen.isPrimaryDefault)
 
     val nanoBanana = modelManager.getEntry("gemini-nano-banana-2.1")
-    assertEquals(PricingTier.PAID, nanoBanana?.pricingTier)
-    assertEquals(ModelAvailabilityStatus.AVAILABLE_IN_PROJECT, nanoBanana?.availability)
+    assertEquals(PricingTier.FREE, nanoBanana?.pricingTier)
+    assertEquals(ModelAvailabilityStatus.DEPRECATED, nanoBanana?.availability)
 
-    val deprecatedImg = modelManager.getEntry("gemini-3.1-flash-image")
+    val deprecatedImg = modelManager.getEntry("gemini-3.1-flash-lite-image")
     assertTrue(deprecatedImg?.isDeprecated == true)
     assertEquals(ModelAvailabilityStatus.DEPRECATED, deprecatedImg?.availability)
   }
@@ -483,125 +476,34 @@ class ApiIntegrationMasterTest {
     )
   }
 
-  // Scenario 7: Paid Image confirmation dialog, supported quality presets, and billing guard
+  // Scenario 7: Deprecated and paid image models remain excluded from active catalog and normalize safely
   @Test
-  fun `scenario 7 - paid image dialog confirms and cancels cleanly and quality presets match model capabilities`() = runTest {
-    assertEquals(
-      listOf(ImageQualityPreset.LITE, ImageQualityPreset.STANDARD, ImageQualityPreset.HIGH_QUALITY),
-      VerifiedModelCatalog.supportedImageQualities("gemini-nano-banana-2.1"),
-    )
-    assertEquals(
-      listOf(ImageQualityPreset.LITE, ImageQualityPreset.STANDARD),
-      VerifiedModelCatalog.supportedImageQualities("gemini-3.1-flash-lite-image"),
-    )
-    assertEquals(
-      listOf(ImageQualityPreset.STANDARD),
-      VerifiedModelCatalog.supportedImageQualities("gemini-3.1-flash-image"),
-    )
-    assertEquals(emptyList<ImageQualityPreset>(), VerifiedModelCatalog.supportedImageQualities("pollinations-flux"))
+  fun `scenario 7 - deprecated and paid image models are excluded and normalize to free-tier models`() = runTest {
+    assertTrue(VerifiedModelCatalog.deprecatedGeminiModelIds.contains("gemini-nano-banana-2.1"))
+    assertTrue(VerifiedModelCatalog.deprecatedGeminiModelIds.contains("gemini-3.1-flash-lite-image"))
+    assertTrue(VerifiedModelCatalog.deprecatedGeminiModelIds.contains("gemini-4-argon"))
 
-    var confirmed = 0
-    var cancelled = 0
-    composeRule.setContent {
-      MousomiTheme(themeMode = AppThemeMode.DARK) {
-        PaidImageConfirmationDialog(
-          pending =
-            PendingPaidImageConfirmation(
-              prompt = "Sunset over river",
-              modelId = "gemini-3.1-flash-image",
-              qualityPreset = ImageQualityPreset.STANDARD,
-              estimatedCostLabel = ImageQualityPreset.STANDARD.estimatedCostLabel,
-              fromImageStudio = true,
-            ),
-          onConfirm = { confirmed++ },
-          onCancel = { cancelled++ },
-        )
+    assertEquals(
+      VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
+      VerifiedModelCatalog.normalizeGeminiModelId("gemini-4-argon"),
+    )
+    assertEquals(
+      VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
+      VerifiedModelCatalog.normalizeGeminiModelId("gemini-2.5-flash"),
+    )
+    assertEquals(
+      VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID,
+      VerifiedModelCatalog.normalizeTtsModelId("gemini-2.5-flash-preview-tts"),
+    )
+    assertEquals(
+      "android_tts",
+      VerifiedModelCatalog.normalizeTtsModelId(""),
+    )
+    assertFalse(
+      VerifiedModelCatalog.sevenSelectableModels.any {
+        it.id in VerifiedModelCatalog.deprecatedGeminiModelIds
       }
-    }
-    composeRule.waitForIdle()
-    composeRule.onNodeWithTag("paid_image_confirm_dialog").assertIsDisplayed()
-    composeRule.onNodeWithText("DEPRECATED", substring = true).assertIsDisplayed()
-    composeRule.onNodeWithTag("paid_image_cancel_button").performClick()
-    composeRule.onNodeWithTag("paid_image_confirm_button").performClick()
-    composeRule.waitForIdle()
-    assertEquals(1, cancelled)
-    assertEquals(1, confirmed)
-
-    // Unconfirmed paid image execution must block before hitting Gemini API
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    var apiCalls = 0
-    var capturedReq: GeminiGenerateRequest? = null
-    val validPngBase64 = createTinyPngBase64()
-    val fakeGemini =
-      stubGeminiApi(
-        onGenerate = { req ->
-          apiCalls++
-          capturedReq = req
-          Response.success(
-            GeminiGenerateResponse(
-              candidates =
-                listOf(
-                  GeminiCandidate(
-                    content = GeminiContent(parts = listOf(GeminiPart(inlineData = GeminiInlineData("image/png", validPngBase64))))
-                  )
-                )
-            )
-          )
-        }
-      )
-    val usageTracker = UsageAndCostTracker()
-    val provider =
-      CompositeImageGenerationProvider(
-        geminiApiService = fakeGemini,
-        proxyApiService = stubProxyApi,
-        securityValidator = validator,
-        storageManager = ImageStorageManager(context),
-        usageTracker = usageTracker,
-      )
-
-    val blockedEvents =
-      provider
-        .generateOrEdit(
-          ImageGenerationRequest(
-            prompt = "A neon tiger",
-            settings =
-              AppSettings(
-                geminiApiKey = "AIzaTestKey1234567890",
-                imageModelId = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
-                strictFreeImageOnly = false,
-                paidEndpointsAuthorized = false,
-              ),
-            qualityPreset = ImageQualityPreset.HIGH_QUALITY,
-            paidImageConfirmedByUser = false,
-          )
-        )
-        .toList()
-    assertEquals(0, apiCalls)
-    assertTrue(blockedEvents.any { it is ImageGenerationEvent.Failure && it.message.contains("requires explicit confirmation") })
-
-    val okEvents =
-      provider
-        .generateOrEdit(
-          ImageGenerationRequest(
-            prompt = "A neon tiger",
-            settings =
-              AppSettings(
-                geminiApiKey = "AIzaTestKey1234567890",
-                imageModelId = VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
-                strictFreeImageOnly = false,
-                paidEndpointsAuthorized = false,
-              ),
-            qualityPreset = ImageQualityPreset.HIGH_QUALITY,
-            paidImageConfirmedByUser = true,
-          )
-        )
-        .toList()
-    assertEquals(1, apiCalls)
-    assertEquals("2K", capturedReq?.generationConfig?.imageConfig?.imageSize)
-    assertTrue(okEvents.any { it is ImageGenerationEvent.Success })
-    val usage = usageTracker.observeDashboardSummary().first()
-    assertEquals(1, usage.totalImagesGenerated)
-    assertEquals(0.08, usage.estimatedTotalCostUsd, 0.0001)
+    )
   }
 
   // Scenario 8: Gemini Cloud TTS audio synthesis & clear failure surfacing
@@ -652,8 +554,8 @@ class ApiIntegrationMasterTest {
       )
 
     assertTrue(ok.isSuccess)
-    assertEquals("gemini-2.5-flash-preview-tts", capturedModel)
-    assertEquals("gemini-2.5-flash-preview-tts", ok.getOrThrow().modelId)
+    assertEquals("gemini-3.1-flash-tts-preview", capturedModel)
+    assertEquals("gemini-3.1-flash-tts-preview", ok.getOrThrow().modelId)
     assertEquals(listOf("AUDIO"), capturedModalities)
     assertEquals(24_000, ok.getOrThrow().sampleRateHz)
     assertEquals(fakeAudioBytes.toList(), ok.getOrThrow().audioBytes.toList())

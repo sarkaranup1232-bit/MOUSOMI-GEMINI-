@@ -110,8 +110,8 @@ class IntelligenceAndFunctionCallingTest {
   private val validator = SecurityValidator()
 
   @Test
-  fun `top bar model variant resolution covers all variants and preserves seven AiModelOption entries`() {
-    assertEquals(7, AiModelOption.entries.size)
+  fun `top bar model variant resolution covers all variants and preserves six AiModelOption entries`() {
+    assertEquals(6, AiModelOption.entries.size)
 
     assertEquals(
       TopBarModelVariant.AUTO,
@@ -135,7 +135,7 @@ class IntelligenceAndFunctionCallingTest {
       ),
     )
     assertEquals(
-      TopBarModelVariant.FLASH_38,
+      TopBarModelVariant.ARGON_PRO,
       TopBarModelVariant.resolveActive(
         AiModelOption.GEMINI_4_HYDROGEN,
         VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
@@ -535,7 +535,6 @@ class IntelligenceAndFunctionCallingTest {
     val thinkingModels =
       listOf(
         "gemini-4-hydrogen",
-        "gemini-4-argon",
         "gemini-3.8-flash",
       )
     thinkingModels.forEach { modelId ->
@@ -545,6 +544,10 @@ class IntelligenceAndFunctionCallingTest {
       assertEquals(ThinkingLevel.LOW, normalLevel)
       assertEquals(ThinkingLevel.MEDIUM, highLevel)
     }
+    assertEquals(
+      ThinkingLevel.LOW,
+      service.recommendedThinkingLevel("gemini-4-argon", highReasoning = false),
+    )
 
     assertEquals(
       ThinkingLevel.MINIMAL,

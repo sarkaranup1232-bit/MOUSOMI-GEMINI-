@@ -16,18 +16,23 @@ import com.example.domain.auth.AuthUserSession
 import com.example.domain.auth.EntitlementTier
 import com.example.domain.auth.GoogleSignInOutcome
 import com.example.domain.auth.OptionalAuthGateway
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -55,6 +60,7 @@ class FirebaseAuthGateway @Inject constructor(
 
   private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
   private val beforeSignOutHooks = CopyOnWriteArrayList<() -> Unit>()
+  private val signInInFlight = AtomicBoolean(false)
 
   private val sessionFlow = MutableStateFlow(AuthUserSession())
   private var listenerRegistered = false
@@ -138,6 +144,7 @@ class FirebaseAuthGateway @Inject constructor(
       return true
     }
     val hostActivity = activity ?: return false
+    if (!isGooglePlayServicesReady(hostActivity)) return false
     val clientId = resolveWebClientId()?.takeIf(::isValidWebClientId) ?: return false
     val googleIdOption = GetGoogleIdOption.Builder()
       .setFilterByAuthorizedAccounts(true)
@@ -171,12 +178,20 @@ class FirebaseAuthGateway @Inject constructor(
     if (configError != null) {
       return GoogleSignInOutcome.Error(configError)
     }
+    if (!isGooglePlayServicesReady(activity)) {
+      return GoogleSignInOutcome.Error(
+        "Google Play Services is unavailable or outdated on this device. Update Google Play Services and try again."
+      )
+    }
     val firebaseAuth = auth
       ?: return GoogleSignInOutcome.Error("Firebase Auth is not initialized (google-services.json missing).")
     val clientId = resolveWebClientId()?.takeIf(::isValidWebClientId)
       ?: return GoogleSignInOutcome.Error(
         "Google Sign-In configuration missing or invalid: default_web_client_id not found."
       )
+    if (!signInInFlight.compareAndSet(false, true)) {
+      return GoogleSignInOutcome.Cancelled
+    }
 
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
@@ -187,6 +202,9 @@ class FirebaseAuthGateway @Inject constructor(
       val cred = credentialManager.getCredential(activity, request).credential
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+        if (token.isBlank()) {
+          return GoogleSignInOutcome.Error("Google returned an empty ID token. Please try again.")
+        }
         firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
         val updated = firebaseAuth.currentUser.toSession()
         sessionFlow.value = updated
@@ -209,13 +227,46 @@ class FirebaseAuthGateway @Inject constructor(
           ?: e.localizedMessage
           ?: "Google Sign-In failed on this device."
       )
+    } catch (e: FirebaseNetworkException) {
+      Log.w("Auth", "Network error during Firebase Google Sign-In", e)
+      GoogleSignInOutcome.Error(
+        "Network error while verifying your Google account. Check your internet connection and try again."
+      )
+    } catch (e: FirebaseAuthException) {
+      Log.e("Auth", "FirebaseAuth error code=${e.errorCode}", e)
+      GoogleSignInOutcome.Error(mapFirebaseAuthError(e))
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       Log.e("Auth", "Google Sign-In failed", e)
       GoogleSignInOutcome.Error(e.localizedMessage ?: "Google Sign-In failed.")
+    } finally {
+      signInInFlight.set(false)
     }
   }
+
+  private fun isGooglePlayServicesReady(activity: Activity): Boolean =
+    runCatching {
+      GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(activity) ==
+        ConnectionResult.SUCCESS
+    }.getOrDefault(false)
+
+  private fun mapFirebaseAuthError(error: FirebaseAuthException): String =
+    when (error.errorCode) {
+      "ERROR_INVALID_CREDENTIAL",
+      "ERROR_USER_TOKEN_EXPIRED",
+      "ERROR_INVALID_USER_TOKEN" ->
+        "Your Google session expired or is invalid. Please sign in again."
+      "ERROR_USER_DISABLED" ->
+        "This account has been disabled in Firebase Authentication."
+      "ERROR_OPERATION_NOT_ALLOWED" ->
+        "Google Sign-In provider is not enabled in Firebase Authentication Console."
+      "ERROR_NETWORK_REQUEST_FAILED" ->
+        "Network error during Google Sign-In. Check your connection and retry."
+      else ->
+        error.localizedMessage?.takeIf { it.isNotBlank() }
+          ?: "Firebase authentication failed (${error.errorCode})."
+    }
 
   override fun registerBeforeSignOutHook(hook: () -> Unit) {
     beforeSignOutHooks.add(hook)

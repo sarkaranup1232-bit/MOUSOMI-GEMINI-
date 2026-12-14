@@ -495,18 +495,18 @@ class MousomiLensAndAuthTest {
   }
 
   @Test
-  fun `gemini model resolution preserves gemini-3_1-flash-lite and router handles banglish and typos`() {
+  fun `gemini model resolution normalizes to gemini-3_5-flash-lite and router handles deep research typos`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val aiLogic = FirebaseAiLogicService(context, SecurityValidator())
-    assertEquals("gemini-3.1-flash-lite", aiLogic.resolveTextModel("gemini-3.1-flash-lite"))
-    assertEquals("gemini-4-carbon", aiLogic.resolveTextModel("gemini-4-carbon"))
+    assertEquals("gemini-3.5-flash-lite", aiLogic.resolveTextModel("gemini-3.1-flash-lite"))
+    assertEquals("gemini-4-hydrogen", aiLogic.resolveTextModel("gemini-4-carbon"))
     assertEquals("gemini-4-hydrogen", aiLogic.resolveTextModel("gemini-4-hydrogen"))
-    assertEquals("gemini-4-neon", aiLogic.resolveTextModel("gemini-4-neon"))
+    assertEquals("gemini-4-hydrogen", aiLogic.resolveTextModel("gemini-4-neon"))
     assertEquals("gemini-3.8-flash", aiLogic.resolveTextModel("gemini-3.8-flash"))
 
     val router = RealtimeIntelligenceRouter(TabularDataParser(Json { ignoreUnknownKeys = true }))
     assertEquals(
-      IntelligenceIntent.IMAGE_GENERATION,
+      IntelligenceIntent.NORMAL_AI,
       router.classifyIntent("chobi banao ekta sunset er", hasImages = false, attachments = emptyList()),
     )
     assertEquals(

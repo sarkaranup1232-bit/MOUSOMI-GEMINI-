@@ -102,8 +102,8 @@ class MasterPromptFeatureVerificationTest {
         VerifiedModelCatalog.DEFAULT_LIVE_AUDIO_MODEL_ID,
         VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
         VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
-        VerifiedModelCatalog.DEFAULT_IMAGE_MODEL_ID,
-        "gemini-3.1-flash-lite-image",
+        VerifiedModelCatalog.NEON_GROUNDING_MODEL_ID,
+        VerifiedModelCatalog.TRANSCRIBE_MODEL_ID,
       )
     allIds.forEach { id ->
       assertFalse("Retired 2.5 found in $id", id.contains("gemini-2.5", ignoreCase = true))
