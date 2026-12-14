@@ -562,14 +562,6 @@ fun MousomiDrawerContent(
           icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
           modifier = Modifier.testTag("drawer_settings"),
         )
-
-        NavigationDrawerItem(
-          label = { Text("Export Android APK Bridge") },
-          selected = false,
-          onClick = onOpenAndroidBridge,
-          icon = { Icon(Icons.Outlined.Code, contentDescription = null, tint = NeonCyan) },
-          modifier = Modifier.testTag("drawer_android_bridge"),
-        )
       }
     }
   }
@@ -591,17 +583,17 @@ fun ModelSelectionBottomSheet(
       listOf(
         Triple(
           com.example.domain.model.VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
-          "Gemini 2.5 Flash" to "Fast Search Grounding, Multimodal & Voice",
+          "Gemini 4 Hydrogen" to "Free Flagship, Search, Maps, Docs & Audio",
           AiModelOption.GEMINI_4_HYDROGEN,
         ),
         Triple(
-          com.example.domain.model.VerifiedModelCatalog.ARGON_PRO_MODEL_ID,
-          "Gemini 2.5 Pro" to "Deep Reasoning, Coding & Research",
+          com.example.domain.model.VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
+          "Gemini 3.8 Flash" to "Fast Coding, Reasoning & Research",
           AiModelOption.GEMINI_4_HYDROGEN,
         ),
         Triple(
           com.example.domain.model.VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
-          "Gemini 2.5 Flash-Lite" to "Ultra-Fast Low-Latency Responses",
+          "Gemini 3.5 Flash-Lite" to "Ultra-Fast Low-Latency Responses",
           AiModelOption.GEMINI_4_HYDROGEN,
         ),
       )

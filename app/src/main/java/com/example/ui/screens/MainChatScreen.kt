@@ -79,7 +79,6 @@ import com.example.domain.model.OperatingMode
 import com.example.domain.model.ScreenShareStatus
 import com.example.service.LiveVoiceSessionService
 import com.example.service.MousomiOverlayService
-import com.example.ui.components.AndroidBridgeExportSheet
 import com.example.ui.components.ChatMessagesList
 import com.example.ui.components.CompactImageEditorSheet
 import com.example.ui.components.DrawingAnnotationOverlay
@@ -354,7 +353,6 @@ fun MainChatScreen(
         },
         onOpenAndroidBridge = {
           coroutineScope.launch { drawerState.close() }
-          viewModel.onToggleAndroidBridgeExport(true)
         },
         onOpenLive = {
           coroutineScope.launch { drawerState.close() }
@@ -845,7 +843,7 @@ fun MainChatScreen(
           },
           onOpenMiniApp = {
             viewModel.onToggleAttachmentSheet(false)
-            viewModel.onToggleAndroidBridgeExport(true)
+            onNavigateToAssistantHub(0)
           },
           onTranscribeAudio = {
             viewModel.onToggleAttachmentSheet(false)
@@ -1104,13 +1102,6 @@ fun MainChatScreen(
           onResetAudioRouting = viewModel::onResetSoundFixAudioRouting,
           onStopTests = viewModel::onStopSoundFixTests,
           onDismiss = { viewModel.onToggleSoundFixWizard(false) },
-        )
-      }
-
-      if (uiState.isAndroidBridgeExportOpen) {
-        AndroidBridgeExportSheet(
-          onNotifyCopied = viewModel::onShowStatusToast,
-          onDismiss = { viewModel.onToggleAndroidBridgeExport(false) },
         )
       }
 

@@ -213,7 +213,7 @@ class OneTapApiActivationService @Inject constructor(
           status = ActivationHealthStatus.PARTIALLY_ACTIVE,
           detectedProvider = DetectedProviderKind.FIREBASE_AI_LOGIC,
           statusMessage =
-            "Firebase AI Logic + App Check active (Gemini 2.5 Flash / Pro / Flash-Lite / Search ready).",
+            "Firebase AI Logic + App Check active (Gemini 4 Hydrogen / 3.8 Flash / 3.5 Flash-Lite / Search & Maps ready).",
           capabilities =
             buildCapabilities(
               chatAvailable = true,
@@ -271,9 +271,9 @@ class OneTapApiActivationService @Inject constructor(
           val hasChat = rawIds.any { it.contains("gemini", ignoreCase = true) }
           val preferredHydrogen =
             VerifiedModelCatalog.normalizeGeminiModelId(
-              rawIds.firstOrNull { it.equals("gemini-2.5-flash", ignoreCase = true) }
-                ?: rawIds.firstOrNull { it.contains("2.5-flash", ignoreCase = true) && !it.contains("tts") && !it.contains("lite") }
-                ?: rawIds.firstOrNull { it.contains("flash", ignoreCase = true) && !it.contains("tts") && !it.contains("image") }
+              rawIds.firstOrNull { it.equals("gemini-4-hydrogen", ignoreCase = true) }
+                ?: rawIds.firstOrNull { it.equals("gemini-3.8-flash", ignoreCase = true) }
+                ?: rawIds.firstOrNull { it.contains("flash", ignoreCase = true) && !it.contains("tts") && !it.contains("image") && !it.contains("2.5") && !it.contains("2.0") }
                 ?: existingSettings.hydrogenBackingModelId
             )
 
@@ -838,14 +838,14 @@ class OneTapApiActivationService @Inject constructor(
                 supportsVision = !isTts && !lower.contains("embedding") && !lower.contains("aqa"),
                 supportsAudioInput = lower.contains("gemini") && !isTts,
                 supportsGoogleSearchGrounding = !isTts && lower.contains("gemini"),
-                supportsReasoning = lower.contains("pro") || lower.contains("2.5"),
+                supportsReasoning = lower.contains("hydrogen") || lower.contains("3.8-flash"),
                 supportsLiveAudio = isLive,
                 ownedBy = "Google Gemini",
                 supportsTtsAudio = isTts,
                 pricingTier = PricingTier.FREE,
                 isDeprecated = isDeprecated,
                 deprecationNotice =
-                  if (isDeprecated) "Deprecated model; prefer gemini-2.5-flash or gemini-2.5-pro." else null,
+                  if (isDeprecated) "Deprecated or paid model; prefer gemini-4-hydrogen or gemini-3.8-flash." else null,
                 compatibleEndpoints =
                   methods.ifEmpty { listOf("generateContent", "streamGenerateContent") },
               )

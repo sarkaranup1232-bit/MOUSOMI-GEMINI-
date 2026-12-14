@@ -42,12 +42,32 @@ class ImageProcessor @Inject constructor(
     maxBytes: Int = 1_500_000,
   ): Result<ProcessedImagePayload> =
     withContext(Dispatchers.IO) {
-      runCatching {
-        val uri =
-          if (uriString.startsWith("/")) Uri.fromFile(File(uriString))
-          else Uri.parse(uriString)
-        val detectedMime = context.contentResolver.getType(uri) ?: "image/jpeg"
-        val extHint = uriString.substringAfterLast('.', "").substringBefore('?').substringBefore('#')
+      var tempRemoteFile: File? = null
+      try {
+        val trimmed = uriString.trim()
+        require(trimmed.isNotBlank()) { "Image URI or URL cannot be empty." }
+        val isRemoteUrl =
+          trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true)
+
+        val uri: Uri
+        val detectedMime: String
+        if (isRemoteUrl) {
+          val downloaded = downloadRemoteImageToTempFile(trimmed)
+          tempRemoteFile = downloaded.first
+          uri = Uri.fromFile(tempRemoteFile)
+          detectedMime = downloaded.second
+        } else {
+          uri =
+            if (trimmed.startsWith("/")) Uri.fromFile(File(trimmed))
+            else Uri.parse(trimmed)
+          detectedMime =
+            context.contentResolver.getType(uri)
+              ?: guessImageMimeFromPath(trimmed)
+              ?: "image/jpeg"
+        }
+
+        val extHint = trimmed.substringAfterLast('.', "").substringBefore('?').substringBefore('#')
         if (!securityValidator.validateMimeType(detectedMime, ALLOWED_IMAGE_MIMES, extHint)) {
           error("Unsupported image MIME type: $detectedMime. Supported: JPEG, PNG, WEBP, HEIC.")
         }
@@ -58,6 +78,10 @@ class ImageProcessor @Inject constructor(
         context.contentResolver.openInputStream(uri)?.use { input ->
           BitmapFactory.decodeStream(input, null, boundsOptions)
         } ?: error("Unable to open selected image stream.")
+
+        if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
+          error("Image file appears invalid or corrupted (dimensions unreadable).")
+        }
 
         val sampleSize =
           calculateInSampleSize(
@@ -76,16 +100,102 @@ class ImageProcessor @Inject constructor(
         if (orientedBitmap !== rawBitmap) rawBitmap.recycle()
 
         // Re-compressing cleanly into JPEG/PNG automatically strips location/sensitive EXIF tags
-        compressBitmapToPayload(
-          uriString = uriString,
-          bitmap = orientedBitmap,
-          originalMime = detectedMime,
-          maxDimensionPx = maxDimensionPx,
-          maxBytes = maxBytes,
-          exifSummary = exifResult.summary,
+        Result.success(
+          compressBitmapToPayload(
+            uriString = trimmed,
+            bitmap = orientedBitmap,
+            originalMime = detectedMime,
+            maxDimensionPx = maxDimensionPx,
+            maxBytes = maxBytes,
+            exifSummary = exifResult.summary,
+          )
         )
+      } catch (e: Throwable) {
+        Result.failure(e)
+      } finally {
+        runCatching { tempRemoteFile?.delete() }
       }
     }
+
+  private fun downloadRemoteImageToTempFile(urlString: String): Pair<File, String> {
+    var currentUrl = urlString
+    var redirects = 0
+    while (redirects < 5) {
+      val conn =
+        (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+          instanceFollowRedirects = true
+          connectTimeout = 15_000
+          readTimeout = 20_000
+          requestMethod = "GET"
+          setRequestProperty("User-Agent", "MousomiAI-Android/1.0")
+          setRequestProperty("Accept", "image/*,*/*;q=0.8")
+        }
+      try {
+        val code = conn.responseCode
+        if (code in setOf(301, 302, 303, 307, 308)) {
+          val location = conn.getHeaderField("Location")?.takeIf { it.isNotBlank() }
+            ?: error("Image URL redirect (HTTP $code) is missing a Location header.")
+          currentUrl = java.net.URI(currentUrl).resolve(location).toString()
+          redirects++
+          continue
+        }
+        if (code !in 200..299) {
+          error("Failed to download image URL (HTTP $code).")
+        }
+        val contentLength = conn.contentLengthLong
+        if (contentLength > MAX_RAW_IMAGE_BYTES) {
+          error("Remote image exceeds the 25 MB size limit.")
+        }
+        val headerMime =
+          conn.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        val resolvedMime =
+          when {
+            headerMime in ALLOWED_IMAGE_MIMES -> headerMime
+            headerMime.startsWith("image/") -> headerMime
+            headerMime.isBlank() || headerMime == "application/octet-stream" ->
+              guessImageMimeFromPath(currentUrl) ?: "image/jpeg"
+            else -> error("URL did not return an image (Content-Type: $headerMime).")
+          }
+        val tempFile = File.createTempFile("mousomi_remote_img_", ".tmp", context.cacheDir)
+        var totalBytes = 0L
+        conn.inputStream.use { input ->
+          tempFile.outputStream().use { out ->
+            val buf = ByteArray(8192)
+            while (true) {
+              val read = input.read(buf)
+              if (read <= 0) break
+              totalBytes += read
+              if (totalBytes > MAX_RAW_IMAGE_BYTES) {
+                runCatching { tempFile.delete() }
+                error("Remote image exceeded the 25 MB size limit during download.")
+              }
+              out.write(buf, 0, read)
+            }
+          }
+        }
+        if (totalBytes == 0L) {
+          runCatching { tempFile.delete() }
+          error("Downloaded image from URL is empty (0 bytes).")
+        }
+        return tempFile to resolvedMime
+      } finally {
+        conn.disconnect()
+      }
+    }
+    error("Too many redirects while downloading image URL.")
+  }
+
+  private fun guessImageMimeFromPath(path: String): String? {
+    val ext = path.substringAfterLast('.', "").substringBefore('?').substringBefore('#').lowercase()
+    return when (ext) {
+      "jpg", "jpeg" -> "image/jpeg"
+      "png" -> "image/png"
+      "webp" -> "image/webp"
+      "heic" -> "image/heic"
+      "heif" -> "image/heif"
+      else -> null
+    }
+  }
 
   suspend fun processDrawableResource(
     resId: Int,

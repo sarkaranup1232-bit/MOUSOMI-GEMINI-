@@ -6158,7 +6158,7 @@ class MousomiViewModel @Inject constructor(
           status = ActivationHealthStatus.PARTIALLY_ACTIVE,
           detectedProvider = DetectedProviderKind.FIREBASE_AI_LOGIC,
           statusMessage =
-            "Firebase AI Logic + App Check active (no user API key needed for Gemini 2.5 Flash chat, vision, audio & Search).",
+            "Firebase AI Logic + App Check active (no user API key needed for Gemini 4 Hydrogen chat, vision, audio, docs, Search & Maps).",
           capabilities =
             listOf(
               CapabilityActivationBadge("chat", "AI Chat", true, "Firebase AI Logic"),

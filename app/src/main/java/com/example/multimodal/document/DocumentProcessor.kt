@@ -30,7 +30,7 @@ class DocumentProcessor @Inject constructor(
   private val json: Json,
 ) {
   companion object {
-    val ALLOWED_EXTENSIONS = setOf("pdf", "docx", "xlsx", "csv", "txt", "json")
+    val ALLOWED_EXTENSIONS = setOf("pdf", "docx", "xlsx", "pptx", "csv", "txt", "json")
     const val MAX_DOC_BYTES = 30L * 1024L * 1024L
 
     fun parseCsvTextToTable(tableName: String, rawCsv: String): ParsedTable {
@@ -182,7 +182,7 @@ class DocumentProcessor @Inject constructor(
 
         val format = detectFormat(copied.displayName, copied.mimeType)
         require(format != null) {
-          "Unsupported document '${copied.displayName}'. Supported: PDF, DOCX, XLSX, CSV, TXT, JSON."
+          "Unsupported document '${copied.displayName}'. Supported: PDF, DOCX, XLSX, PPTX, CSV, TXT, JSON."
         }
 
         val result =
@@ -192,6 +192,7 @@ class DocumentProcessor @Inject constructor(
             DocFormat.CSV -> extractCsv(copied.file, copied.displayName, copied.mimeType, copied.byteSize)
             DocFormat.DOCX -> extractDocx(copied.file, copied.displayName, copied.mimeType, copied.byteSize)
             DocFormat.XLSX -> extractXlsx(copied.file, copied.displayName, copied.mimeType, copied.byteSize)
+            DocFormat.PPTX -> extractPptx(copied.file, copied.displayName, copied.mimeType, copied.byteSize)
             DocFormat.PDF -> extractPdf(copied.file, copied.displayName, copied.mimeType, copied.byteSize, uriString)
           }
 
@@ -207,6 +208,7 @@ class DocumentProcessor @Inject constructor(
     PDF("PDF"),
     DOCX("DOCX"),
     XLSX("XLSX"),
+    PPTX("PPTX"),
     CSV("CSV"),
     TXT("TXT"),
     JSON("JSON"),
@@ -219,6 +221,7 @@ class DocumentProcessor @Inject constructor(
       ext == "pdf" || m == "application/pdf" -> DocFormat.PDF
       ext == "docx" || m.contains("wordprocessingml") -> DocFormat.DOCX
       ext == "xlsx" || m.contains("spreadsheetml") -> DocFormat.XLSX
+      ext == "pptx" || m.contains("presentationml") -> DocFormat.PPTX
       ext == "csv" || m == "text/csv" || m == "text/comma-separated-values" -> DocFormat.CSV
       ext == "json" || m == "application/json" -> DocFormat.JSON
       ext == "txt" || m == "text/plain" -> DocFormat.TXT
@@ -450,6 +453,93 @@ class DocumentProcessor @Inject constructor(
 
   private fun extractXlsx(file: File, name: String, mime: String, size: Long): DocumentExtractionResult =
     file.inputStream().use { extractXlsxFromStream(it, name, mime, size) }
+
+  fun extractPptxFromStream(
+    inputStream: InputStream,
+    name: String,
+    mime: String = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    size: Long = 0L,
+  ): DocumentExtractionResult {
+    val slideRegex = Regex("^ppt/slides/slide(\\d+)\\.xml$")
+    val slides = mutableListOf<Pair<Int, ByteArray>>()
+    ZipInputStream(inputStream).use { zip ->
+      while (true) {
+        val entry = zip.nextEntry ?: break
+        val match = slideRegex.matchEntire(entry.name)
+        if (match != null) {
+          val num = match.groupValues[1].toIntOrNull() ?: continue
+          slides += num to zip.readBytes()
+        }
+      }
+    }
+    slides.sortBy { it.first }
+    val slideBlocks = mutableListOf<String>()
+    for ((slideNum, xmlBytes) in slides) {
+      val text = parseSlideTextRuns(xmlBytes)
+      if (text.isNotBlank()) {
+        slideBlocks += "[Slide $slideNum]\n$text"
+      }
+    }
+    val warnings =
+      if (slideBlocks.isEmpty()) {
+        listOf("No readable slide text found in PPTX presentation.")
+      } else {
+        emptyList()
+      }
+    return DocumentExtractionResult(
+      displayName = name,
+      formatLabel = "PPTX",
+      mimeType = mime,
+      byteSize = size,
+      pageCount = slides.size.coerceAtLeast(1),
+      extractedText = slideBlocks.joinToString("\n\n").take(40_000),
+      tables = emptyList(),
+      warnings = warnings,
+    )
+  }
+
+  private fun extractPptx(file: File, name: String, mime: String, size: Long): DocumentExtractionResult =
+    file.inputStream().use { extractPptxFromStream(it, name, mime, size) }
+
+  private fun parseSlideTextRuns(xmlBytes: ByteArray): String {
+    val parser = Xml.newPullParser()
+    parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+    val paragraphs = mutableListOf<String>()
+    val currentParagraph = StringBuilder()
+    var inParagraph = false
+    var inTextRun = false
+    var event = parser.eventType
+    while (event != XmlPullParser.END_DOCUMENT) {
+      when (event) {
+        XmlPullParser.START_TAG -> {
+          when (localTagName(parser.name)) {
+            "p" -> {
+              inParagraph = true
+              currentParagraph.clear()
+            }
+            "t" -> if (inParagraph) inTextRun = true
+          }
+        }
+        XmlPullParser.TEXT -> {
+          if (inTextRun) currentParagraph.append(parser.text.orEmpty())
+        }
+        XmlPullParser.END_TAG -> {
+          when (localTagName(parser.name)) {
+            "t" -> inTextRun = false
+            "p" -> {
+              if (inParagraph) {
+                val pText = currentParagraph.toString().trim()
+                if (pText.isNotEmpty()) paragraphs += pText
+                inParagraph = false
+              }
+            }
+          }
+        }
+      }
+      event = parser.next()
+    }
+    return paragraphs.joinToString("\n")
+  }
 
   private fun parseSharedStrings(xmlBytes: ByteArray): List<String> {
     val result = mutableListOf<String>()

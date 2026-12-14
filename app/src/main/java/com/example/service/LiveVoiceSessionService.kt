@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.core.permissions.EmergencyStopController
+import com.example.core.voice.CallStateGuard
 import com.example.core.voice.LiveVoiceControlCommand
 import com.example.core.voice.LiveVoiceSessionManager
 import com.example.core.voice.VoiceController
@@ -38,6 +39,7 @@ class LiveVoiceSessionService : Service() {
   @Inject lateinit var emergencyStopController: EmergencyStopController
   @Inject lateinit var voiceController: VoiceController
   @Inject lateinit var liveVoiceSessionManager: LiveVoiceSessionManager
+  @Inject lateinit var callStateGuard: CallStateGuard
 
   private var isPaused: Boolean = false
   private var partialWakeLock: PowerManager.WakeLock? = null
@@ -59,7 +61,7 @@ class LiveVoiceSessionService : Service() {
           voiceController.stopListening()
         }
         AudioManager.AUDIOFOCUS_GAIN -> {
-          if (!isPaused) {
+          if (!isPaused && !callStateGuard.isCallActive()) {
             acquireWakeLock()
             voiceController.dispatchLiveControlCommand(LiveVoiceControlCommand.RESUME)
           }
@@ -96,6 +98,13 @@ class LiveVoiceSessionService : Service() {
           stopSelf()
           return START_NOT_STICKY
         }
+        if (callStateGuard.isCallActive()) {
+          isPaused = true
+          releaseWakeLock()
+          abandonVoiceAudioFocus()
+          startAsForeground()
+          return START_STICKY
+        }
         isPaused = false
         acquireWakeLock()
         requestVoiceAudioFocus()
@@ -113,6 +122,11 @@ class LiveVoiceSessionService : Service() {
       return START_NOT_STICKY
     }
 
+    if (callStateGuard.isCallActive()) {
+      isPaused = true
+      startAsForeground()
+      return START_STICKY
+    }
     isPaused = false
     acquireWakeLock()
     requestVoiceAudioFocus()
@@ -127,6 +141,7 @@ class LiveVoiceSessionService : Service() {
   }
 
   private fun acquireWakeLock() {
+    if (callStateGuard.isCallActive()) return
     runCatching {
       val existing = partialWakeLock
       if (existing != null && existing.isHeld) return
@@ -151,6 +166,7 @@ class LiveVoiceSessionService : Service() {
   }
 
   private fun requestVoiceAudioFocus() {
+    if (callStateGuard.isCallActive()) return
     val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
     runCatching {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

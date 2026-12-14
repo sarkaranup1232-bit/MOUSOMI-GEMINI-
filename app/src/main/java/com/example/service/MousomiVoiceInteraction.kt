@@ -158,6 +158,7 @@ interface VoiceInteractionEntryPoint {
   fun preferenceConfirmationManager(): PreferenceConfirmationManager
   fun torchController(): com.example.core.device.TorchController
   fun soundFixAudioEngine(): com.example.core.device.SoundFixAudioEngine
+  fun callStateGuard(): com.example.core.voice.CallStateGuard
 }
 
 /**
@@ -913,6 +914,10 @@ class MousomiAssistantSession(
       PackageManager.PERMISSION_GRANTED
 
   private fun startLiveAssistantMode() {
+    if (entryPoint.callStateGuard().isCallActive()) {
+      statusBannerState = "Call active — voice paused to protect your call."
+      return
+    }
     if (!hasMicPermission()) {
       statusBannerState = "Microphone permission is required for Live Voice. Open Mousomi AI to grant mic access."
       return
@@ -970,6 +975,7 @@ class MousomiAssistantSession(
     val isLive = ep.assistantSessionStateManager().visualState.value == AssistantVisualState.LIVE_ASSISTANT
     if (isLive &&
       hasMicPermission() &&
+      !ep.callStateGuard().isCallActive() &&
       !usingLiveSocketState &&
       !ep.liveVoiceSessionManager().isPaused.value &&
       !ep.liveVoiceSessionManager().isMuted.value
@@ -983,6 +989,11 @@ class MousomiAssistantSession(
 
   private fun toggleMicOrDictation() {
     val ep = entryPoint
+    if (ep.callStateGuard().isCallActive()) {
+      statusBannerState = "Call active — voice paused to protect your call."
+      isDictationPausedState = true
+      return
+    }
     if (!hasMicPermission()) {
       dictationErrorState = "Microphone permission is required for voice input."
       isDictationSessionActiveState = true
@@ -1039,6 +1050,11 @@ class MousomiAssistantSession(
 
   private fun startFallbackDictation() {
     val ep = entryPoint
+    if (ep.callStateGuard().isCallActive()) {
+      statusBannerState = "Call active — voice paused to protect your call."
+      isDictationPausedState = true
+      return
+    }
     sessionScope.launch {
       val settings = ep.settingsRepository().getSettingsSnapshot()
       ep.voiceController().playActivationChime(settings.voicePreferences)

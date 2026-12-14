@@ -68,41 +68,27 @@ class FirebaseAiLogicService @Inject constructor(
   fun resolveTextModel(requestedId: String): String {
     val clean = requestedId.trim().lowercase()
     return when {
-      clean.contains("argon") -> "gemini-4-argon"
-      clean.contains("carbon") -> "gemini-4-carbon"
-      clean.contains("neon") -> "gemini-4-neon"
-      clean.contains("hydrogen") -> "gemini-4-hydrogen"
-      clean.contains("pro") && !clean.contains("1.5") && !clean.contains("2.0") && !clean.contains("2.5") ->
-        "gemini-4-argon"
-      clean == "gemini-3.1-flash-lite" -> "gemini-3.1-flash-lite"
-      clean.contains("lite") && clean.contains("3.") -> "gemini-3.5-flash-lite"
-      clean.startsWith("gemini-3.") || clean.startsWith("gemini-4-") -> requestedId.trim()
-      // Map legacy/deprecated IDs (1.5, 2.0, 2.5) and virtual slots cleanly to supported default
+      clean == "gemini-4-hydrogen" || clean.contains("hydrogen") || clean.contains("neon") ->
+        DEFAULT_HYDROGEN_MODEL
+      clean == "gemini-3.8-flash" || clean.contains("3.8-flash") || clean.contains("3.6-flash") ->
+        DEFAULT_FLASH_38_MODEL
+      clean.contains("argon") || clean.contains("pro") ->
+        DEFAULT_FLASH_38_MODEL
+      clean == "gemini-3.5-flash-lite" || clean == "gemini-3.1-flash-lite" || (clean.contains("lite") && !clean.contains("2.")) ->
+        DEFAULT_LITE_MODEL
+      clean.startsWith("gemini-3.") && !clean.contains("image") && !clean.contains("nano-banana") ->
+        requestedId.trim()
+      // Map legacy/deprecated IDs (1.5, 2.0, 2.5) and virtual slots cleanly to free default
       else -> DEFAULT_TEXT_MODEL
-    }
-  }
-
-  fun resolveImageModel(requestedId: String): String {
-    val clean = requestedId.trim().lowercase()
-    return when {
-      clean == "gemini-3-pro-image" -> "gemini-3-pro-image"
-      clean == "gemini-3.1-flash-lite-image" -> "gemini-3.1-flash-lite-image"
-      clean == "gemini-nano-banana-2.1" -> "gemini-nano-banana-2.1"
-      else -> DEFAULT_IMAGE_MODEL
     }
   }
 
   fun recommendedThinkingLevel(modelName: String, highReasoning: Boolean = false): ThinkingLevel? {
     val clean = modelName.trim().lowercase()
     return when {
-      clean.contains("nano-banana") || clean.endsWith("-image") -> null
+      clean.contains("nano-banana") || clean.endsWith("-image") || clean.contains("-tts") -> null
       clean.contains("3.5-flash-lite") || clean.contains("3.1-flash-lite") -> ThinkingLevel.MINIMAL
-      clean.contains("argon") ||
-        clean.contains("hydrogen") ||
-        clean.contains("3.8-flash") ||
-        clean.contains("3.6-flash") ||
-        clean.contains("carbon") ||
-        clean.contains("neon") ->
+      clean.contains("hydrogen") || clean.contains("3.8-flash") || clean.contains("3.6-flash") ->
         if (highReasoning) ThinkingLevel.MEDIUM else ThinkingLevel.LOW
       else -> ThinkingLevel.LOW
     }
@@ -163,8 +149,14 @@ class FirebaseAiLogicService @Inject constructor(
     }
 
     val modelName = resolveTextModel(request.model.id)
+    val gpsSuffix =
+      if (request.enableGoogleMapsGrounding && request.userLatLng != null) {
+        val (lat, lon) = request.userLatLng
+        "\n\nDEVICE LOCATION FOR GOOGLE MAPS: latitude=$lat, longitude=$lon. Prioritize nearby verified places and directions."
+      } else ""
+    val combinedSysPrompt = (request.systemPrompt + gpsSuffix).trim()
     val sysContent: Content? =
-      request.systemPrompt.takeIf { it.isNotBlank() }?.let { sys ->
+      combinedSysPrompt.takeIf { it.isNotBlank() }?.let { sys ->
         content { text(sys) }
       }
     val toolsList =
@@ -429,70 +421,10 @@ class FirebaseAiLogicService @Inject constructor(
     modelId: String,
     sourceBitmap: Bitmap? = null,
     maskBitmap: Bitmap? = null,
-  ): Result<GeneratedBitmapResult> {
-    if (!isAvailable()) {
-      return Result.failure(IllegalStateException("Firebase is not initialized."))
-    }
-    val resolvedModel = resolveImageModel(modelId)
-    return try {
-      val imageModel by lazy {
-        Firebase.ai.generativeModel(
-          modelName = resolvedModel,
-          generationConfig =
-            generationConfig {
-              responseModalities = listOf(ResponseModality.IMAGE)
-            },
-        )
-      }
-      val response =
-        withTimeout(60_000L) {
-          if (sourceBitmap != null || maskBitmap != null) {
-            imageModel.generateContent(
-              content {
-                sourceBitmap?.let { image(it) }
-                maskBitmap?.let {
-                  text("Reference annotated focus region:")
-                  image(it)
-                }
-                text(prompt)
-              }
-            )
-          } else {
-            imageModel.generateContent(prompt)
-          }
-        }
-
-      val parts = response.candidates.firstOrNull()?.content?.parts.orEmpty()
-      val imagePart = parts.filterIsInstance<ImagePart>().firstOrNull()
-      val bitmap = imagePart?.image
-      val caption = response.text.orEmpty().trim()
-      if (bitmap == null) {
-        Result.failure(
-          IllegalStateException(
-            caption.ifBlank {
-              "No image was returned by $resolvedModel. Ensure Firebase Blaze billing is active for Nano Banana image generation."
-            }
-          )
-        )
-      } else {
-        Result.success(
-          GeneratedBitmapResult(
-            bitmap = bitmap,
-            captionText = caption,
-            modelUsed = resolvedModel,
-          )
-        )
-      }
-    } catch (e: TimeoutCancellationException) {
-      Log.e(TAG, "Firebase AI image generation timed out", e)
-      Result.failure(IllegalStateException("Image generation timed out after 60 seconds."))
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Log.e(TAG, "Firebase AI image generation failed", e)
-      Result.failure(IllegalStateException(formatFirebaseAiError(e), e))
-    }
-  }
+  ): Result<GeneratedBitmapResult> =
+    Result.failure(
+      IllegalStateException("Image generation is not enabled in this free-tier build.")
+    )
 
   suspend fun analyzeAudioStructured(
     bytes: ByteArray,
@@ -799,10 +731,11 @@ class FirebaseAiLogicService @Inject constructor(
         "deadline exceeded",
       )
 
-    const val DEFAULT_TEXT_MODEL = "gemini-3.8-flash"
+    const val DEFAULT_TEXT_MODEL = "gemini-4-hydrogen"
     const val DEFAULT_HYDROGEN_MODEL = "gemini-4-hydrogen"
-    const val DEFAULT_PRO_MODEL = "gemini-4-argon"
+    const val DEFAULT_FLASH_38_MODEL = "gemini-3.8-flash"
+    const val DEFAULT_PRO_MODEL = "gemini-3.8-flash"
     const val DEFAULT_LITE_MODEL = "gemini-3.5-flash-lite"
-    const val DEFAULT_IMAGE_MODEL = "gemini-nano-banana-2.1"
+    const val DEFAULT_IMAGE_MODEL = ""
   }
 }

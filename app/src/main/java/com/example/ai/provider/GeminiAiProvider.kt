@@ -78,6 +78,13 @@ class GeminiAiProvider @Inject constructor(
     val thinkingConfig = thinkingConfigForModel(resolvedModelId, request.highReasoning)
     val tools =
       when {
+        request.enableGoogleMapsGrounding ->
+          buildList {
+            add(GeminiTool(google_maps = JsonObject(emptyMap())))
+            if (request.enableGoogleSearchGrounding && request.model.capabilities.supportsGoogleSearchGrounding) {
+              add(GeminiTool(google_search = JsonObject(emptyMap())))
+            }
+          }
         request.enableGoogleSearchGrounding && request.model.capabilities.supportsGoogleSearchGrounding ->
           listOf(GeminiTool(google_search = JsonObject(emptyMap())))
         request.enablePhoneTools && phoneFunctionCallingBridge != null ->
@@ -240,10 +247,10 @@ class GeminiAiProvider @Inject constructor(
     val clean = modelId.trim().lowercase()
     return when {
       clean.contains("-tts") || clean.contains("live") || clean.contains("2.0-flash") -> null
-      clean.contains("flash-lite") ->
-        GeminiThinkingConfig(thinkingBudget = if (highReasoning) 2048 else 0)
-      clean.contains("2.5-pro") || clean.contains("2.5-flash") ->
-        GeminiThinkingConfig(thinkingBudget = if (highReasoning) 8192 else 2048)
+      clean.contains("3.5-flash-lite") || clean.contains("3.1-flash-lite") || clean.contains("flash-lite") ->
+        GeminiThinkingConfig(thinkingBudget = if (highReasoning) 1024 else 0)
+      clean.contains("hydrogen") || clean.contains("3.8-flash") || clean.contains("3.6-flash") ->
+        GeminiThinkingConfig(thinkingBudget = if (highReasoning) 4096 else 1024)
       else -> null
     }
   }

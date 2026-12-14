@@ -43,6 +43,7 @@ import com.example.core.device.ResolvedContact
 import com.example.core.device.SocialIntegrationManager
 import com.example.core.edge.EdgeLightStateMapper
 import com.example.core.screen.ScreenShareSessionManager
+import com.example.core.voice.CallStateGuard
 import com.example.core.voice.DictationTranscriptMerger
 import com.example.core.voice.GeminiLiveVoiceEngine
 import com.example.core.voice.LiveVoiceSessionManager
@@ -98,6 +99,7 @@ class MousomiAssistActivity : ComponentActivity() {
   @Inject lateinit var accessibilityAgentController: AccessibilityAgentController
   @Inject lateinit var preferenceConfirmationManager: PreferenceConfirmationManager
   @Inject lateinit var soundFixAudioEngine: SoundFixAudioEngine
+  @Inject lateinit var callStateGuard: CallStateGuard
 
   private var queryJob: Job? = null
   private var ownerToken: Long = 0L
@@ -156,7 +158,11 @@ class MousomiAssistActivity : ComponentActivity() {
     observeVoiceState()
 
     if (intent?.action == Intent.ACTION_VOICE_COMMAND && hasMicPermission()) {
-      startOrResumeDictation()
+      if (callStateGuard.isCallActive()) {
+        statusBannerState = "Call active — voice paused to protect your call."
+      } else {
+        startOrResumeDictation()
+      }
     }
 
     setContent {
@@ -308,7 +314,11 @@ class MousomiAssistActivity : ComponentActivity() {
     }
     sessionStateManager.openStandardAssistant(EdgeActivationEdge.BOTTOM_CORNER)
     if (intent.action == Intent.ACTION_VOICE_COMMAND && hasMicPermission()) {
-      startOrResumeDictation()
+      if (callStateGuard.isCallActive()) {
+        statusBannerState = "Call active — voice paused to protect your call."
+      } else {
+        startOrResumeDictation()
+      }
     }
   }
 
@@ -379,6 +389,11 @@ class MousomiAssistActivity : ComponentActivity() {
   }
 
   private fun startFallbackDictation() {
+    if (callStateGuard.isCallActive()) {
+      statusBannerState = "Call active — voice paused to protect your call."
+      isDictationPausedState = true
+      return
+    }
     lifecycleScope.launch {
       val settings = settingsRepository.getSettingsSnapshot()
       voiceController.playActivationChime(settings.voicePreferences)
@@ -387,6 +402,10 @@ class MousomiAssistActivity : ComponentActivity() {
   }
 
   private fun startLiveAssistantMode() {
+    if (callStateGuard.isCallActive()) {
+      statusBannerState = "Call active — voice paused to protect your call."
+      return
+    }
     if (!hasMicPermission()) {
       micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
       return

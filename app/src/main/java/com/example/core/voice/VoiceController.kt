@@ -249,7 +249,18 @@ class AndroidSpeechToTextEngine @Inject constructor(
       }
     }
 
+  private fun isCallActive(): Boolean {
+    val am = audioManager ?: return false
+    return when (am.mode) {
+      AudioManager.MODE_IN_CALL,
+      AudioManager.MODE_IN_COMMUNICATION,
+      AudioManager.MODE_RINGTONE -> true
+      else -> false
+    }
+  }
+
   private fun requestListenAudioFocus() {
+    if (isCallActive()) return
     val am = audioManager ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val req =
@@ -370,6 +381,12 @@ class AndroidSpeechToTextEngine @Inject constructor(
     mainHandler.post {
       pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
       pendingStartRunnable = null
+
+      if (isCallActive()) {
+        onRmsNormalized(0f)
+        onError("Call active — voice input paused to protect your call.", false)
+        return@post
+      }
 
       val hadExisting = recognizer != null
       val token = ++activeListenToken
@@ -637,7 +654,18 @@ class AndroidTextToSpeechEngine @Inject constructor(
   private var onDoneCallback: (() -> Unit)? = null
   private var onErrorCallback: ((String) -> Unit)? = null
   private var onSpeechProgressListener: ((Float) -> Unit)? = null
+  private var pendingOnInitialized: (() -> Unit)? = null
   private var focusRequest: AudioFocusRequest? = null
+
+  private fun isCallActive(): Boolean {
+    val am = audioManager ?: return false
+    return when (am.mode) {
+      AudioManager.MODE_IN_CALL,
+      AudioManager.MODE_IN_COMMUNICATION,
+      AudioManager.MODE_RINGTONE -> true
+      else -> false
+    }
+  }
 
   override fun setSpeechProgressListener(listener: (Float) -> Unit) {
     onSpeechProgressListener = listener
@@ -654,6 +682,7 @@ class AndroidTextToSpeechEngine @Inject constructor(
     }
 
   private fun requestAudioFocus() {
+    if (isCallActive()) return
     val am = audioManager ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val req =
@@ -696,6 +725,7 @@ class AndroidTextToSpeechEngine @Inject constructor(
       onInitialized()
       return
     }
+    pendingOnInitialized = onInitialized
     if (tts == null) {
       tts =
         TextToSpeech(context) { status ->
@@ -732,8 +762,11 @@ class AndroidTextToSpeechEngine @Inject constructor(
                 }
               }
             )
-            onInitialized()
+            val callback = pendingOnInitialized
+            pendingOnInitialized = null
+            callback?.invoke()
           } else {
+            pendingOnInitialized = null
             onSpeechProgressListener?.invoke(0f)
             abandonAudioFocus()
             onErrorCallback?.invoke("Unable to initialize Android Text-to-Speech.")
@@ -757,6 +790,12 @@ class AndroidTextToSpeechEngine @Inject constructor(
       return
     }
 
+    if (isCallActive()) {
+      onSpeechProgressListener?.invoke(0f)
+      onDone()
+      return
+    }
+
     val utteranceId = UUID.randomUUID().toString()
     activeUtteranceId = utteranceId
     activeMessageId = messageId
@@ -766,6 +805,11 @@ class AndroidTextToSpeechEngine @Inject constructor(
 
     ensureInitialized {
       val engine = tts ?: return@ensureInitialized
+      if (isCallActive()) {
+        onSpeechProgressListener?.invoke(0f)
+        onDoneCallback?.invoke()
+        return@ensureInitialized
+      }
       requestAudioFocus()
       val baseTag = preferences.preferredLanguage.effectiveLocaleTag()
       val effectiveTag =
@@ -774,7 +818,8 @@ class AndroidTextToSpeechEngine @Inject constructor(
         } else {
           baseTag
         }
-      val locale = Locale.forLanguageTag(effectiveTag)
+      val requestedLocale = Locale.forLanguageTag(effectiveTag)
+      val locale = resolveAvailableLocale(engine, requestedLocale)
       engine.language = locale
       val matchedGenderVoice =
         selectPreferredVoice(
@@ -873,6 +918,7 @@ class AndroidTextToSpeechEngine @Inject constructor(
               latencyScore = v.latency,
               localeCountry = v.locale.country,
               targetCountry = locale.country,
+              preferNaturalCloudVoice = false,
             )
           }
       if (bestVoice != null) {
@@ -884,8 +930,35 @@ class AndroidTextToSpeechEngine @Inject constructor(
     }.getOrDefault(false)
   }
 
+  private fun resolveAvailableLocale(engine: TextToSpeech, requested: Locale): Locale {
+    val candidates = buildList {
+      add(requested)
+      when (requested.language.lowercase(Locale.ROOT)) {
+        "bn" -> {
+          add(Locale.forLanguageTag("bn-IN"))
+          add(Locale.forLanguageTag("bn-BD"))
+          add(Locale.forLanguageTag("bn"))
+        }
+        "hi" -> {
+          add(Locale.forLanguageTag("hi-IN"))
+          add(Locale.forLanguageTag("hi"))
+        }
+      }
+      add(Locale.forLanguageTag("en-US"))
+      add(Locale.getDefault())
+    }
+    for (candidate in candidates) {
+      val availability = runCatching { engine.isLanguageAvailable(candidate) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+      if (availability >= TextToSpeech.LANG_AVAILABLE) {
+        return candidate
+      }
+    }
+    return requested
+  }
+
   override fun stop() {
     activeUtteranceId = null
+    pendingOnInitialized = null
     onDoneCallback = null
     onStartCallback = null
     onErrorCallback = null
@@ -896,6 +969,7 @@ class AndroidTextToSpeechEngine @Inject constructor(
 
   override fun release() {
     activeUtteranceId = null
+    pendingOnInitialized = null
     onDoneCallback = null
     onStartCallback = null
     onErrorCallback = null
@@ -932,17 +1006,18 @@ class VoiceController @Inject constructor(
   private val liveVoiceSessionManager: LiveVoiceSessionManager? = null,
   private val geminiTtsService: GeminiTtsService? = null,
   private val elevenLabsTtsService: ElevenLabsTtsService? = null,
+  private val callStateGuard: CallStateGuard? = null,
 ) {
   constructor(
     sttGateway: SpeechToTextGateway,
     ttsGateway: TextToSpeechGateway,
-  ) : this(sttGateway, ttsGateway, null, null, null, null, null)
+  ) : this(sttGateway, ttsGateway, null, null, null, null, null, null)
 
   constructor(
     sttGateway: SpeechToTextGateway,
     ttsGateway: TextToSpeechGateway,
     audioSmokeAnalyzer: AudioSmokeAnalyzer?,
-  ) : this(sttGateway, ttsGateway, audioSmokeAnalyzer, null, null, null, null)
+  ) : this(sttGateway, ttsGateway, audioSmokeAnalyzer, null, null, null, null, null)
 
   @Volatile private var cachedAppSettings: AppSettings? = null
 
@@ -986,6 +1061,16 @@ class VoiceController @Inject constructor(
   }
 
   fun startListening(language: ResponseLanguage, continuousMode: Boolean = false) {
+    if (callStateGuard?.isCallActive() == true) {
+      _audioRmsNormalized.value = 0f
+      _voiceState.value =
+        VoiceState.Error(
+          message = "Call active — voice input paused to protect your call.",
+          isRecoverableSilence = false,
+          isTransientRecoverable = false,
+        )
+      return
+    }
     ttsGateway.stop()
     audioOutputAnalyzer?.stopMonitoring()
     // Ensure hardware AudioRecord analyzer is released so SpeechRecognizer owns the mic exclusively
@@ -1066,17 +1151,20 @@ class VoiceController @Inject constructor(
   }
 
   fun speakResponse(messageId: String, text: String, preferences: VoicePreferences) {
+    if (callStateGuard?.isCallActive() == true) {
+      _ttsSpeechEnergy.value = 0f
+      _audioRmsNormalized.value = 0f
+      _voiceState.value = VoiceState.Idle
+      return
+    }
     val activeSettings = cachedAppSettings
-    if (activeSettings != null && (activeSettings.isElevenLabsActive() || activeSettings.geminiApiKey.isNotBlank())) {
-      val useCloudGemini =
-        activeSettings.geminiApiKey.isNotBlank() &&
-          !activeSettings.selectedTtsModelId.equals("android_tts", ignoreCase = true)
+    if (activeSettings != null && activeSettings.isElevenLabsActive()) {
       speakWithSettings(
         messageId = messageId,
         text = text,
         preferences = preferences,
         settings = activeSettings,
-        useCloudGeminiTts = useCloudGemini,
+        useCloudGeminiTts = false,
       )
       return
     }
@@ -1122,6 +1210,12 @@ class VoiceController @Inject constructor(
     settings: AppSettings,
     useCloudGeminiTts: Boolean = false,
   ) {
+    if (callStateGuard?.isCallActive() == true) {
+      _ttsSpeechEnergy.value = 0f
+      _audioRmsNormalized.value = 0f
+      _voiceState.value = VoiceState.Idle
+      return
+    }
     cachedAppSettings = settings
 
     // Priority 1: ElevenLabs Studio Neural Voice (when user configured API Key + Voice ID)
@@ -1233,7 +1327,9 @@ class VoiceController @Inject constructor(
       text = sampleText,
       preferences = preferences,
       settings = settings,
-      useCloudGeminiTts = settings.geminiApiKey.isNotBlank(),
+      useCloudGeminiTts =
+        settings.geminiApiKey.isNotBlank() &&
+          !settings.selectedTtsModelId.equals("android_tts", ignoreCase = true),
     )
   }
 

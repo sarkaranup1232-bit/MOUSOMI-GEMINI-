@@ -652,7 +652,7 @@ fun NeonChatComposer(
       }
     }
 
-    // All 5 Operating Modes Pill Strip + Quick Create Image & Image Studio Chips (shown during active chat/non-normal modes or standalone)
+    // Operating Modes Pill Strip (shown during active chat/non-normal modes or standalone)
     if (showModePillsStrip) {
       Row(
         modifier =

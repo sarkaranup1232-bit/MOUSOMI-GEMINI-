@@ -36,7 +36,7 @@ data class ModelManagerState(
   val entries: List<ModelRegistryEntry> = emptyList(),
   val activeProvider: ProviderType = ProviderType.GEMINI,
   val selectedTextModelId: String = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
-  val selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+  val selectedTtsModelId: String = "android_tts",
   val geminiCatalogVerifiedAtMs: Long? = null,
   val groqCatalogVerifiedAtMs: Long? = null,
 )
@@ -169,7 +169,7 @@ class ModelManager @Inject constructor() {
       listOf(
         ModelRegistryEntry(
           id = VerifiedModelCatalog.DEFAULT_HYDROGEN_BACKING_MODEL_ID,
-          displayName = "Gemini 2.5 Flash",
+          displayName = "Gemini 4 Hydrogen",
           provider = ProviderType.GEMINI,
           category = "Main Intelligence",
           modalities =
@@ -187,10 +187,10 @@ class ModelManager @Inject constructor() {
           isPrimaryDefault = true,
         ),
         ModelRegistryEntry(
-          id = VerifiedModelCatalog.ARGON_PRO_MODEL_ID,
-          displayName = "Gemini 2.5 Pro",
+          id = VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID,
+          displayName = "Gemini 3.8 Flash",
           provider = ProviderType.GEMINI,
-          category = "Deep Reasoning",
+          category = "General & Coding",
           modalities =
             setOf(
               ModelCapabilityTag.CHAT,
@@ -200,13 +200,13 @@ class ModelManager @Inject constructor() {
               ModelCapabilityTag.SEARCH_GROUNDING,
             ),
           pricingTier = PricingTier.FREE,
-          availability = isModelAvailableInProject(ProviderType.GEMINI, VerifiedModelCatalog.ARGON_PRO_MODEL_ID),
+          availability = isModelAvailableInProject(ProviderType.GEMINI, VerifiedModelCatalog.FLAGSHIP_FLASH_38_ID),
           maxContextTokens = 1_048_576,
           compatibleEndpoints = listOf("streamGenerateContent", "generateContent"),
         ),
         ModelRegistryEntry(
           id = VerifiedModelCatalog.DEFAULT_FLASH_LITE_MODEL_ID,
-          displayName = "Gemini 2.5 Flash-Lite",
+          displayName = "Gemini 3.5 Flash-Lite",
           provider = ProviderType.GEMINI,
           category = "Fast Intelligence",
           modalities = setOf(ModelCapabilityTag.CHAT, ModelCapabilityTag.VISION, ModelCapabilityTag.SEARCH_GROUNDING),
@@ -217,7 +217,7 @@ class ModelManager @Inject constructor() {
         ),
         ModelRegistryEntry(
           id = VerifiedModelCatalog.REALTIME_VOICE_38_MODEL_ID,
-          displayName = "Gemini 2.0 Flash Live",
+          displayName = "Gemini 4 Live",
           provider = ProviderType.GEMINI,
           category = "Real-Time Voice",
           modalities = setOf(ModelCapabilityTag.LIVE_VOICE, ModelCapabilityTag.AUDIO_STT, ModelCapabilityTag.VISION),
@@ -227,13 +227,13 @@ class ModelManager @Inject constructor() {
           compatibleEndpoints = listOf("BidiGenerateContent (Live API)"),
         ),
         ModelRegistryEntry(
-          id = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
-          displayName = "Gemini 2.5 Flash Preview TTS",
+          id = VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID,
+          displayName = "Gemini 3.1 Flash TTS",
           provider = ProviderType.GEMINI,
           category = "Text-to-Speech",
           modalities = setOf(ModelCapabilityTag.TTS_AUDIO),
           pricingTier = PricingTier.FREE,
-          availability = isModelAvailableInProject(ProviderType.GEMINI, VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID),
+          availability = isModelAvailableInProject(ProviderType.GEMINI, VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID),
           maxContextTokens = 32_768,
           compatibleEndpoints = listOf("generateContent (AUDIO)"),
         ),

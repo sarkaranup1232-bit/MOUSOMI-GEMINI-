@@ -177,7 +177,7 @@ fun CentralizedModelManagerCard(
               ModelAvailabilityStatus.UNLISTED_OR_UNAVAILABLE -> Color(0xFFEF4444)
               ModelAvailabilityStatus.UNVERIFIED -> colors.mutedText
             }
-          val tierColor = if (entry.pricingTier == PricingTier.PAID) WarmAmber else NeonCyan
+          val tierColor = NeonCyan
 
           Surface(
             shape = RoundedCornerShape(14.dp),

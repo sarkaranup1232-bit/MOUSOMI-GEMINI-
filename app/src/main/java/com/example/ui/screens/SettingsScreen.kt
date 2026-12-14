@@ -226,7 +226,7 @@ fun SettingsScreen(
   onPreviewVoice: () -> Unit = {},
   modelManagerState: ModelManagerState = ModelManagerState(),
   usageDashboardSummary: UsageDashboardSummary = UsageDashboardSummary(),
-  selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+  selectedTtsModelId: String = "android_tts",
   allowAutomaticModelFallback: Boolean = false,
   useLocalDevProxy: Boolean = false,
   onRemoveGeminiKey: () -> Unit = {},

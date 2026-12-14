@@ -112,13 +112,11 @@ class GeminiTtsService @Inject constructor(
 
       try {
         val response =
-          RetryPolicy.withExponentialBackoff {
-            geminiApiService.generateContent(
-              model = modelId,
-              apiKey = apiKey,
-              request = request,
-            )
-          }
+          geminiApiService.generateContent(
+            model = modelId,
+            apiKey = apiKey,
+            request = request,
+          )
         usageTracker?.recordRateLimitHeaders(ProviderType.GEMINI, response.headers(), response.code())
 
         if (!response.isSuccessful) {
@@ -350,9 +348,10 @@ class GeminiTtsService @Inject constructor(
     val lower = configuredModelId.trim().lowercase()
     return when {
       lower.isBlank() ||
+        lower == "gemini-2.5-flash-preview-tts" ||
         lower == VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID ||
         lower == VerifiedModelCatalog.TTS_38_FLASH_LITE_MODEL_ID ||
-        lower == VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID -> "gemini-2.5-flash-preview-tts"
+        lower == VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID -> VerifiedModelCatalog.TTS_31_FLASH_MODEL_ID
       else -> configuredModelId.trim()
     }
   }

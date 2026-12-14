@@ -105,11 +105,6 @@ class DefaultAiOrchestrator @Inject constructor(
       return@flow
     }
 
-    val isImageStudioSelected =
-      request.requestedModelId == "image_studio" ||
-        request.requestedModelId == "pollinations_flux" ||
-        request.requestedModelId == "GEMINI_IMAGE_STUDIO"
-
     val isExplicitSketchWithPhoto =
       request.currentTurnImages.isNotEmpty() &&
         listOf("sketch", "pencil", "charcoal", "স্কেচ", "পেন্সিল", "स्केच", "पेंसिल").any {
@@ -120,8 +115,6 @@ class DefaultAiOrchestrator @Inject constructor(
     val intent =
       when {
         request.activeEditTarget != null || isExplicitSketchWithPhoto -> IntelligenceIntent.IMAGE_EDITING
-        (request.imageGenerationRequested || isImageStudioSelected) && request.currentTurnImages.isEmpty() ->
-          IntelligenceIntent.IMAGE_GENERATION
         request.operatingMode == OperatingMode.DEEP_RESEARCH || request.deepResearchRequested ->
           IntelligenceIntent.DEEP_RESEARCH
         request.operatingMode == OperatingMode.GOOGLE_AI_SEARCH ||
@@ -134,7 +127,9 @@ class DefaultAiOrchestrator @Inject constructor(
             attachments = request.pendingMediaItems,
             deepResearchRequested = request.deepResearchRequested,
             explicitImageEditRequested = false,
-          ) ?: IntelligenceIntent.NORMAL_AI
+          )?.let { detected ->
+            if (detected == IntelligenceIntent.IMAGE_GENERATION) IntelligenceIntent.NORMAL_AI else detected
+          } ?: IntelligenceIntent.NORMAL_AI
       }
 
     emit(
@@ -725,12 +720,16 @@ class DefaultAiOrchestrator @Inject constructor(
           Result.failure(IllegalStateException("No document attached for document extraction."))
         }
       AgentRole.WEB_SEARCH, AgentRole.DEEP_RESEARCH -> {
+        val hasFirebaseAi =
+          runCatching { com.google.firebase.FirebaseApp.getApps(com.google.firebase.FirebaseApp.getInstance().applicationContext).isNotEmpty() }
+            .getOrDefault(false)
         val hasCreds =
-          settings.geminiApiKey.isNotBlank() ||
+          hasFirebaseAi ||
+            settings.geminiApiKey.isNotBlank() ||
             settings.externalSearchUrl.isNotBlank() ||
             settings.connectionMode.name == "BACKEND_PROXY"
         if (hasCreds || toolCount > 0) Result.success("Live web grounding check passed.")
-        else Result.success("No external search key set; proceeding with cautious offline reasoning.")
+        else Result.success("No live search grounding provider active; proceeding with cautious offline reasoning.")
       }
       AgentRole.VERIFICATION ->
         Result.success("Checked preconditions & safety/approval status.")

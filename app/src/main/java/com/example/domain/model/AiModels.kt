@@ -132,19 +132,21 @@ object VerifiedModelCatalog {
   const val GROQ_HELPER_GUARD_SLOT_ID = "groq_helper_guard"
   const val MOUSOMI_AUTO_SLOT_ID = "mousomi_auto"
 
-  const val DEFAULT_HYDROGEN_BACKING_MODEL_ID = "gemini-2.5-flash"
-  const val NEON_GROUNDING_MODEL_ID = "gemini-2.5-flash"
-  const val ARGON_PRO_MODEL_ID = "gemini-2.5-pro"
-  const val FLAGSHIP_FLASH_38_ID = "gemini-2.5-flash"
-  const val LEGACY_HYDROGEN_FALLBACK_ID = "gemini-2.5-flash-lite"
-  const val BALANCED_CODING_36_ID = "gemini-2.5-flash"
-  const val FAST_FLASH_LITE_31_ID = "gemini-2.5-flash-lite"
-  const val DEFAULT_FLASH_LITE_MODEL_ID = "gemini-2.5-flash-lite"
-  const val DEFAULT_LIVE_AUDIO_MODEL_ID = "gemini-2.0-flash-live-001"
-  const val REALTIME_VOICE_38_MODEL_ID = "gemini-2.0-flash-live-001"
-  const val TTS_38_FLASH_MODEL_ID = "gemini-2.5-flash-preview-tts"
-  const val TTS_38_FLASH_LITE_MODEL_ID = "gemini-2.5-flash-preview-tts"
-  const val TTS_31_FLASH_MODEL_ID = "gemini-2.5-flash-preview-tts"
+  const val DEFAULT_HYDROGEN_BACKING_MODEL_ID = "gemini-4-hydrogen"
+  const val NEON_GROUNDING_MODEL_ID = "gemini-4-hydrogen"
+  const val ARGON_PRO_MODEL_ID = "gemini-3.8-flash"
+  const val FLAGSHIP_FLASH_38_ID = "gemini-3.8-flash"
+  const val LEGACY_HYDROGEN_FALLBACK_ID = "gemini-3.5-flash-lite"
+  const val BALANCED_CODING_36_ID = "gemini-3.8-flash"
+  const val FAST_FLASH_LITE_31_ID = "gemini-3.5-flash-lite"
+  const val DEFAULT_FLASH_LITE_MODEL_ID = "gemini-3.5-flash-lite"
+  const val DEFAULT_LIVE_AUDIO_MODEL_ID = "gemini-4-live"
+  const val REALTIME_VOICE_38_MODEL_ID = "gemini-4-live"
+  const val LIVE_TRANSLATE_MODEL_ID = "gemini-4-live-translate"
+  const val TRANSCRIBE_MODEL_ID = "gemini-3.5-transcribe"
+  const val TTS_38_FLASH_MODEL_ID = "gemini-3.1-flash-tts-preview"
+  const val TTS_38_FLASH_LITE_MODEL_ID = "gemini-3.1-flash-tts-preview"
+  const val TTS_31_FLASH_MODEL_ID = "gemini-3.1-flash-tts-preview"
   const val DEFAULT_GROQ_REASONING_MODEL_ID = "llama-3.3-70b-versatile"
   const val FALLBACK_GROQ_REASONING_MODEL_ID = "llama-3.3-70b-versatile"
   const val FALLBACK_GROQ_MODEL_ID = "llama-3.3-70b-versatile"
@@ -155,23 +157,24 @@ object VerifiedModelCatalog {
 
   val deprecatedGeminiModelIds: Set<String> =
     setOf(
-      "gemini-4-hydrogen",
-      "gemini-4-neon",
-      "gemini-4-argon",
-      "gemini-3.8-flash",
-      "gemini-3.6-flash",
-      "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite",
-      "gemini-4-live",
-      "gemini-3.8-live",
-      "gemini-3.8-flash-tts",
-      "gemini-3.8-flash-lite-tts",
-      "gemini-3.1-flash-tts",
       "gemini-1.5-flash",
       "gemini-1.5-pro",
+      "gemini-2.0-flash",
+      "gemini-2.0-flash-lite",
+      "gemini-2.0-flash-live-001",
+      "gemini-2.5-flash",
+      "gemini-2.5-pro",
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash-preview-tts",
+      "gemini-4-argon",
+      "gemini-nano-banana-2.1",
+      "gemini-3-pro-image",
+      "gemini-3.1-flash-lite-image",
+      "gemini-3.8-flash-tts",
+      "gemini-3.8-flash-lite-tts",
     )
 
-  val geminiTtsModelIds: List<String> = listOf(TTS_38_FLASH_MODEL_ID)
+  val geminiTtsModelIds: List<String> = listOf(TTS_31_FLASH_MODEL_ID)
 
   fun isDeprecatedModel(modelId: String): Boolean =
     modelId.trim().lowercase() in deprecatedGeminiModelIds
@@ -181,20 +184,19 @@ object VerifiedModelCatalog {
     if (clean.isBlank()) return DEFAULT_HYDROGEN_BACKING_MODEL_ID
     val lower = clean.lowercase()
     return when {
-      lower == "gemini-4-argon" || lower.contains("argon") || lower == "gemini-1.5-pro" || lower == "gemini-pro" ->
-        ARGON_PRO_MODEL_ID
-      lower == "gemini-3.5-flash-lite" || lower == "gemini-3.1-flash-lite" || lower == "gemini-2.0-flash-lite" ->
+      lower == "gemini-4-argon" || lower.contains("argon") || lower == "gemini-1.5-pro" || lower == "gemini-2.5-pro" || lower == "gemini-pro" ->
+        FLAGSHIP_FLASH_38_ID
+      lower == "gemini-3.5-flash-lite" || lower == "gemini-3.1-flash-lite" || lower == "gemini-2.0-flash-lite" || lower == "gemini-2.5-flash-lite" ->
         DEFAULT_FLASH_LITE_MODEL_ID
+      lower == "gemini-3.8-flash" || lower == "gemini-3.6-flash" ->
+        FLAGSHIP_FLASH_38_ID
       lower == "gemini-4-hydrogen" ||
         lower == "gemini-4-neon" ||
-        lower == "gemini-3.8-flash" ||
-        lower == "gemini-3.6-flash" ||
         lower == "gemini-1.5-flash" ||
         lower == "gemini-2.0-flash" ||
+        lower == "gemini-2.5-flash" ||
         lower == "auto" ->
         DEFAULT_HYDROGEN_BACKING_MODEL_ID
-      lower.startsWith("gemini-3.") || lower.startsWith("gemini-4") ->
-        if ("pro" in lower || "argon" in lower) ARGON_PRO_MODEL_ID else DEFAULT_HYDROGEN_BACKING_MODEL_ID
       else -> clean
     }
   }
@@ -224,7 +226,9 @@ object VerifiedModelCatalog {
     if (clean.isBlank()) return DEFAULT_LIVE_AUDIO_MODEL_ID
     val lower = clean.lowercase()
     return when {
-      lower == "gemini-4-live" || lower == "gemini-3.8-live" || !lower.contains("live") ->
+      lower == "gemini-2.0-flash-live-001" ||
+        lower == "gemini-3.8-live" ||
+        !lower.contains("live") ->
         DEFAULT_LIVE_AUDIO_MODEL_ID
       else -> clean
     }
@@ -232,25 +236,39 @@ object VerifiedModelCatalog {
 
   fun normalizeTtsModelId(raw: String?): String {
     val clean = raw.orEmpty().trim().removePrefix("models/")
-    if (clean.isBlank()) return TTS_38_FLASH_MODEL_ID
+    if (clean.isBlank()) return "android_tts"
     val lower = clean.lowercase()
     return when {
-      lower == "gemini-3.8-flash-tts" ||
+      lower == "android_tts" -> "android_tts"
+      lower == "gemini-2.5-flash-preview-tts" ||
+        lower == "gemini-3.8-flash-tts" ||
         lower == "gemini-3.8-flash-lite-tts" ||
-        lower == "gemini-3.1-flash-tts" ||
-        !lower.contains("tts") ->
-        TTS_38_FLASH_MODEL_ID
+        lower == "gemini-3.1-flash-tts" ->
+        TTS_31_FLASH_MODEL_ID
+      !lower.contains("tts") -> "android_tts"
       else -> clean
     }
   }
 
   fun createHydrogenSpec(backingModelId: String = DEFAULT_HYDROGEN_BACKING_MODEL_ID): AiModelSpec {
     val cleanId = normalizeGeminiModelId(backingModelId)
+    val display =
+      when (cleanId) {
+        FLAGSHIP_FLASH_38_ID -> "Gemini 3.8 Flash"
+        DEFAULT_FLASH_LITE_MODEL_ID -> "Gemini 3.5 Flash-Lite"
+        else -> "Gemini 4 Hydrogen"
+      }
+    val short =
+      when (cleanId) {
+        FLAGSHIP_FLASH_38_ID -> "3.8 Flash"
+        DEFAULT_FLASH_LITE_MODEL_ID -> "3.5 Lite"
+        else -> "4 Hydrogen"
+      }
     return AiModelSpec(
       id = cleanId,
       selectorSlotId = HYDROGEN_SLOT_ID,
-      displayName = "Gemini 2.5 Flash",
-      shortLabel = "2.5 Flash",
+      displayName = display,
+      shortLabel = short,
       provider = ProviderType.GEMINI,
       latencyTier = LatencyTier.BALANCED,
       capabilities =
@@ -264,40 +282,19 @@ object VerifiedModelCatalog {
           supportsAudioInput = true,
           supportsVideoFrameAnalysis = true,
         ),
-      description = "Fast Multimodal Reasoning, Code, Vision & Search Grounding ($cleanId)",
-      fallbackModelIds = listOf(ARGON_PRO_MODEL_ID, DEFAULT_FLASH_LITE_MODEL_ID),
+      description = "Free Multimodal Reasoning, Docs, Code, Search & Maps Grounding ($cleanId)",
+      fallbackModelIds = listOf(FLAGSHIP_FLASH_38_ID, DEFAULT_FLASH_LITE_MODEL_ID),
     )
   }
 
-  fun createArgonProSpec(): AiModelSpec =
-    AiModelSpec(
-      id = ARGON_PRO_MODEL_ID,
-      selectorSlotId = HYDROGEN_SLOT_ID,
-      displayName = "Gemini 2.5 Pro",
-      shortLabel = "2.5 Pro",
-      provider = ProviderType.GEMINI,
-      latencyTier = LatencyTier.DEEP_REASONING,
-      capabilities =
-        AiCapabilities(
-          supportsStreaming = true,
-          supportsVision = true,
-          supportsMultiImage = true,
-          supportsSystemInstruction = true,
-          maxContextTokens = 1_048_576,
-          supportsGoogleSearchGrounding = true,
-          supportsAudioInput = true,
-          supportsVideoFrameAnalysis = true,
-        ),
-      description = "Deep Reasoning, STEM & Complex Coding ($ARGON_PRO_MODEL_ID)",
-      fallbackModelIds = listOf(DEFAULT_HYDROGEN_BACKING_MODEL_ID, DEFAULT_FLASH_LITE_MODEL_ID),
-    )
+  fun createArgonProSpec(): AiModelSpec = createFlash38Spec()
 
   fun createNeonGroundingSpec(): AiModelSpec =
     AiModelSpec(
       id = NEON_GROUNDING_MODEL_ID,
       selectorSlotId = HYDROGEN_SLOT_ID,
-      displayName = "Gemini 2.5 Flash (Search & Maps)",
-      shortLabel = "2.5 Search",
+      displayName = "Gemini 4 Hydrogen (Search & Maps)",
+      shortLabel = "4 Hydrogen",
       provider = ProviderType.GEMINI,
       latencyTier = LatencyTier.BALANCED,
       capabilities =
@@ -311,20 +308,41 @@ object VerifiedModelCatalog {
           supportsAudioInput = true,
           supportsVideoFrameAnalysis = true,
         ),
-      description = "Real-time Freshness, Live Search & Google Maps Grounding",
+      description = "Real-time Freshness, Google Search & Google Maps Grounding",
       fallbackModelIds = listOf(DEFAULT_FLASH_LITE_MODEL_ID),
     )
 
-  fun createFlash38Spec(): AiModelSpec = createHydrogenSpec(DEFAULT_HYDROGEN_BACKING_MODEL_ID)
+  fun createFlash38Spec(): AiModelSpec =
+    AiModelSpec(
+      id = FLAGSHIP_FLASH_38_ID,
+      selectorSlotId = HYDROGEN_SLOT_ID,
+      displayName = "Gemini 3.8 Flash",
+      shortLabel = "3.8 Flash",
+      provider = ProviderType.GEMINI,
+      latencyTier = LatencyTier.BALANCED,
+      capabilities =
+        AiCapabilities(
+          supportsStreaming = true,
+          supportsVision = true,
+          supportsMultiImage = true,
+          supportsSystemInstruction = true,
+          maxContextTokens = 1_048_576,
+          supportsGoogleSearchGrounding = true,
+          supportsAudioInput = true,
+          supportsVideoFrameAnalysis = true,
+        ),
+      description = "Free General-Purpose Reasoning, Coding & Multimodal ($FLAGSHIP_FLASH_38_ID)",
+      fallbackModelIds = listOf(DEFAULT_HYDROGEN_BACKING_MODEL_ID, DEFAULT_FLASH_LITE_MODEL_ID),
+    )
 
-  fun createFlash36Spec(): AiModelSpec = createHydrogenSpec(DEFAULT_HYDROGEN_BACKING_MODEL_ID)
+  fun createFlash36Spec(): AiModelSpec = createFlash38Spec()
 
   fun createFlashLite31Spec(): AiModelSpec =
     AiModelSpec(
       id = FAST_FLASH_LITE_31_ID,
       selectorSlotId = FLASH_LITE_SLOT_ID,
-      displayName = "Gemini 2.5 Flash-Lite",
-      shortLabel = "2.5 Lite",
+      displayName = "Gemini 3.5 Flash-Lite",
+      shortLabel = "3.5 Lite",
       provider = ProviderType.GEMINI,
       latencyTier = LatencyTier.ULTRA_FAST,
       capabilities =
@@ -338,14 +356,14 @@ object VerifiedModelCatalog {
           supportsAudioInput = true,
           supportsVideoFrameAnalysis = true,
         ),
-      description = "Ultra-Fast Intelligence · Gemini 2.5 Flash-Lite",
+      description = "Ultra-Fast Free Intelligence · Gemini 3.5 Flash-Lite",
     )
 
   fun createLiveVoice38Spec(): AiModelSpec =
     AiModelSpec(
       id = REALTIME_VOICE_38_MODEL_ID,
       selectorSlotId = LIVE_AUDIO_SLOT_ID,
-      displayName = "Gemini Live 2.0 Flash",
+      displayName = "Gemini 4 Live",
       shortLabel = "Live Audio",
       provider = ProviderType.GEMINI,
       latencyTier = LatencyTier.ULTRA_FAST,
@@ -359,7 +377,7 @@ object VerifiedModelCatalog {
           supportsAudioInput = true,
           supportsLiveAudio = true,
         ),
-      description = "Real-Time Voice Intelligence · $REALTIME_VOICE_38_MODEL_ID",
+      description = "Real-Time Voice Conversations · $REALTIME_VOICE_38_MODEL_ID",
       compatibleEndpoints = listOf("BidiGenerateContent"),
     )
 
@@ -390,8 +408,8 @@ object VerifiedModelCatalog {
     AiModelSpec(
       id = DEFAULT_FLASH_LITE_MODEL_ID,
       selectorSlotId = FLASH_LITE_SLOT_ID,
-      displayName = "Gemini 2.5 Flash-Lite",
-      shortLabel = "Flash-Lite",
+      displayName = "Gemini 3.5 Flash-Lite",
+      shortLabel = "3.5 Lite",
       provider = ProviderType.GEMINI,
       latencyTier = LatencyTier.ULTRA_FAST,
       capabilities =
@@ -405,7 +423,7 @@ object VerifiedModelCatalog {
           supportsAudioInput = true,
           supportsVideoFrameAnalysis = true,
         ),
-      description = "Ultra-Fast Intelligence · Low Latency Everyday Tasks",
+      description = "Ultra-Fast Free Intelligence · Low Latency Everyday Tasks",
       fallbackModelIds = listOf(DEFAULT_HYDROGEN_BACKING_MODEL_ID),
     )
 
@@ -785,7 +803,7 @@ data class AppSettings(
   val agentBudgetConfig: AgentBudgetConfig = AgentBudgetConfig(),
   val notificationConfig: NotificationIntelligenceConfig = NotificationIntelligenceConfig(),
   val privacyPerformanceConfig: PrivacyAndPerformanceConfig = PrivacyAndPerformanceConfig(),
-  val selectedTtsModelId: String = VerifiedModelCatalog.TTS_38_FLASH_MODEL_ID,
+  val selectedTtsModelId: String = "android_tts",
   val allowAutomaticModelFallback: Boolean = false,
   val useLocalDevProxy: Boolean = false,
   val savedMiniAppsJson: String = "[]",

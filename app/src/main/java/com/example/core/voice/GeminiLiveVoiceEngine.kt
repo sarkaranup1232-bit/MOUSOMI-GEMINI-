@@ -73,6 +73,7 @@ class GeminiLiveVoiceEngine @Inject constructor(
   private val liveVoiceSessionManager: LiveVoiceSessionManager,
   private val audioOutputAnalyzer: AudioOutputAnalyzer,
   private val phoneFunctionCallingBridge: PhoneFunctionCallingBridge? = null,
+  private val callStateGuard: CallStateGuard? = null,
 ) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -197,6 +198,13 @@ class GeminiLiveVoiceEngine @Inject constructor(
       )
     lastAllowInterruptions = allowInterruptions
 
+    if (callStateGuard?.isCallActive() == true) {
+      val msg = "Call active — Live Voice paused to protect your call."
+      _status.value = LiveVoiceSessionStatus.Paused
+      liveVoiceSessionManager.onPaused()
+      sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.PAUSED, msg)
+      return
+    }
     if (!hasMicPermission()) {
       val msg = "Microphone permission is required for Live Voice."
       _status.value = LiveVoiceSessionStatus.Failed(msg)
@@ -341,6 +349,13 @@ class GeminiLiveVoiceEngine @Inject constructor(
 
   fun resumeSession(onFallbackRequired: ((String) -> Unit)? = null) {
     if (!hasMicPermission()) return
+    if (callStateGuard?.isCallActive() == true) {
+      val msg = "Call active — Live Voice paused to protect your call."
+      _status.value = LiveVoiceSessionStatus.Paused
+      liveVoiceSessionManager.onPaused()
+      sessionStateManager.onVoicePhaseChanged(VoiceSubsystemPhase.PAUSED, msg)
+      return
+    }
     isUserPaused.set(false)
     micManager.acquireExclusiveForExternal(OWNER_TAG)
     liveVoiceSessionManager.onResumed()
@@ -481,6 +496,7 @@ class GeminiLiveVoiceEngine @Inject constructor(
   }
 
   private fun requestLiveAudioFocus() {
+    if (callStateGuard?.isCallActive() == true) return
     val am = audioManager ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val req =

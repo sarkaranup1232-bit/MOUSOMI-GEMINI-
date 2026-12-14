@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-mousomig-abe00437-12e3-4579-bcc8-2649d76d376d",
+      "database": "ai-studio-android-mousomig-e1b09c28-b1fd-4a14-97c0-35300c6df93a",
       "rules": "firestore.rules"
     }
   ],
